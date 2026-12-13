@@ -24,7 +24,17 @@ makes a different thing the unit of the tab:
                      several on one scale. The board lists only the leading group,
                      the six who could be first, as a group and in no order
 
-All three share one control, "Find players" (up to six): a ranked player is shown in
+  d      Table       after the owner's first look (2026-12-14): he does not want all
+                     169 on screen ("people pointing to the last players") and likes
+                     the leaderboard table of anzrcdata.com. So: the top 50 only, as
+                     one sortable table, with the columns this record can fill and
+                     that say something: a whole-number score, the range the rank
+                     could sit in, major events, top 8s at them, the best finish at
+                     one and how often, and the archetype played most at them. A
+                     player found is a row of their own above the table, alone: no
+                     neighbours, so nobody is shown the foot of the board
+
+All of them share one control, "Find players" (up to six): a ranked player is shown in
 the variant's own idiom, a player who is not ranked reads what they are short of.
 None draws the Score over time chart (#396, approved for removal) or its swatches.
 
@@ -43,6 +53,7 @@ The pill's buttons find an example player for each state the issue asks for.
 import argparse
 import html
 import json
+from collections import Counter
 from pathlib import Path
 
 import gradio as gr
@@ -51,7 +62,11 @@ from graph7ph import parts, prototype_392, theme, trends
 from graph7ph.db import open_for_reading, rows
 from graph7ph.prototype_392 import _field, _ordinal
 
-VARIANTS = [("today", "Today"), ("a", "Groups"), ("b", "Ladder"), ("c", "Your place")]
+VARIANTS = [("today", "Today"), ("a", "Groups"), ("b", "Ladder"), ("c", "Your place"),
+            ("d", "Table")]
+
+# How many players variant d lists: today's cut, and the one anzrcdata.com shows.
+TOP = 50
 
 # How many players the finder holds at once: a reader and their friends.
 FIND_LIMIT = 6
@@ -315,6 +330,137 @@ def _c(conn, found: list[str], names: dict[str, str], pages) -> str:
     return standing + group
 
 
+# --- d: the top fifty as one table -------------------------------------------------------
+
+_AT_MAJORS: dict = {}
+
+
+def _at_majors(conn) -> dict[str, dict]:
+    """What each pilot did at the major events the score counts, read once: top 8s,
+    the best finish and how often, and the archetype played at the most of them."""
+    if not _AT_MAJORS:
+        majors = trends.major_events(conn)
+        record: dict[str, dict[str, list]] = {}
+        for pilot, event, place, ours, archetype in rows(conn.execute(
+            """MATCH (p:Pilot)<-[:PILOTED_BY]-(d:Deck)-[:PLAYED_AT]->(e:Event)
+               WHERE d.placementNorm IS NOT NULL AND e.fieldSize > $major
+               OPTIONAL MATCH (d)-[:HAS_ARCHETYPE {isPrimary: true}]->(a:Archetype)
+               RETURN p.pilot, e.event, d.placement, d.placementImputed, a.name""",
+            {"major": trends.MAJOR_FIELD_SIZE},
+        )):
+            if event in majors:
+                record.setdefault(pilot, {}).setdefault(event, []).append(
+                    (place, ours, archetype))
+        for pilot, events in record.items():
+            # Two decks at one event are one event, at the better place.
+            best = [min(decks, key=lambda deck: deck[0]) for decks in events.values()]
+            top = min(place for place, _, _ in best)
+            at_top = [ours for place, ours, _ in best if place == top]
+            played = Counter(
+                archetype for archetype, _ in sorted(
+                    {(archetype, event) for event, decks in events.items()
+                     for _, _, archetype in decks if archetype}))
+            most = played.most_common(1)
+            _AT_MAJORS[pilot] = dict(
+                top8s=sum(1 for place, _, _ in best if place <= 8),
+                best=top, times=len(at_top),
+                ours=all(mark is not None for mark in at_top),
+                archetype=most[0] if most else None,
+                level=sum(1 for count in played.values() if most and count == most[0][1]) - 1,
+            )
+    return _AT_MAJORS
+
+
+def _d(conn, found: list[str], names: dict[str, str], pages) -> str:
+    field = _field(conn)
+    cells = _cells(conn)
+    places = len(cells)
+    at_majors = _at_majors(conn)
+    span = 8
+
+    def cell(value, shown: str, classes: str = "") -> str:
+        return (f"<td{f' class={chr(39)}{classes}{chr(39)}' if classes else ''} "
+                f"data-v='{html.escape(str(value), quote=True)}'>{shown}</td>")
+
+    def row(one, kind: str = "") -> str:
+        did = at_majors[one.pilot]
+        finish = _ordinal(did["best"]) + ("*" if did["ours"] else "") + (
+            f" <span class='p393-times'>&times;{did['times']}</span>" if did["times"] > 1 else "")
+        if did["archetype"]:
+            name, count = did["archetype"]
+            level = (f"Level with {did['level']} other" + ("" if did["level"] == 1 else "s")
+                     if did["level"] else "")
+            played = (f"<span title='{level}'>{pages.named('archetype', name)} "
+                      f"<span class='p393-times'>({count})</span></span>")
+        else:
+            name, played = "", "&ndash;"
+        return (
+            f"<tr class='{kind}' data-rank='{one.rank}'>"
+            + cell(one.rank, str(one.rank), "num quiet")
+            + cell(names[one.pilot].casefold(), pages.link("pilot", one.pilot, names[one.pilot]))
+            + cell(f"{one.score:.6f}", str(round(one.score * 100)), "num p393-score")
+            + cell(one.rank_low, f"{_track(one)}<span class='rank-numbers'>"
+                   f"{one.rank_low}&ndash;{one.rank_high}</span>", "num quiet")
+            + cell(one.majors, str(one.majors), "num")
+            + cell(did["top8s"], str(did["top8s"]), "num")
+            + cell(did["best"] * 1000 - did["times"], finish, "num")
+            + cell(name.casefold(), played)
+            + "</tr>")
+
+    def unranked(pilot: str) -> str:
+        return (
+            "<tr class='p393-pin'><td class='num quiet'>&ndash;</td>"
+            f"<td>{pages.link('pilot', pilot, names[pilot])}</td>"
+            f"<td class='p393-short' colspan='{span - 2}'>Not ranked yet "
+            f"<span class='p393-short-what'>{_short(conn, pilot)}</span></td></tr>")
+
+    def heading(text: str) -> str:
+        return f"<tr class='group'><th colspan='{span}' scope='rowgroup'>{text}</th></tr>"
+
+    pinned = ""
+    if found:
+        pinned = "<tbody>" + heading("Found") + "".join(
+            row(field["board"][pilot], "p393-pin") if pilot in field["board"]
+            else unranked(pilot) for pilot in found
+        ) + heading(f"Top {TOP}") + "</tbody>"
+    board = "".join(row(one, "p393-hit" if one.pilot in found else "") for one in cells[:TOP])
+
+    def th(label: str, high: int, classes: str = "", sorted_now: bool = False) -> str:
+        return (f"<th class='{classes}' data-high='{high}'"
+                f"{' aria-sort=' + chr(39) + 'ascending' + chr(39) if sorted_now else ''}>"
+                f"{label}</th>")
+
+    table = (
+        f"<div class='standings p393-ladder p393-board' style='--places:{places}'>"
+        "<div class='p393-scroll'><table class='data-table'><thead>"
+        "<tr class='p393-span'><th colspan='4'></th>"
+        "<th colspan='4' scope='colgroup'>At major events</th></tr><tr>"
+        + th("#", 0, "num quiet", sorted_now=True) + th("Player", 0) + th("Score", 1, "num")
+        + th("<span class='rank-ends' aria-hidden='true'><span>1st</span>"
+             f"<span>{_ordinal(places)}</span></span><span class='rank-numbers'>Could be</span>",
+             0, "num quiet")
+        # Under "At major events", so the count is headed "Events" and no more.
+        + th("Events", 1, "num") + th("Top 8s", 1, "num") + th("Best finish", 0, "num")
+        + th("Most-played archetype", 0)
+        + f"</tr></thead>{pinned}<tbody class='p393-top'>{board}</tbody></table></div></div>")
+    marked = any(at_majors[one.pilot]["ours"] for one in cells[:TOP]) or any(
+        at_majors[pilot]["ours"] for pilot in found if pilot in field["board"])
+    legend = (f"<div class='facts-note'>{html.escape(_imputed_legend())}.</div>"
+              if marked else "")
+    head = _heading("Standings", (
+        parts.caption(
+            f"{{}} of {places} ranked players. The tick is a player's rank and the bar is "
+            "where it could sit, so read the leading group as a group, not as a 1-2-3.",
+            f"The top {TOP}")
+        + _eligible(conn)))
+    return f"<div class='insight-card'>{head}{table}{legend}</div>"
+
+
+def _imputed_legend() -> str:
+    from graph7ph import app  # late: `app` imports this module at load
+    return app._IMPUTED_LEGEND
+
+
 def _spelled_count(n: int) -> str:
     words = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"]
     return words[n] if n < len(words) else str(n)
@@ -326,6 +472,7 @@ _LEDES = {
     "a": "The players of the biggest events, in the groups the record can tell apart.",
     "b": "Every ranked player of the biggest events, and how far each rank could move.",
     "c": "Where a player stands among the players of the biggest events.",
+    "d": "The leading players of the biggest events, and what each has done at them.",
 }
 
 
@@ -346,9 +493,9 @@ def tab(catalogue, pilots: list[tuple[str, str]], names: dict[str, str], pages) 
     def render(found) -> str:
         found = [pilot for pilot in (found or []) if pilot in names]
         return "".join(_shown(key, draw(catalogue, found, names, pages))
-                       for key, draw in (("a", _a), ("b", _b), ("c", _c)))
+                       for key, draw in (("a", _a), ("b", _b), ("c", _c), ("d", _d)))
 
-    with gr.Group(elem_classes="control-panel p393 p393-a p393-b p393-c"):
+    with gr.Group(elem_classes="control-panel p393 p393-a p393-b p393-c p393-d"):
         find = gr.Dropdown(
             choices=pilots, value=[], multiselect=True, max_choices=FIND_LIMIT,
             label=f"Find players (up to {_spelled_count(FIND_LIMIT).lower()})",
@@ -388,7 +535,7 @@ def heads(conn, pilot: str, name: str, descriptor: str, record, pages) -> str:
             f"{prototype_392._card_boxes(conn, record, pages)}</div>")
     under_a = prototype_392._shown(
         "c", bare.replace("<div class='tiles'></div>", card))
-    return _shown("today b c", picked) + _shown("a", under_a)
+    return _shown("today b c d", picked) + _shown("a", under_a)
 
 
 # --- what is bolted onto the page --------------------------------------------------------
@@ -464,6 +611,41 @@ def _page_css() -> str:
 .p393-ladder td.p393-short {{ color: var(--text-dim); text-align: right; }}
 .p393-short-what {{ margin-left: 0.75rem; color: var(--text-mute); }}
 
+/* d: the top fifty as one sortable table, anzrcdata.com's shape. On a phone the
+   table scrolls sideways in its own box with the rank and the name held in place. */
+@media (min-width: 761px) {{ .p393-board {{ --track: clamp(5rem, 13vw, 12rem); }} }}
+.p393-scroll {{ overflow-x: auto; }}
+.p393-board th[data-high] {{ cursor: pointer; user-select: none; white-space: nowrap; }}
+.p393-board th[data-high]:hover {{ color: var(--text); }}
+.p393-board th[aria-sort="ascending"]::after {{ content: " ↑"; }}
+.p393-board th[aria-sort="descending"]::after {{ content: " ↓"; }}
+/* What the last four columns are counted over, said once over them. */
+.p393-board tr.p393-span th {{
+  border-bottom: 0; padding-bottom: 0; text-align: center; color: var(--text-mute);
+}}
+.p393-board tr.p393-span th + th {{ box-shadow: inset 0 -1px 0 var(--border); padding-bottom: 0.25rem; }}
+.p393-board td.p393-score {{ font-weight: 650; }}
+.p393-times {{ color: var(--text-mute); }}
+.p393-board .facts-note, .p393-board + .facts-note {{ margin-top: 0.6rem; font-size: 12px; color: var(--text-mute); }}
+@media (max-width: 760px) {{
+  .p393-board {{ --track: 6rem; }}
+  .p393-board .data-table {{ min-width: 44rem; }}
+  .p393-board .rank-track {{ display: inline-block; margin: 0 0.6rem 0 0; }}
+  .p393-board .rank-ends {{ display: inline-flex; margin: 0 0.6rem 0 0; }}
+  .p393-board .rank-numbers {{ min-width: 3.2rem; }}
+  .p393-board th:nth-child(3), .p393-board td:nth-child(3) {{ display: table-cell; }}
+  .p393-board tr:not(.p393-span) > :nth-child(1), .p393-board tr:not(.p393-span) > :nth-child(2) {{
+    position: sticky; z-index: 1; background: var(--surface);
+  }}
+  .p393-board tr:not(.p393-span) > :nth-child(1) {{ left: 0; min-width: 1.9rem; }}
+  .p393-board tr:not(.p393-span) > :nth-child(2) {{ left: 2.2rem; box-shadow: inset -1px 0 0 var(--border); }}
+  .p393-board tr.group > th {{ left: 0; box-shadow: none; }}
+  .p393-board td.p393-short {{ text-align: left; }}
+  .p393-board tr.p393-pin > td:nth-child(-n+2), .p393-board tr.p393-hit > td:nth-child(-n+2) {{
+    background: linear-gradient({theme._rgba(accent, 0.16)}, {theme._rgba(accent, 0.16)}), var(--surface);
+  }}
+}}
+
 /* c: the players found, each a strip on one scale, and the leading group. */
 .p393-places {{ display: grid; gap: 0.5rem; margin-top: 0.9rem; --track: 100%; }}
 .p393-place {{
@@ -501,7 +683,7 @@ def _page_css() -> str:
   .p393-leaders {{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }}
   .p393-lead-name {{ font-size: 16px; }}
   .p393-chip {{ font-size: 13px; padding: 0.15rem 0.5rem; }}
-  .p393-ladder th:nth-child(4), .p393-ladder td:nth-child(4) {{ display: none; }}
+  .p393-ladder:not(.p393-board) th:nth-child(4), .p393-ladder:not(.p393-board) td:nth-child(4) {{ display: none; }}
 }}
 """
 
@@ -523,7 +705,7 @@ _PAGE_JS = """
   const EXAMPLES = __EXAMPLES__;
   const url = new URL(location.href);
   let at = VARIANTS.findIndex((v) => v[0] === url.searchParams.get("variant"));
-  if (at < 0) at = 1;
+  if (at < 0) at = VARIANTS.length - 1;
   // The pilot page under every variant here is the one #392 picked.
   document.documentElement.dataset.p392 = "c";
   const bar = document.createElement("div");
@@ -567,6 +749,29 @@ _PAGE_JS = """
     if (board()) { board().click(); clearInterval(open); }
     else if (++tries > 40) clearInterval(open);
   }, 100);
+
+  // d: a click on a heading sorts the top fifty among themselves, as anzrcdata.com
+  // does. A second click turns the order round. Ties keep the board's own order.
+  document.addEventListener("click", (event) => {
+    const th = event.target.closest(".p393-board th[data-high]");
+    if (!th) return;
+    const table = th.closest("table");
+    const at = [...th.parentNode.children].indexOf(th);
+    const was = th.getAttribute("aria-sort");
+    const high = was ? was === "ascending" : th.dataset.high === "1";
+    table.querySelectorAll("th").forEach((other) => other.removeAttribute("aria-sort"));
+    th.setAttribute("aria-sort", high ? "descending" : "ascending");
+    const body = table.querySelector("tbody.p393-top");
+    const key = (row) => {
+      const value = row.cells[at].dataset.v;
+      return value !== "" && !isNaN(Number(value)) ? Number(value) : value;
+    };
+    body.append(...[...body.rows].sort((a, b) => {
+      const [x, y] = [key(a), key(b)];
+      const order = x < y ? -1 : x > y ? 1 : 0;
+      return (high ? -order : order) || a.dataset.rank - b.dataset.rank;
+    }));
+  });
 
   // A dot, or a step along the dots, shows that event's facts in the panel (#391),
   // on the pilot's page a found name opens.
