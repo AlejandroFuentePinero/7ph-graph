@@ -512,6 +512,10 @@ _Amended 2026-11-16 (#332): the Meta row is the **Metagame** tab and holds the
 landscape under the share chart, and Archetypes is one archetype's page. See "The
 field and the archetype (#332)"._
 
+_Amended 2026-12-14 (#411): Pilot overview is the Finishes card and archetype
+affinity. The neighbourhood graph and the performance chart are no longer drawn
+there; the head-to-head row is unchanged. See "A pilot's Finishes card (#411)"._
+
 - **Two archetype tabs, two reader questions.** Meta and Archetypes (#145) are both
   about archetypes, so each states the question that is its own: Meta answers "who is
   played, over time", Archetypes answers "who wins". Each tab's lede carries its
@@ -724,6 +728,8 @@ and its on-surface methodology blocks.
   states its subject as the page head, the name in the display face over a descriptor
   and four tiles, where it was the one-line subject line. The pilot head-to-head
   keeps the subject line, since it names a pair. See "The pages (#329)"._
+  _Amended 2026-12-14 (#411): a pilot's head is the name over its descriptor, with no
+  tiles. A card's head keeps its four._
 - **Empty-state guidance lives in the control, not a card.** Before a Draw there
   are no prompt cards: the results stack is hidden until drawn (§12), and the
   panel's own label and Draw button are the invitation. This supersedes #113's
@@ -906,7 +912,9 @@ head's caption (§12) and "subject once" (§14).
 - **A page opens with its numbers.** A drawn pilot or card page starts with the
   subject's name in the display face (30px, 24px at 640px and under), a one-line
   descriptor, and four tiles. It was graphs first: a leading pilot's one headline
-  sentence sat 2,641px down, and nothing on the page was a table.
+  sentence sat 2,641px down, and nothing on the page was a table. _Amended
+  2026-12-14 (#411): a pilot's page has no tiles and opens with the Finishes card
+  under the name. See "A pilot's Finishes card (#411)"._
 - **Tile.** A small card: what the figure is in the control-label role, the figure in
   the display face at 26px, a quiet note under it. Four across, two across at 640px
   and under. _Added 2026-11-16, after the maintainer's look:_ the tiles stand 24px
@@ -919,7 +927,10 @@ head's caption (§12) and "subject once" (§14).
   The most-played tile says when others are level with it, and the best finish is the
   lowest place, with how often. _Amended 2026-11-18 (#340), at the maintainer's look:_
   events played carries its share of every event on record, "33 (20.37%)" over "of 162
-  on record", so the count has a whole to be read against.
+  on record", so the count has a whole to be read against. _Amended 2026-12-14
+  (#411): the four pilot tiles are gone with the graph they were read off. The event
+  count is the Finishes card's first line, with the average the performance caption
+  stated._
 - **Card tiles.** Adoption in the record's latest year, the change from the year
   before (§4), the decks running it, the archetypes running it. _Amended 2026-11-18
   (#340), at the maintainer's look:_ the last two carry their share of the whole on
@@ -961,6 +972,8 @@ head's caption (§12) and "subject once" (§14).
   chart's last two points, and a board filter scopes them as it scopes both pictures.
   Co-occurrence draws no usage graph, so there the two usage tiles come from the same
   query run unfiltered: the figures Card overview shows on "Main or side".
+  _Amended 2026-12-14 (#411): this holds for a card. A pilot's page has no tiles and
+  draws no neighbourhood graph._
 - **The record.** A pilot's page closes with every deck they entered as a table:
   event, date, archetype, finish, decklist link. A new query feeds it
   (`query.pilot_record`), because no query on the page held a date or a deck's
@@ -969,7 +982,9 @@ head's caption (§12) and "subject once" (§14).
   registration, the proxy the head-to-head's axis already uses (ADR 0013), and the
   column is headed "Registered" and the caption says so: 64 of 162 events share that
   day with another event, because events are often written up together. Accepted by
-  the maintainer on those terms, and recorded in ADR 0013.
+  the maintainer on those terms, and recorded in ADR 0013. _Amended 2026-12-14
+  (#411): the table is gone. The Finishes card states the same facts from the same
+  query, an event at a time, under the same "Registered" label._
 - **A card's two lists.** Card overview lists the archetypes running the card under
   their broad classes, with the share of each one's decks that do: the usage graph's
   edges as rows. Co-occurrence lists the cards drawn beside the subject, ranked, with
@@ -1055,7 +1070,8 @@ The prototype is kept as the tag `archive/prototype-330-graph-side-panel`.
 - **"Macro" is not printed.** The key and a node's hover said "Macro", which
   CONTEXT.md rules out of every surface. Both say "Broad class".
 - **The list, and what it is on each view.** A pilot's neighbourhood: their latest
-  ten decks, with the whole record still the last table on the page. A
+  ten decks, with the whole record still the last table on the page (_until
+  2026-12-14 (#411), when a pilot's own page stopped drawing that graph_). A
   head-to-head: the events both played, with each pilot's finish. An affinity
   graph: every archetype played, by events. A card's usage: the ten archetypes
   running it most, with the full table still under the plots. Co-occurrence: every
@@ -1694,3 +1710,47 @@ the same date.
   archetypes that share 26 or more events carry one.
 - **What is lost.** The real time between two events on a pair chart, and on a phone
   the older events until the strip is dragged.
+
+## A pilot's Finishes card (#411)
+
+Picked 2026-12-13 from the #391 prototypes and built on #411. The diamonds are the
+maintainer's ask at his look of 2026-12-14. Measured on the running app over the real
+record at 390, 1440 and 1920px, before (main at `71b13b9`) and after, for pilots with
+1, 2, 33 and 61 events. Seven earlier passages carry a dated note of it.
+
+- **One card where there were four.** The neighbourhood graph, the four tiles, the
+  performance chart and the record table each said part of what a pilot played and
+  how they finished. The Finishes card says it once, and a pilot's page is the name,
+  that card and archetype affinity. The page of the longest record is 1,863px
+  tall at 1440px, from 5,078px, and 2,602px at 390px, from 7,124px.
+- **The first line is the count and the average.** "33 events. Finishes ahead of 59%
+  of the field on average.", the figure worked out as the performance caption worked
+  it out (ADR 0021), or "2 events." for a pilot with no year to average. It states
+  no sample. #412 takes the average off the page.
+- **A dot an event.** Oldest at the left, evenly spaced, as high as the share of the
+  field it finished ahead of, against lines named 1st, Mid field and Last. Years are
+  marked as the pair timeline marks them (#335). A deck with no finish on record has
+  a row of its own under the axis and is never drawn at a height (ADR 0024). The five
+  most-played archetypes take the chart hues and the rest the neutral ink, and the
+  key counts each.
+- **The plot fills its side of the card at any number of events** (the maintainer's
+  look of 2026-12-13). Capped by its dots, four events sat in a third of the box.
+- **A dot is a button, and the panel beside the plot answers it.** "Selected" states
+  the event, when it was registered, the archetype as the way to its page, the
+  finish and the decklist, and Older and Newer step through the record. The card
+  opens on the newest event. A dot is drawn at 11px (9px where the panel goes under
+  the chart) and answers a pointer 7px past its edge. That wider area lies under
+  every dot and not only under its own: all 61 dots of the longest record answer at
+  their own middle at 1440px, and 58 of 61 at 390px, where the steps reach the other
+  three.
+- **A major event is a diamond.** The same mark turned on its corner, in its
+  archetype's colour. Its name says "major event", and the key counts them. A major
+  is the leaderboard's own (`trends.major_events`). 540 of the 588 pilots with a
+  chart hold at least one, and none of the 2,681 dots at a major lacks a finish.
+- **One or two events are no chart.** Each event's facts in a block, newest first, on
+  the card's own surface and not a well: the muted labels measured 4.23:1 there (§2).
+- **A step with nowhere to go keeps its ink.** Faded as a disabled button is by
+  default, "Newer" on the newest event measured 2.05:1.
+- **What is lost.** A pilot's neighbourhood graph on their own page (the head-to-head
+  keeps its own), the tiles for archetypes played and the best finish, the yearly
+  mean with its interval, and the whole record on screen at once.

@@ -242,6 +242,27 @@ def test_a_dot_takes_its_archetypes_hue_for_the_five_most_played_and_the_key_cou
     assert "other archetype" not in _finishes_card(_season((1, 9), (2, 9), (3, 9)), None)
 
 
+def test_a_dot_at_a_major_event_is_a_diamond_and_the_key_says_how_many():
+    # The owner's ask at his look of 2026-12-14. A major is told by its shape and
+    # keeps its archetype's colour, and its name says so too: a shape says nothing
+    # to a reader the page is read out to.
+    record = _season((1, 9), (2, 9), (3, 9), (4, 9))
+
+    card = _finishes_card(record, None, majors=frozenset({"E1", "E3", "Not theirs"}))
+
+    dots = _dots(card)
+    assert [dot["deck"] for dot in dots if "major" in dot["classes"]] == ["d1", "d3"]
+    assert len({dot["--c"] for dot in dots}) == 1
+    assert [dot["name"] for dot in dots] == [
+        "E0, 1 / 9", "E1, 2 / 9, major event", "E2, 3 / 9", "E3, 4 / 9, major event"]
+    assert re.findall(r"<span class='key-dot major'></span>(.*?)</span>", card) == [
+        "Major event (2)"]
+    # A pilot with none is told nothing about them.
+    for without in (_finishes_card(record, None),
+                    _finishes_card(record, None, majors=frozenset({"Not theirs"}))):
+        assert "major" not in without.lower()
+
+
 def test_a_year_is_ticked_where_it_starts_and_named_only_where_it_has_the_room():
     # Twelve events: one in 2022, ten in 2023, one in 2024. Each later year has a
     # rule and a tick where it starts. A year is named under the middle of its run
@@ -342,12 +363,14 @@ def test_every_class_the_finishes_card_emits_is_one_the_stylesheet_draws():
 
     record = _season((1, 9), (None, 9), (3, 9), (2, 9))
     record += [_deck(event="Older", deck_id="older", date=datetime(2023, 6, 1))]
-    markup = _finishes_card(record, "59%") + _finishes_card(record[:2], None)
+    markup = (_finishes_card(record, "59%", majors=frozenset({"Older"}))
+              + _finishes_card(record[:2], None))
     css = theme.build_css()
 
     classes = {name for group in re.findall(r"class='([^']+)'", markup)
                for name in group.split()}
-    assert {"fin-dot", "unplaced", "picked", "fin-rule", "fin-year", "few"} <= classes
+    assert {"fin-dot", "unplaced", "major", "picked", "fin-rule", "fin-year",
+            "few"} <= classes
     for name in classes:
         assert f".{name}" in css, name
 

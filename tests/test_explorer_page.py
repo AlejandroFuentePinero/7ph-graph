@@ -2841,12 +2841,14 @@ def _finish(event: int, place: int | None, field: int, **changed) -> PilotDeck:
 
 
 @contextmanager
-def _finishes_of(chromium, record: list[PilotDeck], width: str = "desktop"):
+def _finishes_of(chromium, record: list[PilotDeck], width: str = "desktop",
+                 majors: frozenset[str] = frozenset()):
     """A page holding the Finishes card of ``record`` (newest first, as the record
     is read) in the card and with the script the app draws it with."""
     with gr.Blocks() as demo:
         with gr.Group(elem_classes="insight-card"):
-            gr.HTML(_finishes_card(record, None), padding=False, js_on_load=FINISHES_JS)
+            gr.HTML(_finishes_card(record, None, majors=majors), padding=False,
+                    js_on_load=FINISHES_JS)
     _, url, _ = demo.launch(prevent_thread_lock=True, **launch_kwargs())
     tab = chromium.new_page(**shots.VIEWPORTS[width])
     try:
@@ -2917,6 +2919,57 @@ def test_a_dot_is_a_button_named_with_its_event_and_finish_and_a_click_selects_i
         ["Event 2"], ["Event 1"], ["Event 0"])
     assert (opened["legends"], middle["legends"], oldest["legends"]) == (0, 0, 1)
     assert f"3{mark} / 24" in said and "a number this project worked out" in said
+
+
+# The selected dot as drawn: whether its own middle and the point 6.5px over it are
+# its own, the fill of the dot and of the part that draws a diamond, which of the
+# two the selection's ring is drawn round, and how wide the key's diamond stands.
+# Read once the ring has come in: a button eases into its shadow.
+_SHAPE = """async card => {
+    const dot = card.querySelector('.fin-dot.picked'), box = dot.getBoundingClientRect();
+    await Promise.all(dot.getAnimations().map(running => running.finished));
+    const x = box.left + box.width / 2, y = box.top + box.height / 2;
+    const key = card.querySelector('.key-dot.major');
+    return {
+      middle: document.elementFromPoint(x, y) === dot,
+      over: document.elementFromPoint(x, y - 6.5) === dot,
+      fill: getComputedStyle(dot).backgroundColor,
+      part: getComputedStyle(dot, '::before').backgroundColor,
+      ring: getComputedStyle(dot).boxShadow,
+      turned: getComputedStyle(dot, '::before').boxShadow,
+      key: key.getBoundingClientRect().width,
+    }; }"""
+
+
+def test_a_major_event_is_drawn_as_a_diamond_in_its_archetypes_colour(chromium):
+    # An 11px dot reaches 5.5px from its middle and the same square on its corner
+    # 7.4px (7.8px less its rounded tip), so the point 6.5px over the middle is the
+    # diamond's and not the round dot's. Read on the selected dot, which has no
+    # wider area for a pointer. The selection's ring, in the text ink, goes round
+    # the shape that is drawn: the dot, or the turned part of a diamond. The key's
+    # 8px swatch, turned the same way, stands 11.3px wide.
+    hue, clear = _rgb(palette.CATEGORICAL[0]), "rgba(0, 0, 0, 0)"
+    record = [_finish(3, 2, 11), _finish(2, 5, 11), _finish(1, 2, 11), _finish(0, 5, 11)]
+    with _finishes_of(chromium, record, majors=frozenset({"Event 0", "Event 2"})) as page:
+        card = page.locator(".insight-card").first
+        drawn = []
+        for at in range(4):
+            card.locator(".fin-dot").nth(at).click()
+            _assert_selected(card, at, 4)
+            drawn.append(card.evaluate(_SHAPE))
+        key = card.locator(".fin-key").inner_text()
+
+    assert all(dot["middle"] for dot in drawn)
+    assert [dot["over"] for dot in drawn] == [True, False, True, False]
+    assert [(dot["fill"], dot["part"]) for dot in drawn] == [
+        (clear, hue), (hue, clear), (clear, hue), (hue, clear)]
+    ink = _rgb(TOKENS["text"])
+    for dot, diamond in zip(drawn, [True, False, True, False]):
+        round_it, turned = (dot["turned"], dot["ring"]) if diamond else (
+            dot["ring"], dot["turned"])
+        assert ink in round_it and turned == "none", dot
+    assert drawn[0]["key"] == pytest.approx(11.3, abs=0.2)
+    assert "Major event (2)" in key
 
 
 @pytest.mark.parametrize("width", ["desktop", "phone"])

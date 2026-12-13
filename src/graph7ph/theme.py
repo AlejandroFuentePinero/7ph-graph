@@ -859,20 +859,28 @@ a[data-opens]:hover {{ text-decoration: underline; }}
    make it a layer of its own and carry the area up with it, and the selected
    dot, raised over its neighbours, has none. The margin is stated because Gradio
    gives a button in an HTML block 4px under it (`.prose button`), which drew a
-   dot 4px over its place. */
+   dot 4px over its place.
+   A dot at a major event is a diamond: the same square, turned on its corner. A
+   part of the dot is turned and not the dot, for the reason above, and the ring
+   of a dot under the pointer or selected (`--ring`) goes round that part. */
 .fin-dot {{
   --d: 11px;
   position: absolute; left: calc((var(--at) + 0.5) / var(--n) * 100% - var(--d) / 2);
   bottom: calc(10px + var(--score) * (100% - 20px) - var(--d) / 2);
   width: var(--d); height: var(--d); min-width: 0; margin: 0; padding: 0; border: 0;
-  border-radius: 999px; cursor: pointer; background: var(--c);
+  border-radius: 999px; cursor: pointer; background: var(--c); box-shadow: var(--ring, none);
 }}
 .fin-dot::after {{ content: ""; position: absolute; inset: -7px; z-index: -1; }}
 .fin-dot.unplaced {{
   bottom: calc(-24px - var(--d) / 2); background: transparent; border: 1.5px solid var(--c);
 }}
-.fin-dot:hover {{ box-shadow: 0 0 0 3px var(--surface), 0 0 0 4px var(--text-mute); }}
-.fin-dot.picked {{ box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--text); z-index: 1; }}
+.fin-dot.major {{ background: transparent; box-shadow: none; }}
+.fin-dot.major::before {{
+  content: ""; position: absolute; inset: 0; border-radius: 1px;
+  background: var(--c); box-shadow: var(--ring, none); transform: rotate(45deg);
+}}
+.fin-dot:hover {{ --ring: 0 0 0 3px var(--surface), 0 0 0 4px var(--text-mute); }}
+.fin-dot.picked {{ --ring: 0 0 0 3px var(--surface), 0 0 0 5px var(--text); z-index: 1; }}
 .fin-dot.picked::after {{ content: none; }}
 .fin-years {{ position: relative; height: 1.6rem; margin-top: 0.35rem; }}
 .fin-year {{
@@ -881,6 +889,10 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   font-variant-numeric: tabular-nums;
 }}
 .fin-key {{ margin-top: 0.6rem; }}
+.fin-key .key-dot.major {{
+  width: 8px; height: 8px; margin: 0 2px; border-radius: 1px;
+  background: var(--text-mute); transform: rotate(45deg);
+}}
 .fin-panel {{ min-width: 0; border-left: 1px solid var(--border); padding-left: 1.25rem; }}
 .finishes .facts a {{ color: var(--accent-bright); text-decoration: none; }}
 .finishes .facts a:hover {{ text-decoration: underline; }}

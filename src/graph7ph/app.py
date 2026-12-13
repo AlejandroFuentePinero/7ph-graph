@@ -99,6 +99,7 @@ from graph7ph.trends import (
     beats_a_coin,
     comparable_points,
     latest_deck_year,
+    major_events,
     most_played,
     run_series,
 )
@@ -789,9 +790,12 @@ def _event_facts(deck: PilotDeck, pages: Pages, *, shown: bool = True,
     )
 
 
-def _finishes_chart(played: list[PilotDeck], pages: Pages) -> str:
+def _finishes_chart(played: list[PilotDeck], pages: Pages, majors: frozenset[str]) -> str:
     """The chart of a Finishes card and the panel that answers it, for a record
     handed over oldest first.
+
+    A dot at one of the ``majors`` is a diamond in its archetype's colour, says so
+    in its name, and the key counts them (the owner's ask of 2026-12-14).
 
     Everything is placed by what the markup states, on one scale the stylesheet
     owns: the plot says how many events share its axis (``--n``), and each dot its
@@ -808,9 +812,11 @@ def _finishes_chart(played: list[PilotDeck], pages: Pages) -> str:
     dots = []
     for at, deck in enumerate(played):
         score = _field_beaten(deck)
-        said = html.escape(f"{deck.event}, {_finish_of(deck) or 'no finish'}", quote=True)
+        major = deck.event in majors
+        said = html.escape(f"{deck.event}, {_finish_of(deck) or 'no finish'}"
+                           + (", major event" if major else ""), quote=True)
         classes = "fin-dot" + ("" if score is not None else " unplaced") + (
-            " picked" if at == n - 1 else "")
+            " major" if major else "") + (" picked" if at == n - 1 else "")
         height = f"--score:{score:.4f};" if score is not None else ""
         dots.append(
             f"<button type='button' class='{classes}' "
@@ -853,6 +859,10 @@ def _finishes_chart(played: list[PilotDeck], pages: Pages) -> str:
     if others:
         key += chip(neutral, f"{_counted(len(others), 'other archetype')} "
                              f"({sum(counts[name] for name in others):,})")
+    held = sum(deck.event in majors for deck in played)
+    if held:
+        key += ("<span class='key-chip'><span class='key-dot major'></span>"
+                f"Major event ({held:,})</span>")
 
     return (
         f"<div class='finishes'><div class='fin-chart' style='--n:{n}'>"
@@ -873,12 +883,13 @@ def _finishes_chart(played: list[PilotDeck], pages: Pages) -> str:
 
 
 def _finishes_card(record: list[PilotDeck], career: str | None,
-                   pages: Pages = _NO_PAGES) -> str:
+                   pages: Pages = _NO_PAGES, majors: frozenset[str] = frozenset()) -> str:
     """A pilot's Finishes card (issue #411): what they played and how they finished,
     over time, as the first thing under their name.
 
-    ``record`` is the pilot's record, newest first, and ``career`` their career
-    figure (:func:`_career_figure`), ``None`` for a pilot with no year to average.
+    ``record`` is the pilot's record, newest first, ``career`` their career figure
+    (:func:`_career_figure`), ``None`` for a pilot with no year to average, and
+    ``majors`` the events the leaderboard scores (:func:`trends.major_events`).
     The subtitle is the owner's wording of 2026-12-13 and nothing more: how many
     events, and the career figure where there is one. It states no sample (left to
     issue #392). A deck is an event: no pilot on record entered one event twice,
@@ -894,7 +905,7 @@ def _finishes_card(record: list[PilotDeck], career: str | None,
         f"{events}. Finishes ahead of {{}} of the field on average.", career))
     head = _chart_heading("Finishes", caption_html=subtitle)
     if len(record) >= _FINISHES_CHART_FLOOR:
-        return head + _finishes_chart(record[::-1], pages)
+        return head + _finishes_chart(record[::-1], pages, majors)
     legend = (f"<div class='facts-note'>{html.escape(_IMPUTED_LEGEND)}.</div>"
               if any(_finish_is_imputed(deck) for deck in record) else "")
     blocks = "".join(_event_facts(deck, pages, explained=True) for deck in record)
@@ -2149,7 +2160,9 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "Each dot is one event the pilot entered, oldest at the left. Its height is "
         "the share of the field that deck finished ahead of (see the finish question "
         "above): a win sits on the top line, last place on the bottom one, and the "
-        "line halfway up is the middle of the field. A dot is one real placement, "
+        "line halfway up is the middle of the field. A diamond is a major event, one "
+        "with a field over 64 that published full standings: the events the player "
+        "leaderboard counts (see its question below). A dot is one real placement, "
         "not an average, so top-eight-only events are drawn like any other. A deck "
         "with no finish on record sits on a row of its own under the chart, never at "
         "a height nobody recorded.\n\n"
@@ -4548,6 +4561,9 @@ def build_app(artifact: Path) -> gr.Blocks:
     # What has a page, by the key its picker draws it from: what a name on any page
     # links to (#333).
     pages = Pages(pilot_labels, card_names, timeline_labels)
+    # The events a pilot's Finishes chart draws as diamonds: the same for every
+    # pilot, so read once here and not on each draw.
+    majors = frozenset(major_events(catalogue))
 
     def draw_archetype_page(a: str | None, b: str | None):
         # One pick draws the whole page (#332): the head with its four tiles, the
@@ -5296,7 +5312,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                         visible=True,
                     ),
                     gr.update(visible=True),
-                    gr.update(value=_finishes_card(record, career, pages)),
+                    gr.update(value=_finishes_card(record, career, pages, majors)),
                     gr.update(value=run_graph("pilot_affinity", {"pilot": p})),
                 )
 

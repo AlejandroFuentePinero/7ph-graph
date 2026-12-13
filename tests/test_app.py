@@ -616,6 +616,38 @@ def test_a_drawn_pilot_page_states_the_average_of_a_pilot_with_two_scored_years(
     assert "4 events. Finishes ahead of 63% of the field on average." in card
 
 
+def test_a_drawn_pilot_page_draws_a_diamond_at_the_pilots_major_event_and_no_other(
+    tmp_path, snapshot_dir
+):
+    # The fixture's pilot holds a field of 19 and one of 31. Given two more events,
+    # one in a field of 65 and one in a field of 11, the page is a chart of four
+    # dots, and the one event over the leaderboard's 64 is the diamond.
+    import shutil
+
+    snap = tmp_path / "snap"
+    shutil.copytree(snapshot_dir, snap)
+    decks = json.loads((snap / "decks.json").read_text())
+    template = next(d for d in decks if d["pilot"] == "Jordan C")
+    for event, field, month in (("Big24", 65, "04"), ("Small24", 11, "10")):
+        decks.append({**template, "deckId": f"x-{event}",
+                      "name": f"4th Jordan C - Grixis - {event}",
+                      "event": event, "eventId": f"evt_{event.lower()}", "eventSize": field,
+                      "placement": 4, "placementNorm": 3 / (field - 1),
+                      "createdAt": f"2024-{month}-01T00:00:00+00:00"})
+    _write_covered(snap, decks)
+
+    demo = _built_demo(tmp_path / "app", snap)
+    draw = next(dep.fn for dep in demo.fns.values()
+                if getattr(dep.fn, "__name__", "") == "draw_pilots")
+    card = draw("pilot_overview", "Jordan C")[2]["value"]
+
+    dots = re.findall(r"<button[^>]*class='(fin-dot[^']*)'[^>]*aria-label='([^']*)'", card)
+    assert len(dots) == 4
+    assert [name for classes, name in dots if "major" in classes.split()] == [
+        "Big24, 4 / 65, major event"]
+    assert "Major event (1)" in card
+
+
 def test_a_drawn_pilot_page_carries_the_decided_mark_and_its_legend(
     tmp_path, snapshot_dir
 ):
@@ -3510,6 +3542,8 @@ def test_the_faq_says_how_a_pilots_average_is_worked_out_and_how_to_read_a_dot()
     # single placement, and never placed where no finish is on record.
     assert "share of the field" in answer and "one real placement" in answer
     assert "no finish on record" in answer
+    # What a diamond is: a major event, by the leaderboard's own bar.
+    assert f"A diamond is a major event, one with a field over {MAJOR_FIELD_SIZE}" in answer
     # And that this is not the leaderboard's measure, with how far apart they land.
     assert "player leaderboard" in answer and "{rank_gap} places apart" in answer
     assert "{leaderboard_pilots} pilots" in answer
