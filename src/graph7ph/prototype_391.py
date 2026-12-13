@@ -157,6 +157,8 @@ def _ledger(record, pages) -> str:
 def _facts(deck, pages, shown: bool) -> str:
     app = _app()
     finish = app._finish_of(deck) or "No finish on record"
+    note = (f"<div class='facts-note'>{html.escape(app._IMPUTED_LEGEND)}.</div>"
+            if app._finish_is_imputed(deck) else "")
     return (
         f"<div class='p391-facts' data-deck='{html.escape(deck.deck_id, quote=True)}'"
         f"{'' if shown else ' hidden'}>"
@@ -166,29 +168,40 @@ def _facts(deck, pages, shown: bool) -> str:
         f"<dt>Archetype</dt><dd>{pages.named('archetype', deck.archetype or '')}</dd>"
         f"<dt>Finish</dt><dd>{html.escape(finish)}</dd>"
         f"<dt>Decklist</dt><dd>{parts.link('Open', moxfield_url(deck.deck_id))}</dd>"
-        "</dl></div>"
+        f"</dl>{note}</div>"
     )
 
 
-def _career(conn, pilot: str) -> list[str]:
-    """The Performance card's career line, where the pilot has one: what this
-    variant keeps of that card."""
-    app = _app()
+def _career(conn, pilot: str) -> str | None:
+    """The Performance card's career figure, where the pilot has one: the share of
+    the field finished ahead of on average, as that card's caption works it out
+    (`app._performance_caption`). What this variant keeps of that card."""
     from graph7ph.trends import NotEnoughHistory, PilotPerformanceOverTime, run_series
     try:
-        caption = app._performance_caption(run_series(conn, PilotPerformanceOverTime(pilot)))
+        series = run_series(conn, PilotPerformanceOverTime(pilot))
     except NotEnoughHistory:
-        return []
-    return [caption] if caption else []
+        return None
+    scored = [c for c in series.cells if c.mean_norm is not None]
+    if not scored:
+        return None
+    total = sum(c.events for c in scored)
+    return f"{round(sum((1 - c.mean_norm) * c.events for c in scored) / total * 100)}%"
+
+
+def _subtitle(conn, pilot: str, n: int) -> str:
+    """The whole subtitle: how many events, and the career figure where there is one."""
+    career = _career(conn, pilot)
+    if career is None:
+        return parts.caption(f"{_events(n)}.")
+    return parts.caption(
+        f"{_events(n)}. Finishes ahead of {{}} of the field on average.", career)
 
 
 def _finishes(conn, pilot: str, record, pages) -> str:
     played = list(reversed(record))  # oldest first, the order the dots stand in
     n = len(played)
     if n < CHART_FLOOR:
-        captions = [parts.caption(
-            "{} on record, newest first by when each event's first deck was registered.",
-            _events(n))] + _legend(record)
+        captions = [_subtitle(conn, pilot, n)]
         blocks = "".join(_facts(deck, pages, True) for deck in record)
         return (f"<div class='insight-card p391-finishes'>"
                 f"{parts.card_head('Finishes', *captions)}"
@@ -225,6 +238,7 @@ def _finishes(conn, pilot: str, record, pages) -> str:
         f"{year}</span>" for year, run in runs.items() if len(run) >= n / 10)
     rules = "".join(
         f"<span class='p391-rule' style='left:calc({run[0]} / {n} * 100%)'></span>"
+        f"<span class='p391-tick' style='left:calc({run[0]} / {n} * 100%)'></span>"
         for run in list(runs.values())[1:])
     unplaced = any(_score(deck) is None for deck in played)
 
@@ -236,20 +250,21 @@ def _finishes(conn, pilot: str, record, pages) -> str:
         key += (f"<span class='key-chip'><span class='key-dot' style='background:{neutral}'>"
                 f"</span>{len(counts) - len(hue)} other archetypes ({rest})</span>")
 
-    captions = [parts.caption(
-        "{}, oldest at the left. A dot is as high as the share of the field it "
-        "finished ahead of. Click one for its event and list.", _events(n))]
-    captions += _career(conn, pilot) + _legend(record)
+    captions = [_subtitle(conn, pilot, n)]
     plot = (
         f"<div class='p391-plotwrap' style='--n:{n}'>"
+        "<div class='p391-ytitle'>Place in the field</div>"
         f"<div class='p391-plot{' has-unplaced' if unplaced else ''}'>"
         "<span class='p391-grid' style='bottom:calc(100% - 10px)'><i>1st</i></span>"
+        "<span class='p391-grid quarter' style='bottom:calc(10px + 0.75 * (100% - 20px))'></span>"
         "<span class='p391-grid' style='bottom:50%'><i>Mid field</i></span>"
+        "<span class='p391-grid quarter' style='bottom:calc(10px + 0.25 * (100% - 20px))'></span>"
         "<span class='p391-grid' style='bottom:10px'><i>Last</i></span>"
         + ("<span class='p391-grid none' style='bottom:-24px'><i>No finish</i></span>"
            if unplaced else "")
         + f"{rules}{''.join(dots)}</div>"
-        f"<div class='p391-years'>{years}</div></div>"
+        f"<div class='p391-years'>{years}</div>"
+        "<div class='p391-xtitle'>Events, oldest to newest</div></div>"
         f"<div class='key-chips p391-key'>{key}</div>"
     )
     panel = (
@@ -403,7 +418,21 @@ def _page_css() -> str:
   padding-left: 4.4rem;
   max-width: calc(4.4rem + max(18rem, var(--n) * 2.6rem));
 }}
-.p391-plot {{ position: relative; height: 280px; }}
+.p391-ytitle, .p391-xtitle {{
+  font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--text-mute);
+}}
+.p391-ytitle {{ margin: 0 0 0.5rem -4.4rem; }}
+.p391-xtitle {{ text-align: center; margin-top: 0.15rem; }}
+.p391-plot {{
+  position: relative; height: 280px;
+  border-left: 1px solid var(--text-mute); border-bottom: 1px solid var(--text-mute);
+}}
+.p391-grid.quarter {{ border-top-style: dotted; }}
+.p391-tick {{
+  position: absolute; top: 100%; height: 7px; width: 0;
+  border-left: 1px solid var(--text-mute);
+}}
 .p391-plot.has-unplaced {{ margin-bottom: 34px; }}
 .p391-grid {{
   position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--border);
@@ -427,7 +456,8 @@ def _page_css() -> str:
 .p391-dot.picked {{ box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--text); z-index: 3; }}
 .p391-years {{ position: relative; height: 1.6rem; margin-top: 0.35rem; }}
 .p391-year {{
-  position: absolute; transform: translateX(-50%); font-size: 12px; color: var(--text-mute);
+  position: absolute; transform: translateX(-50%); font-size: 13px; font-weight: 600;
+  color: var(--text-dim); font-variant-numeric: tabular-nums;
 }}
 .p391-key {{ margin-top: 0.6rem; }}
 .p391-panel {{
@@ -461,6 +491,7 @@ def _page_css() -> str:
     padding-top: 0.85rem;
   }}
   .p391-plotwrap {{ padding-left: 3.9rem; }}
+  .p391-ytitle {{ margin-left: -3.9rem; }}
   .p391-plot {{ height: 220px; }}
   .p391-dot {{ width: 9px; height: 9px; }}
 }}
