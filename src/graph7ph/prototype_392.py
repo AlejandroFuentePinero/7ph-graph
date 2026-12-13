@@ -24,9 +24,11 @@ built yet. Each states the standing as a different kind of thing:
                      could sit in, in the page head, or what the pilot is short of to
                      be ranked. The average leaves the page. Major events are the
                      diamonds (169 pilots ranked, 1,262 told why not). After the
-                     owner's first look, three boxes of plain counts sit beside it
-                     for a pilot with a chart: top 8s at fields over 64, the best
-                     finish, and the archetype played most
+                     owner's looks, four boxes of plain counts sit beside it for
+                     a pilot with a chart: events played, top 8s with their share
+                     of the events with full standings, the best finish, and the
+                     archetype played most. The event count is then a box, so the
+                     Finishes card states it no second time
 
 None draws a change over time: measured on this record, a later half of a career
 against its earlier half clears its own 90% bound for 33 of 317 pilots with six or
@@ -70,6 +72,7 @@ def _field(conn) -> dict:
         line = trends._months_before(anchor, trends.RACE_RECENCY_MONTHS)
         _FIELD.update(
             skip=set(skip),
+            events=next(iter(rows(conn.execute("MATCH (e:Event) RETURN count(e)"))))[0],
             sd=trends._within_pilot_sd(conn, skip),
             majors=trends.major_events(conn),
             board={cell.pilot: cell for cell in board.cells},
@@ -156,28 +159,42 @@ def _box(label: str, value: str, note: str) -> str:
             f"<div class='tile-note'>{html.escape(note)}</div></div>")
 
 
-def _card_boxes(record, pages) -> str:
-    """Variant c's three boxes beside the rank, each a count and no average.
+def _card_boxes(conn, record, pages) -> str:
+    """Variant c's four boxes beside the rank, each a count and no average.
 
     Only for a pilot with a chart: under three events each box could only repeat the
     event blocks under it (843 of 1,431 pilots)."""
     if len({deck.event for deck in record}) < CHART_FLOOR:
         return ""
     app = _app()
+    field = _field(conn)
+    events = {deck.event for deck in record}
+    played = _box(
+        "Events played",
+        f"{len(events):,} ({app.numfmt.share(len(events) / field['events'])})",
+        f"of {field['events']:,} on record")
 
-    # Top 8s at the big events. A top 8 is a fact, not a level, so the two fields over
-    # 64 that published only their top cut count here, where the leaderboard and the
-    # averages leave them out (ADR 0021). It changes the count for 14 pilots.
-    big: dict[str, int | None] = {}
+    # Top 8s, as a count and as a share. The share is over the events that published
+    # their full standings only (ADR 0021): at an event that published only its top
+    # cut, 284 of the 286 finishes on record are top 8s, so counting those events
+    # lifts the share for 135 of the 588 pilots with a chart, by ten points or more
+    # for 58. Those top 8s are real, so they are stated, on a line of their own.
+    best: dict[str, int] = {}
     for deck in record:
-        if deck.field_size and deck.field_size > trends.MAJOR_FIELD_SIZE:
-            places = [p for p in (big.get(deck.event), deck.placement) if p is not None]
-            big[deck.event] = min(places) if places else None
-    cuts = sum(1 for place in big.values() if place is not None and place <= 8)
-    top8 = _box(
-        "Major top 8s", f"{cuts:,}",
-        f"in {_events(len(big))} with a field over {trends.MAJOR_FIELD_SIZE}"
-        if big else f"No field over {trends.MAJOR_FIELD_SIZE} on record")
+        if deck.placement is not None:
+            best[deck.event] = min(deck.placement, best.get(deck.event, deck.placement))
+    full = events - field["skip"]
+    cuts = sum(1 for event in full if best.get(event, 9) <= 8)
+    more = sum(1 for event in events & field["skip"] if best.get(event, 9) <= 8)
+    if full:
+        note = f"of {_events(len(full))} with full standings"
+        # A whole percent: a share of thirty events does not carry decimals.
+        value = f"{cuts:,} ({_pct(cuts / len(full))})"
+    else:
+        note, value = "No event with full standings on record", html.escape(app._NOTHING)
+    if more:
+        note += f", and {more} more at top cut only events"
+    top8 = _box("Top 8s", value, note)
 
     # The best finish, as main's tile works it out and words it.
     placed = [deck for deck in record if deck.placement is not None]
@@ -185,18 +202,20 @@ def _card_boxes(record, pages) -> str:
         lowest = min(deck.placement for deck in placed)
         at_best = [deck for deck in placed if deck.placement == lowest]
         ours = all(deck.placement_imputed is not None for deck in at_best)
-        best = _box("Best finish",
+        finish = _box("Best finish",
                     _ordinal(lowest) + (app.numfmt.IMPUTED_MARK if ours else ""),
                     "once" if len(at_best) == 1 else f"{len(at_best)} times")
     else:
-        best = _box("Best finish", html.escape(app._NOTHING), "No finish on record")
+        finish = _box("Best finish", html.escape(app._NOTHING), "No finish on record")
 
     # The archetype played at the most events, saying so when others are level.
-    played = Counter(
-        archetype for _, archetype in {(d.event, d.archetype) for d in record} if archetype)
-    if played:
-        (name, at), *_ = played.most_common(1)
-        level = sum(1 for count in played.values() if count == at) - 1
+    # Sorted, so which of several level archetypes is named does not move by launch.
+    archetypes = Counter(
+        archetype for archetype, _ in sorted(
+            {(d.archetype, d.event) for d in record if d.archetype}))
+    if archetypes:
+        (name, at), *_ = archetypes.most_common(1)
+        level = sum(1 for count in archetypes.values() if count == at) - 1
         most = _box("Most-played archetype", pages.named("archetype", name),
                     f"at {_events(at)}"
                     + (f", level with {level} other" + ("" if level == 1 else "s")
@@ -204,14 +223,14 @@ def _card_boxes(record, pages) -> str:
     else:
         most = _box("Most-played archetype", html.escape(app._NOTHING),
                     "No archetype on record")
-    return top8 + best + most
+    return played + top8 + finish + most
 
 
 def heads(conn, pilot: str, name: str, descriptor: str, record, pages) -> str:
     """The head under each variant: no tiles (#391's pick), and under c the card."""
     bare = parts.page_head(name, descriptor, [])
     card = (f"<div class='p392-card'>{_rank_strip(conn, pilot)}"
-            f"{_card_boxes(record, pages)}</div>")
+            f"{_card_boxes(conn, record, pages)}</div>")
     return _shown("picked a b", bare) + _shown(
         "c", bare.replace("<div class='tiles'></div>", card))
 
@@ -269,6 +288,8 @@ def _subtitle(conn, pilot: str, n: int, variant: str, counted: dict[str, float])
         return parts.caption(
             f"{_events(n)}. {{}} finish" + ("" if len(counted) == 1 else "es")
             + " in the top half of the field.", f"{top} of {len(counted)}")
+    if variant == "c" and n >= CHART_FLOOR:
+        return ""
     return parts.caption(f"{_events(n)}.")
 
 
@@ -433,12 +454,16 @@ def _page_css() -> str:
 }}
 .p392 > .insight-card {{ margin-bottom: 0; }}
 #pilot-overview .results-stack .p392 {{ padding-bottom: 1.25rem; }}
+/* The plot fills its side of the card whatever the number of events (the owner's
+   look, 2026-12-13): #391's prototype capped it at 2.6rem an event, which left a
+   four-event chart in a third of the box. */
+.p391-plotwrap {{ max-width: none; }}
 .p392-reading {{ margin-top: 0.45rem; }}
 .p391-dot.p392-out {{ background: var(--surface); }}
 .p392-key-out {{ background: transparent; border: 1.5px solid var(--text-mute); box-sizing: border-box; }}
 
 /* a: the average as a line across the dots, its range as a band. */
-.p392-side-a {{ padding-right: 3.6rem; max-width: calc(8rem + max(18rem, var(--n) * 2.6rem)); }}
+.p392-side-a {{ padding-right: 3.6rem; }}
 .p392-band {{
   position: absolute; left: 0; right: 0; background: {theme._rgba(blue, 0.16)};
 }}
@@ -459,7 +484,7 @@ def _page_css() -> str:
 }}
 
 /* b: a bar a quarter of the field, in the margin, on the plot's own gridlines. */
-.p392-side-b {{ padding-right: 5.2rem; max-width: calc(9.6rem + max(18rem, var(--n) * 2.6rem)); }}
+.p392-side-b {{ padding-right: 5.2rem; }}
 .p392-bin {{
   position: absolute; left: calc(100% + 0.5rem); width: 4.6rem;
   height: calc(0.25 * (100% - 20px)); display: flex; align-items: center; gap: 0.35rem;
@@ -491,7 +516,11 @@ def _page_css() -> str:
   display: grid; gap: 0.75rem; align-items: stretch;
   grid-template-columns: minmax(0, 34rem);
 }}
-.p392-card:has(.tile) {{ grid-template-columns: minmax(0, 1.7fr) repeat(3, minmax(0, 1fr)); }}
+.p392-card:has(.tile) {{ grid-template-columns: minmax(0, 1.7fr) repeat(4, minmax(0, 1fr)); }}
+@media (max-width: 1100px) and (min-width: 761px) {{
+  .p392-card:has(.tile) {{ grid-template-columns: repeat(4, minmax(0, 1fr)); }}
+  .p392-card .p392-standing {{ grid-column: 1 / -1; }}
+}}
 .p392-card .tile-value a {{ color: var(--accent-bright); text-decoration: none; }}
 .p392-standing {{
   min-width: 0; background: var(--surface); border: 1px solid var(--border);
@@ -530,7 +559,7 @@ def _page_css() -> str:
   .p392-mean i {{ display: none; }}
   .p392-side-b {{ padding-right: 3.4rem; }}
   .p392-card:has(.tile) {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
-  .p392-card .p392-standing, .p392-card .tile:last-child {{ grid-column: 1 / -1; }}
+  .p392-card .p392-standing {{ grid-column: 1 / -1; }}
   .p392-bin {{ width: 3rem; left: calc(100% + 0.35rem); }}
   .p392-bar {{ width: calc(var(--w) * (100% - 1.6rem)); }}
 }}
