@@ -34,7 +34,7 @@ import plotly.graph_objects as pgo
 # Importing it fully at module load closes that window before launch, so the Trends
 # charts cannot lose the race on a cold start.
 
-from graph7ph import community, numfmt, palette, parts, prototype_392, theme  # PROTOTYPE #392
+from graph7ph import community, numfmt, palette, parts, prototype_392, prototype_393, theme  # PROTOTYPE #392, #393
 from graph7ph.db import open_database
 from graph7ph.explore import RenderPlan, assess, dominant_kind
 from graph7ph.figures import figures_path
@@ -5070,7 +5070,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                 record = pilot_record(conn, p)
                 return (
                     gr.update(
-                        value=prototype_392.heads(  # PROTOTYPE #392
+                        value=prototype_393.heads(  # PROTOTYPE #392, #393
                             conn, p, pilot_labels[p], _pilot_descriptor(record),
                             record, pages),
                         visible=True,
@@ -5183,21 +5183,26 @@ def build_app(artifact: Path) -> gr.Blocks:
             # deliver: that movement measured as noise (ADR 0017).
             gr.Markdown(
                 "Who the leading pilots are, and how long the record took to say so.",
-                elem_classes="t-lede",
+                elem_classes="t-lede p393 p393-today",  # PROTOTYPE #393
             )
+            prototype_393.ledes()  # PROTOTYPE #393
             # Above the standings and the chart both, since this is the one surface that
             # ranks named people against each other, and the reader it is written for is
             # whoever finds themselves on it.
             _privacy_line()
+            # PROTOTYPE #393: the finder and the standings under each variant. Today's
+            # two cards below show under the today view alone.
+            prototype_393.tab(catalogue, pilots, pilot_labels, pages)
             # The standings first (issue #336): they are what the tab is opened for, and
             # under the chart they started 985px down at 1440. In their own card, and only
             # when there is a race to stand in: a refused race leaves no empty bordered
             # table behind it (§12, the timeline card's precedent).
-            with gr.Group(elem_classes="insight-card", visible=race_table is not None):
+            with gr.Group(elem_classes="insight-card p393 p393-today",  # PROTOTYPE #393
+                          visible=race_table is not None):
                 gr.HTML(value=_chart_heading("Standings", race_standings),
                         padding=False)
                 gr.HTML(value=race_table, padding=False)
-            with gr.Group(elem_classes="insight-card"):
+            with gr.Group(elem_classes="insight-card p393 p393-today"):  # PROTOTYPE #393
                 gr.HTML(value=race_heading, visible=race_heading is not None,
                         padding=False)
                 gr.Markdown(value=race_note, visible=race_note is not None)
