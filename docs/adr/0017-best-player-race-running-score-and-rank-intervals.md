@@ -19,6 +19,12 @@
 > is still 4.9 of 8). The same ADR applies the rule to `pilot_performance_over_time`,
 > where it moved 83 of 602 drawn points.
 
+> **Amended 2026-12-14 (issue #396): the chart this ADR decides is no longer drawn.**
+> The "Score over time" card was removed from the Player leaderboard tab; the
+> standings and the interval on every rank stay, and so does everything measured
+> below. The [note at the end](#amended-2026-12-14-396-the-chart-was-removed) says
+> why. Read "the chart" below as the record of what was drawn and why.
+
 Issue #135 built the race as a rolling window: five sample points, each the shrunk mean of a pilot's finishes at majors in the 18 months ending there, drawn as eight lines over a faded layer of every other contender. It was tested, reviewed, and waiting to land when the shape it draws was measured directly.
 
 The movement was noise. The chart now plots a **running** score instead, and the leaderboard beside it states the interval on every rank rather than presenting an ordering the evidence does not support.
@@ -109,3 +115,21 @@ This ADR describes the chart as eight lines over a faded layer of every other co
 The band is the whole reach of the field and not its middle, because the reading this ADR gives the layer lives at its upper edge. On the current record the contenders above the lowest drawn line run **23, 5, 8, 1, 0** across the five dates (the 36, 33, 10, 5, 0 above was an earlier record), so the band's top sits among the drawn lines at the left and under all of them at the right. A band of the middle half would end at 0.614 at the newest date, 0.119 under the lowest drawn line, and would show none of that. What the band gives up is density: the lines showed where the crowd was thick, and the band shows only how far it reaches.
 
 The interval this ADR puts on every rank is now drawn as well as written. Each standings row carries a bar from `rank_low` to `rank_high` on a track that is every place in the field, first to last, the same track in every row, with the two numbers still beside it. The column's header names the track's two ends and a tick on each track marks `rank`, so a row shows the rank and its interval together, which is what this ADR asks a reader to be able to see. The standings also come first on the tab and the chart second: the table is where the interval is, and it started a screen below the chart.
+
+## Amended 2026-12-14 (#396): the chart was removed
+
+The running-score chart ("Score over time") is no longer on the Player leaderboard tab. The owner approved the removal on 2026-12-13, as part of the audit tracked in #409. The tab is the standings card alone.
+
+The reason is the one this ADR already gave, taken to its end. A reader opens a chart of scores over time to ask who is rising and who is falling, and this ADR measured that the record cannot say: the rolling window drew reshuffling, and the running score that replaced it draws a record filling in, which the FAQ had to tell the reader was not a pilot improving. "The delivered chart answers a smaller question honestly" was the defence above for shipping it. In use the smaller question, how fast the record decided, was not one a reader of the leaderboard brings, and the chart needed a paragraph of FAQ to stop it being read as the larger one. The alternative weighed above was not shipping the tab; the one taken now is the tab without the chart.
+
+What the chart showed on the record it was removed on (the 2026-12-12 snapshot): it drew 8 of 169 contenders; the top-ranked line read 0.733, 0.726, 0.727, 0.756 and 0.787 over 4, 8, 10, 12 and 17 majors; and all eight lines ended overlapping between 0.74 and 0.79. Eight lines that close on one another inside five hundredths are the interval column's finding, drawn a second and less exact way.
+
+What stays, unchanged:
+
+- The standings, the score they rank on, and the 90% rank interval on every row, written and drawn. The interval was always where this ADR's second finding lived, and it is now the only thing on the tab that states how settled the order is.
+- Every measurement above, and the practice: permute within each subject's own record before a trend surface ships.
+- `RaceCell`'s `as_of`, `as_of_score`, `as_of_majors`, `as_of_rank` and `as_of_contenders`. `player_leaderboard` still returns the five sample dates per contender and nothing in the app reads them. `trends.py` is a build input, so taking them out is a rebuild and a new baseline, and the removal was done on the app side alone. They are dead weight in the series, not a surface. The same holds for `numfmt.score`'s `places` argument, which only the chart's hover passed, and for the docstrings in `trends.py` and `numfmt.py` that still describe the chart: both files are build inputs and were left as they stood.
+
+What went with the chart, because each described it or leaned on it: the dot that marked a drawn pilot's row in their line's hue, the half of the tab's lede that read "and how long the record took to say so" (it reads "and how settled each rank is" now, which is the interval's claim), the last paragraph of the FAQ entry on how the leaderboard is scored, and the chart head's link to that entry.
+
+#393 redesigns the standings and may give the tab a picture of its own. Whether it does is that issue's decision; this note records only that the running score is not it.

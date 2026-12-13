@@ -331,6 +331,8 @@ node scripts/validate_palette.js "#3987e5,#d95926,#199e70,#c98500,#d55181,#00830
   **adoption** chart's repaint is already dead (#126 capped it at the subject plus one
   card, so there is no non-tail pick to remove), and the **player leaderboard** chart has
   no control that varies its entity set at all.
+  _Amended 2026-12-14 (#396): the player leaderboard chart is gone. See "The
+  leaderboard (#336)"._
 
 ## 6. Charts
 
@@ -352,6 +354,8 @@ node scripts/validate_palette.js "#3987e5,#d95926,#199e70,#c98500,#d55181,#00830
   beneath.** That is why the player leaderboard chart keeps the opaque fill (32 of its 36
   markers overlap, and nothing is drawn under them) and the rivalry charts do not (0 of
   8 markers overlap on the pilot chart, so the fill was buying nothing there).
+  _Amended 2026-12-14 (#396): the player leaderboard chart is gone, so it is no
+  longer a case of the rule. The rule stands._
   _Amended 2026-11-17 (#335): the solo archetype timeline paints nothing under its
   points any more, so by the scope rule it is back on the opaque fill. And a ring
   under 8px across is drawn with a 1.5px outline, since 2px all but fills it: the solo
@@ -511,6 +515,10 @@ controls (#328)"._
 _Amended 2026-11-16 (#332): the Meta row is the **Metagame** tab and holds the
 landscape under the share chart, and Archetypes is one archetype's page. See "The
 field and the archetype (#332)"._
+
+_Amended 2026-12-14 (#396): the Player leaderboard row is the standings alone, and
+its lede reads "Who the leading pilots are, and how settled each rank is." See the
+note of the same date under "The leaderboard (#336)"._
 
 - **Two archetype tabs, two reader questions.** Meta and Archetypes (#145) are both
   about archetypes, so each states the question that is its own: Meta answers "who is
@@ -1445,6 +1453,23 @@ range written as two numbers. Measured on the running app over the real record a
   joined it. The chart library is 1,275.4 KB, unchanged. No text sits on a new ground:
   the contrast audit of the tab finds none below AA on main (912 text nodes) or on
   the branch (918: the two end names at three widths, in the header's own ink).
+
+_Amended 2026-12-14 (#396): **the chart is gone, and the tab is the standings
+card.** "Score over time" could not answer what a reader brings to it, who is
+rising and who is falling, and ADR 0017 had already said so: a climbing line was a
+record filling in. The owner approved the removal on 2026-12-13; the reasons are
+ADR 0017's note of this date. What left the page with it: the band and the axis
+title above, the dot that marked a drawn pilot's row in their line's hue (a hue
+with no line to find names nothing, so "colour in this table names a drawn pilot"
+no longer holds: no colour is in the table but a link's accent), the second half
+of the lede ("and how long the record took to say so"), the FAQ's paragraph on
+reading a line, and the chart head's "How this is measured" link, the tab's one
+link to the scoring entry. The standings, their caption and the Rank CI column are
+as they were. No query changed and no build input was touched, so the tool still
+returns the running scores nothing draws. One statement left the tab with the
+chart's caption and has no other home on it: that a score rests on "26 events
+only, the ones with a field over 64 that published their standings". The FAQ's
+scoring entry still says it; whether the standings should is #393's to decide._
 
 ## The landscape's names (#337)
 

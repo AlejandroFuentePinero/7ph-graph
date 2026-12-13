@@ -288,10 +288,10 @@ def test_the_standings_and_the_gems_draw_no_table_frame_on_the_real_record(chrom
             assert table["lines"] == ["0px"], tab
 
 
-# The standings on the open tab: where the table and the chart under it start, the
-# two ends the header names over the tracks, and for each row its rank, the track its
-# rank range is drawn on, the bar and the tick drawn on it, and the range written
-# beside it.
+# The standings on the open tab: where the table starts, the cards and the charts
+# the tab shows with it, the two ends the header names over the tracks, and for each
+# row its rank, the track its rank range is drawn on, the bar and the tick drawn on
+# it, and the range written beside it.
 _STANDINGS = "() => { const open = " + _OPEN_TAB + """;
     const box = el => { const r = el.getBoundingClientRect();
                         return {left: r.left, right: r.right, top: r.top, bottom: r.bottom,
@@ -299,9 +299,13 @@ _STANDINGS = "() => { const open = " + _OPEN_TAB + """;
     const shown = el => el.getBoundingClientRect().height > 0;
     const table = open.querySelector('table.data-table');
     return {
-      first: [...open.querySelectorAll('.insight-card')].filter(shown)[0].contains(table),
+      // Gradio draws a group as two nested elements and gives both its class;
+      // the outer one is the card.
+      cards: [...open.querySelectorAll('.insight-card')].filter(shown)
+        .filter(card => !card.parentElement.closest('.insight-card'))
+        .map(card => card.contains(table)),
       table: box(table),
-      chart: box(open.querySelector('.js-plotly-plot')),
+      charts: open.querySelectorAll('.js-plotly-plot').length,
       ends: [...table.querySelectorAll('thead .rank-ends span')].map(box),
       named: table.querySelector('thead .rank-ends').textContent,
       rows: [...table.querySelectorAll('tbody tr')].map(row => ({
@@ -315,13 +319,15 @@ _STANDINGS = "() => { const open = " + _OPEN_TAB + """;
     }; }"""
 
 
-def test_the_standings_are_the_first_result_on_the_leaderboard_on_the_real_record(
+def test_the_standings_are_all_the_leaderboard_draws_on_the_real_record(
     chromium, record
 ):
     # Issue #336: the tab opened on its chart and the standings started a screen
-    # down (985px at 1440 by 900). They are the first result now, on the first
-    # screen, and the chart follows them. The suite's snapshot has no race, so this
-    # is the real record's.
+    # down (985px at 1440 by 900), so they were put first. Issue #396 then took the
+    # chart out: "Score over time" drew a record filling in, which is no finding
+    # (ADR 0017). The tab is one card now, the standings, on the first screen, and
+    # the card that states a refusal is not shown beside it. The suite's snapshot has
+    # no race, so this is the real record's.
     page = _loaded(chromium, record)
     try:
         assert page.viewport_size == {"width": 1440, "height": 900}
@@ -330,9 +336,9 @@ def test_the_standings_are_the_first_result_on_the_leaderboard_on_the_real_recor
     finally:
         page.close()
 
-    assert read["first"]
+    assert read["cards"] == [True]
     assert _in_view(page, read["table"]["top"])
-    assert read["chart"]["top"] > read["table"]["bottom"]
+    assert read["charts"] == 0
 
 
 @pytest.mark.parametrize("width", list(shots.VIEWPORTS))
@@ -588,8 +594,9 @@ def test_no_chart_shows_the_chart_librarys_toolbar(chromium, explorer, width):
 
 # The same walk over the real record, which draws the charts the suite's snapshot
 # cannot: the landscape, an archetype's share and its timeline, a pilot's
-# performance, a rivalry, and the race. Pilots is walked twice as Cards is, so the
-# walk covers all eight of the app's plots. The picks are the acceptance script's own.
+# performance, and a rivalry. Pilots is walked twice as Cards is, so the walk covers
+# all seven of the app's plots; the leaderboard draws none since #396. The picks are
+# the acceptance script's own.
 RECORD_WALK = [
     # The landscape, under the list of the most played.
     ("Metagame", [], 1),
@@ -601,7 +608,7 @@ RECORD_WALK = [
     ("Pilots", [("Pilot", shots.PILOT)], 1),
     ("Pilots", [("View", "Head-to-head"), ("Pilot", shots.PILOT_RIVAL),
                 ("Second pilot (required)", shots.PILOT_B)], 1),
-    ("Player leaderboard", [], 1),
+    ("Player leaderboard", [], 0),
     ("FAQ", [], 0),
 ]
 
@@ -869,7 +876,7 @@ def test_the_privacy_line_is_one_line_whose_link_opens_the_note_in_full(page, ta
         ".getBoundingClientRect().top - line.getBoundingClientRect().bottom]"
     )
     assert height == pytest.approx(one_line, abs=1)
-    # Above the picker on Pilots, and above the chart on the leaderboard.
+    # Above the picker on Pilots, and above the standings' card on the leaderboard.
     assert drawn_below >= 0
 
     line.get_by_role("link").click()
@@ -2535,7 +2542,7 @@ def test_each_chart_carries_a_link_that_opens_how_it_is_measured(page):
 
 
 def test_each_chart_opens_how_it_is_measured_on_the_real_record(chromium, record):
-    # All eight charts, which only the real record draws, and Metagame's list.
+    # All seven charts, which only the real record draws, and Metagame's list.
     page = _loaded(chromium, record)
     try:
         _assert_each_chart_opens_its_entry(page, RECORD_WALK, {
@@ -2544,7 +2551,7 @@ def test_each_chart_opens_how_it_is_measured_on_the_real_record(chromium, record
             "Finishes over time": "faq-archetype-timeline",
             "Adoption over time": "faq-adoption",
             "Performance over time": "faq-performance",
-            "Head-to-head timeline": "faq-head-to-head", "Score over time": "faq-race",
+            "Head-to-head timeline": "faq-head-to-head",
         })
     finally:
         page.close()
@@ -2663,8 +2670,8 @@ def test_in_tables_and_captions_only_a_link_is_in_the_accent(page):
 
 
 def test_only_a_link_is_in_the_accent_on_any_tab_of_the_real_record(chromium, record):
-    # The tabs the suite's snapshot cannot fill: the landscape and the race state a
-    # reading under their titles, the gems a count, and the standings name 50 pilots.
+    # The tabs the suite's snapshot cannot fill: the landscape states a reading
+    # under its title, the gems a count, and the standings name 50 pilots.
     page = _loaded(chromium, record)
     try:
         read = _accented_on(page, RECORD_WALK)

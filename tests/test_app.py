@@ -20,11 +20,9 @@ from graph7ph.app import (
     _CARDS_TAB,
     _FAQ_ENTRIES,
     faq_entries,
-    LEADERBOARD_SCORE_PLACES,
     _LANDSCAPE_HEIGHT,
     _LEADERBOARD_ROWS,
     _LEGEND_BELOW_HEIGHT,
-    _RACE_LINES,
     _PLOT_LABELS,
     _draw_with_progress,
     _adoption_figure,
@@ -56,11 +54,7 @@ from graph7ph.app import (
     _masthead_html,
     _provenance_html,
     _leaderboard_html,
-    _race_caption,
-    _race_hues,
     _standings_caption,
-    _race_figure,
-    _race_trajectories,
     _rgba,
     _subject_line,
     _trend_figure,
@@ -77,11 +71,9 @@ from graph7ph.query import (
     Subgraph,
 )
 from graph7ph.trends import (
-    MAJOR_FIELD_SIZE,
     MIN_CAREER_MAJORS,
     MIN_RECENT_MAJORS,
     RACE_INTERVAL,
-    RACE_POINTS,
     RACE_RECENCY_MONTHS,
     AdoptionCell,
     ArchetypeTimelinePoint,
@@ -1199,7 +1191,6 @@ def test_a_chart_title_is_a_page_heading_not_plotly_font_inside_the_image():
         _adoption_figure([("Sol Ring", Series(cells=[
             AdoptionCell(year=2024, count=30, share=0.03, year_total=1000),
         ]))]),
-        _race_figure(*_race_figure_args()),
     ]
     for fig in figures:
         assert not fig.layout.title.text  # no Plotly-font title baked into the image
@@ -1269,7 +1260,6 @@ def test_every_charts_hover_box_is_set_in_the_app_face_and_tokens():
         _performance_figure("Ada L", Series(cells=[
             _performance_cell(2024, 0.4, 3),
         ])),
-        _race_figure(*_race_figure_args()),
         _landscape_figure(_landscape_cells(("grixis", 30, 0.45), ("storm", 20, 0.4))),
         _head_to_head_figure("Ada L", "Bob C", Series(cells=[
             _h2h_point("SSWam", datetime(2024, 3, 1), 88),
@@ -1345,8 +1335,7 @@ def test_the_markers_that_sit_on_a_tinted_fill_drop_their_opaque_ring():
     # punched a surface-coloured hole in it: 0 of 6 band-facing half-discs matched the band on the pilot chart, 1 of 67
     # on the archetype one, median channel delta 36. Those points go fully transparent
     # so the ring reads against what it covers. Every chart that paints nothing under
-    # its points keeps the opaque fill and the occlusion it buys, and so does the
-    # leaderboard's, whose band is faint and whose points nearly all overlap (#336).
+    # its points keeps the opaque fill and the occlusion it buys.
     def marker_fills(fig):
         return {t.marker.color for t in fig.data if "markers" in (t.mode or "")}
 
@@ -1371,7 +1360,6 @@ def test_the_markers_that_sit_on_a_tinted_fill_drop_their_opaque_ring():
     assert marker_fills(_landscape_figure(_landscape_cells(
         ("grixis", 30, 0.45), ("storm", 20, 0.4),
     ))) == surface
-    assert marker_fills(_race_figure(*_race_figure_args())) == surface
     assert marker_fills(_adoption_figure([("Sol Ring", Series(cells=[
         AdoptionCell(year=2024, count=30, share=0.03, year_total=1000),
     ]))])) == surface
@@ -1573,7 +1561,7 @@ def test_anyone_named_on_the_graph_is_offered_a_way_off_it(tmp_path, snapshot_di
         return [b for b in blocks
                 if isinstance(b, gr.HTML) and "privacy-line" in (b.elem_classes or [])]
 
-    for tab, drawn_below in (("Pilots", gr.Dropdown), ("Player leaderboard", gr.Plot)):
+    for tab, drawn_below in (("Pilots", gr.Dropdown), ("Player leaderboard", gr.Group)):
         inside = _tab_blocks(demo, tab)
         (line,) = lines(inside)
         # One link out of it, to the note in full. That it is drawn as one line, and
@@ -1581,7 +1569,7 @@ def test_anyone_named_on_the_graph_is_offered_a_way_off_it(tmp_path, snapshot_di
         assert line.value.count("<a ") == 1
         # Shorter, and the same promise: what goes, when, and that nobody is asked why.
         assert "identifiable records in the next update, no reason needed" in line.value
-        # Above the picker on Pilots, and above the chart on the leaderboard.
+        # Above the picker on Pilots, and above the standings' card on the leaderboard.
         first_drawn = next(i for i, b in enumerate(inside) if isinstance(b, drawn_below))
         assert inside.index(line) < first_drawn
     assert len(lines(demo.blocks.values())) == 2
@@ -3295,7 +3283,8 @@ def test_a_graph_with_no_archetype_still_builds_the_landscape(tmp_path, snapshot
             and "landscape" in b.value]
 
 
-# The five sample dates of a race, the x axis the chart draws (#135, ADR 0017).
+# The five sample dates of a race: the tool still returns a running score at each
+# (ADR 0017), though no chart draws them since #396.
 _RACE_ENDS = [datetime(2024, 7, 1), datetime(2025, 1, 1), datetime(2025, 7, 1),
               datetime(2026, 1, 1), datetime(2026, 7, 1)]
 
@@ -3347,192 +3336,43 @@ def _flat(score, majors=6):
     return [(score, majors)] * len(_RACE_ENDS)
 
 
-def test_the_race_draws_the_leading_few_and_the_leaderboard_lists_the_rest():
-    # Two display cuts over one table (#135): the chart draws _RACE_LINES lines because
-    # that is where the palette's named hues stop, and the leaderboard carries the
-    # standings past them, so the eighth-to-ninth gap is visible on the surface rather
-    # than hidden by the cut. Neither cut reaches the tool, which returns the whole field.
-    series = _race_series(*[
-        (f"p{i}", 0.9 - i / 100, 10, _flat(0.7)) for i in range(12)
-    ])
-
-    trajectories = _race_trajectories(series)
-    assert [line[0].pilot for line in trajectories[:3]] == ["p0", "p1", "p2"]
-    # Every contender is grouped, best first; the cut is the caller's slice.
-    assert len(trajectories) == 12
-    # Each line is one contender's whole trajectory, oldest sample first.
-    assert [c.as_of for c in trajectories[0]] == _RACE_ENDS
-
-
 def _race_names(*pilots):
     return {p: p.title() for p in pilots}
 
 
-def test_the_race_draws_a_line_per_pilot_in_its_own_hue_broken_where_a_window_is_thin():
-    # The chart is the trend-chart grammar the rest of the app uses: a thin dashed join
-    # that only connects observations, hollow markers whose size is the majors behind
-    # each point, and a direct hue per pilot from the shared eight (§5). A window under
-    # the floor is a gap, not a bridged point: the tool withheld the value, so the line
-    # breaks over it exactly as a refused year breaks the performance chart.
-    series = _race_series(
-        ("ace", 0.78, 12, [(None, 1), (0.70, 4), (0.72, 6), (0.75, 8), (0.76, 9)]),
-        ("rival", 0.74, 9, [(0.66, 2), (0.68, 3), (0.71, 5), (0.70, 6), (0.72, 7)]),
-    )
-    lines = _race_trajectories(series)
-    fig = _race_figure(lines, [], _race_names("ace", "rival"))
-    drawn = {t.name: t for t in fig.data if t.name in ("Ace", "Rival")}
-
-    assert len(drawn) == 2
-    assert drawn["Ace"].line.color == palette.CATEGORICAL[0]
-    assert drawn["Rival"].line.color == palette.CATEGORICAL[1]
-    # A gap, not a bridge: the thin first window carries no y at all.
-    assert list(drawn["Ace"].y) == [None, 0.70, 0.72, 0.75, 0.76]
-    assert drawn["Ace"].line.dash == "dash"
-    assert drawn["Ace"].marker.color == theme.TOKENS["surface"]  # hollow ring
-    # The ring's area carries the majors the point rests on, the same scale every other
-    # chart's sample-size ring uses.
-    assert list(drawn["Rival"].marker.size) == [_confidence_size(n) for n in (2, 3, 5, 6, 7)]
-    # Five sample points, labelled by the month each window ends in.
-    assert list(drawn["Ace"].x) == ["Jul 2024", "Jan 2025", "Jul 2025", "Jan 2026", "Jul 2026"]
-
-
-def test_the_race_locks_its_legend_and_puts_the_windows_in_time_order():
-    # The race is a read, not an exploration surface (#135): there are no controls, and
-    # the legend is a key rather than a control, so both its click handlers are pinned
-    # off. A reader must not be able to tick a pilot out of a race. The x axis is five
-    # discrete windows in time order, which the shared styler's alphabetical category
-    # order would scramble ("Jan 2025" before "Jul 2024"), and the y axis is a score,
-    # not the shared styler's share percentage, fitted to the field rather than zeroed.
-    series = _race_series(
-        ("ace", 0.78, 12, _flat(0.76, 8)), ("rival", 0.74, 9, _flat(0.71, 6)),
-        ("other", 0.60, 7, _flat(0.58, 4)),
-    )
-    trajectories = _race_trajectories(series)
-    fig = _race_figure(trajectories[:2], trajectories[2:],
-                       _race_names("ace", "rival", "other"))
-
-    assert fig.layout.legend.itemclick is False
-    assert fig.layout.legend.itemdoubleclick is False
-    assert fig.layout.legend.orientation == "h"
-    assert fig.layout.legend.y < 0
-    assert fig.layout.height == _LEGEND_BELOW_HEIGHT
-    assert list(fig.layout.xaxis.categoryarray) == [
-        "Jul 2024", "Jan 2025", "Jul 2025", "Jan 2026", "Jul 2026",
-    ]
-    assert fig.layout.yaxis.tickformat == numfmt.SCORE_TICKFORMAT
-    assert fig.layout.yaxis.rangemode != "tozero"
-    # The band is named in the legend and sorted below the pilots, so the ground the
-    # lines are read against is labelled without displacing the standings.
-    ranks = {t.name: t.legendrank for t in fig.data if t.showlegend is not False}
-    assert ranks["Ace"] < ranks["Rival"] < ranks["All other contenders, lowest to highest"]
-
-
-def test_a_race_point_hovers_the_record_so_far_its_standing_and_its_sample():
-    # Every point on this chart is a shrunk mean over the pilot's record up to that date,
-    # so the hover has to carry what it rests on: which date, and that it is everything
-    # *by* then rather than a span ending there; the score in the one numeric convention;
-    # where that stood among the contenders; and how many majors were behind it. The rank
-    # is the tool's own, taken over the whole field rather than the drawn eight.
-    series = _race_series(
-        ("ace", 0.78, 12, [(0.70, 4), (0.72, 6), (0.75, 8), (0.76, 9), (0.74, 7)]),
-        ("rival", 0.74, 9, [(0.80, 3), (0.68, 3), (0.71, 5), (0.70, 6), (0.72, 7)]),
-        ("other", 0.60, 7, _flat(0.58, 4)),
-    )
-    trajectories = _race_trajectories(series)
-    fig = _race_figure(trajectories[:2], trajectories[2:],
-                       _race_names("ace", "rival", "other"))
-    ace = next(t for t in fig.data if t.name == "Ace")
-
-    # The oldest date: the rival's 0.80 leads it, so the ace is second there. "by", not a
-    # span, because the point counts the whole record up to it (ADR 0017).
-    # The score is written to the standings' precision, not the charts', since the right
-    # edge of this chart is the leaderboard itself.
-    assert list(ace.customdata[0]) == [
-        "by Jul 2024", numfmt.score(0.70, LEADERBOARD_SCORE_PLACES), "2 of 3", 4]
-    # And the newest, where the ace leads. The rank carries the contenders it was taken
-    # over, since an early date has far fewer of them with a record than the caption's
-    # whole-field count.
-    assert list(ace.customdata[-1])[1:] == [
-        numfmt.score(0.74, LEADERBOARD_SCORE_PLACES), "1 of 3", 7]
-    assert "Ace" in ace.hovertemplate
-    assert "major events so far" in ace.hovertemplate
-    # The band is chart ground, so it answers no hover of its own and never steals one
-    # from a drawn pilot.
-    band = next(t for t in fig.data if t.name not in ("Ace", "Rival"))
-    assert band.hoverinfo == "skip"
-
-
-def test_the_race_hover_reads_a_score_to_the_precision_that_separates_contenders():
-    # The running score makes the right edge of the chart the leaderboard exactly
-    # (ADR 0017), so the hover and the table state the same quantity there and must not
-    # state it two ways. The table already writes three decimals because the top of the
-    # board is separated by thousandths; at two the drawn eight collide in pairs and
-    # triples on the real record, so hovering two lines to compare them shows one number.
+def test_the_standings_read_a_score_to_the_precision_that_separates_contenders():
+    # The table writes three decimals because the top of the board is separated by
+    # thousandths: at two, contenders a real gap apart would print as a tie.
     series = _race_series(
         ("ace", 0.762, 12, _flat(0.762, 9)),
         ("rival", 0.761, 9, _flat(0.761, 8)),
     )
-    trajectories = _race_trajectories(series)
-    fig = _race_figure(trajectories, [], _race_names("ace", "rival"))
-    hovered = {t.name: t.customdata[-1][1] for t in fig.data}
 
-    # A thousandth apart is a real gap in this field, and the hover has to show it.
-    assert hovered["Ace"] != hovered["Rival"]
-    # And each reads the digits its own leaderboard row prints, so a reader moving
-    # between the chart and the table is comparing one number, not two roundings.
-    table = _leaderboard_html(series, _race_names("ace", "rival"), {}, rows=50)
-    for cell_score, name in ((0.762, "Ace"), (0.761, "Rival")):
-        assert f"{cell_score:.3f}" in table
-        assert f"{cell_score:.3f}" in hovered[name]
+    table = _leaderboard_html(series, _race_names("ace", "rival"), rows=50)
+
+    assert ">0.762<" in table and ">0.761<" in table
 
 
-def test_the_race_caption_states_the_cut_and_what_a_score_is_measured_on():
-    # A headline and one qualifier (§14, #156): that it draws a few lines out of a much
-    # larger field (so the eight are a cut, not the whole story), and what a score is
-    # measured on, which is the chart's strongest assumption and invisible in the
-    # picture. Stated in the same field-standing form the landscape and performance
-    # captions use, the reading in the accent and the sample quiet behind it.
-    #
-    # The two clauses this used to trail are gone because the picture already carries
-    # them: the faint layer is a named legend entry, and what a point counts is the
-    # x-axis title. Both readings still live in `faq-race`.
-    series = _race_series(*[
-        (f"p{i}", 0.9 - i / 100, 10, _flat(0.7)) for i in range(139)
-    ], major_events=21)
-    caption = _race_caption(series, drawn=8)
-
-    assert "8 of 139" in caption
-    assert "21" in caption                           # the majors a score rests on
-    assert str(MAJOR_FIELD_SIZE) in caption          # what makes an event a major one
-    assert caption.count("·") == 1
-    assert "traced faintly" not in caption
-    assert "improve" not in caption
-
-
-def test_the_leaderboard_lists_the_standings_and_marks_the_plotted_eight():
-    # The table beside the chart carries the standings past the eight lines, so a reader
-    # can see how close rank 9 was to rank 8 rather than taking the cut on trust. Each
-    # drawn pilot is marked in the hue their line is drawn in, which is what ties the
-    # two surfaces together; the rest carry no hue, since the palette names eight.
+def test_the_leaderboard_lists_the_standings_and_ties_no_row_to_a_line():
+    # The table carries the standings down to its cap, so a reader can see how close
+    # one rank is to the next. Its first rows were dotted in a hue each, the hue of
+    # that pilot's line on the "Score over time" chart; the chart is gone (#396), and
+    # a dot with no line to find means nothing, so no row carries one.
     series = _race_series(*[
         (f"p{i}", 0.9 - i / 100, 20 - i, _flat(0.7)) for i in range(12)
     ])
-    lines = _race_trajectories(series)[:3]
-    table = _leaderboard_html(series, {f"p{i}": f"Pilot {i}" for i in range(12)},
-                              _race_hues(lines), rows=5)
+    table = _leaderboard_html(series, {f"p{i}": f"Pilot {i}" for i in range(12)}, rows=5)
 
     assert table.count("<tr") == 6  # a header row and five standings
     assert "Pilot 0" in table and "Pilot 4" in table
     assert "Pilot 5" not in table  # capped, not the whole field
     # Rank, score and the major events the score rests on, all on the leading row.
     assert "0.900" in table and ">20<" in table
-    # The three drawn pilots carry their line's hue; the fourth is listed unmarked.
-    for slot, pilot in enumerate(("Pilot 0", "Pilot 1", "Pilot 2")):
-        assert palette.CATEGORICAL[slot] in table.split(pilot)[0]
-    assert table.split("Pilot 3")[0].count("swatch-hue") == 3
+    assert "swatch" not in table
+    assert not [hue for hue in palette.CATEGORICAL if hue in table]
 
 
-def test_the_race_faq_says_the_majors_cut_is_unique_to_this_plot():
+def test_the_race_faq_says_the_majors_cut_is_unique_to_this_view():
     # The race is the only surface in the app that leaves events out for being small;
     # every other one counts every scored event (maintainer's call, #135). That has to be
     # said where the scoring is explained, because the two populations genuinely
@@ -3543,8 +3383,34 @@ def test_the_race_faq_says_the_majors_cut_is_unique_to_this_plot():
     # the answer, which the FAQ tab's own test deliberately leaves free to be re-edited.
     (answer,) = [a for eid, _, _, a in _FAQ_ENTRIES if eid == "faq-race"]
 
-    assert "only chart here that drops events for being small" in answer
+    assert "only view here that drops events for being small" in answer
     assert "different questions" in answer
+
+
+def test_nothing_on_the_leaderboard_describes_the_chart_it_no_longer_draws(
+    tmp_path, snapshot_dir
+):
+    # Issue #396: "Score over time" was removed from the tab, since what it drew was a
+    # record filling in and not a pilot rising or falling (ADR 0017). The words that
+    # read it out go with it: the FAQ's paragraph on what a point and a climbing line
+    # mean, the "chart" the entry called the leaderboard, the half of the tab's lede
+    # that promised "how long the record took to say so", and the heading's way to how
+    # the chart is measured.
+    import gradio as gr
+
+    answers = {eid: a for eid, _, _, a in _FAQ_ENTRIES}
+    assert not re.findall(r"\b(?:charts?|lines?|points?)\b", answers["faq-race"])
+    # The finish entry lists the leaderboard among what leaves bracket-only events
+    # out. It called that list charts, and the leaderboard is a table now.
+    assert "Every view that averages finishes leaves those events out" in (
+        answers["faq-finish"])
+
+    assert "measured" not in _chart_heading("Score over time", "eight pilots")
+
+    (lede,) = [b.value for b in _tab_blocks(_built_demo(tmp_path, snapshot_dir),
+                                            "Player leaderboard")
+               if isinstance(b, gr.Markdown) and "t-lede" in (b.elem_classes or [])]
+    assert lede == "Who the leading pilots are, and how settled each rank is."
 
 
 def test_the_bracket_only_rule_is_defined_once_and_pointed_at():
@@ -3919,7 +3785,7 @@ def test_every_leaderboard_row_qualifies_its_rank_with_the_interval_behind_it():
         (f"p{i}", 0.9 - i / 100, 10, _flat(0.7)) for i in range(12)
     ], spread=3)
     table = _leaderboard_html(series, {f"p{i}": f"Pilot {i}" for i in range(12)},
-                              {}, rows=12)
+                              rows=12)
 
     assert "Rank CI" in table
     # Rank 1's interval is clamped at the top of the field, rank 5's reaches both ways.
@@ -3941,7 +3807,7 @@ def test_every_leaderboard_row_draws_the_rank_range_it_states_on_one_scale():
         (f"p{i}", 0.9 - i / 100, 10, _flat(0.7)) for i in range(12)
     ], spread=3)
     table = _leaderboard_html(series, {f"p{i}": f"Pilot {i}" for i in range(12)},
-                              {}, rows=5)
+                              rows=5)
 
     drawn = [(int(low), int(high))
              for low, high in re.findall(r"--low:(\d+);--high:(\d+)", table)]
@@ -3965,7 +3831,7 @@ def test_a_leaderboard_name_carrying_markup_is_escaped():
     # Pilot display names come from the source, so they are free text on a surface the
     # app builds as raw HTML.
     series = _race_series(("p", 0.8, 9, _flat(0.7)))
-    table = _leaderboard_html(series, {"p": "<b>Ada</b>"}, {}, _LEADERBOARD_ROWS)
+    table = _leaderboard_html(series, {"p": "<b>Ada</b>"}, _LEADERBOARD_ROWS)
 
     assert "<b>Ada</b>" not in table
     assert "&lt;b&gt;Ada&lt;/b&gt;" in table
@@ -3976,8 +3842,7 @@ def test_every_class_the_leaderboard_emits_is_one_the_stylesheet_draws():
     # styled: a class named here and nowhere in the stylesheet renders as an unstyled
     # browser default table on a dark card.
     series = _race_series(("p", 0.8, 9, _flat(0.7)), ("q", 0.7, 9, _flat(0.6)))
-    table = _leaderboard_html(series, {"p": "P", "q": "Q"},
-                              _race_hues(_race_trajectories(series)[:1]), _LEADERBOARD_ROWS)
+    table = _leaderboard_html(series, {"p": "P", "q": "Q"}, _LEADERBOARD_ROWS)
     css = theme.build_css()
 
     classes = set(re.findall(r"class='([^']+)'", table))
@@ -3999,25 +3864,25 @@ def test_the_race_is_its_own_tab_after_pilots_drawn_on_open(tmp_path, snapshot_d
     # The fixture graph holds three decks at one small event, so nobody is a contender
     # and the tab draws the refusal rather than an empty chart or a crash. Refused with
     # the count it found, in the app's own voice.
-    notes = [b.value for b in demo.blocks.values()
-             if isinstance(b, gr.Markdown) and b.value and "major events" in b.value]
-    assert notes == ["No pilot has enough major events to rank here yet."]
+    race_tab = _tab_blocks(demo, "Player leaderboard")
+    (note,) = [b for b in race_tab
+               if isinstance(b, gr.Markdown) and b.value and "major events" in b.value]
+    assert note.value == "No pilot has enough major events to rank here yet."
+    # The refusal is all the tab shows there, in a card of its own: the standings'
+    # card is not shown, and the tab holds no chart, drawn or waiting (#396 took out
+    # "Score over time", whose card the refusal used to sit in).
+    assert [card.visible for card in race_tab if isinstance(card, gr.Group)] == [
+        False, True]
+    assert note.parent.visible
+    assert not [b for b in race_tab if isinstance(b, gr.Plot)]
 
 
-def _race_figure_args():
-    """A two-contender race, as the arguments :func:`_race_figure` takes."""
-    series = _race_series(
-        ("ace", 0.78, 12, _flat(0.76, 8)), ("rival", 0.74, 9, _flat(0.71, 6)),
-    )
-    return _race_trajectories(series), [], _race_names("ace", "rival")
-
-
-def test_the_race_tab_draws_its_chart_and_standings_over_the_real_record(tmp_path):
+def test_the_race_tab_draws_its_standings_and_no_chart_over_the_real_record(tmp_path):
     # The tab's own wiring, which no hand-built Series reaches: over a graph that really
-    # holds a race, the card fills with a chart and the standings beside it and the
-    # refusal note stays down. Graded on the real record because that is the only graph
-    # in the repo with contenders in it; skipped, not failed, when it is absent or built
-    # from other sources, exactly as `live_graph` is.
+    # holds a race, the tab is the standings card and the refusal note stays down.
+    # Graded on the real record because that is the only graph in the repo with
+    # contenders in it; skipped, not failed, when it is absent or built from other
+    # sources, exactly as `live_graph` is.
     import gradio as gr
     from graph7ph.app import build_app
     from graph7ph.db import artifact_path, database_path
@@ -4034,38 +3899,22 @@ def test_the_race_tab_draws_its_chart_and_standings_over_the_real_record(tmp_pat
     # table wears that class too and is drawn at build time since #184.
     (table,) = [b.value for b in demo.blocks.values()
                 if isinstance(b, gr.HTML) and "class='standings'" in (b.value or "")]
-    # Capped at the display cut, and every drawn line is marked in the table.
+    # Capped at the display cut, and on this tab.
     assert table.count("<tr") == _LEADERBOARD_ROWS + 1
-    assert table.count("swatch-hue") == _RACE_LINES
+    race_tab = _tab_blocks(demo, "Player leaderboard")
+    assert [b for b in race_tab if isinstance(b, gr.HTML) and b.value == table]
 
-    # A built app holds its figures serialised, so the race chart is found by the axis
-    # title only it carries.
+    # And no chart (#396). The "Score over time" card drew the leading eight's running
+    # scores under the standings: movement ADR 0017 had measured as a record filling
+    # in, not a finding. It is on no tab now, found by the axis title only it carried.
+    assert not [b for b in race_tab if isinstance(b, gr.Plot)]
     plots = [json.loads(b.value["plot"]) for b in demo.blocks.values()
              if isinstance(b, gr.Plot) and b.value]
-    (fig,) = [f for f in plots
-              if "played up to" in str(f["layout"]["xaxis"].get("title"))]
-    # The eight lines, plus the one band standing for every other contender behind them.
-    assert len(fig["data"]) == _RACE_LINES + 1
-    assert all(len(trace["x"]) == RACE_POINTS for trace in fig["data"][1:])
-    # The right edge is the leaderboard (ADR 0017): the running score means the drawn
-    # eight hold the eight highest points at the newest sample, so the band behind them
-    # reaches no higher than the lowest of them there. This is the property the rolling
-    # version could not offer, and the reason the chart was rebuilt.
-    band, *drawn = fig["data"]
-    lowest = min(trace["y"][-1] for trace in drawn)
-    newest = drawn[0]["x"][-1]
-    behind = [y for x, y in zip(band["x"], band["y"]) if x == newest]
-    assert len(behind) == 2 and max(behind) <= lowest
-    # The standings come first on the tab and the chart after them (issue #336): the
-    # chart was the first screen and the table started 985px down at 1440.
-    race_tab = _tab_blocks(demo, "Player leaderboard")
-    (standings_at,) = [i for i, b in enumerate(race_tab)
-                       if isinstance(b, gr.HTML) and b.value == table]
-    (chart_at,) = [i for i, b in enumerate(race_tab) if isinstance(b, gr.Plot)]
-    assert standings_at < chart_at
+    assert not [f for f in plots
+                if "played up to" in str(f["layout"]["xaxis"].get("title"))]
     # Nothing on the tab says the race was refused.
     notes = [b.value for b in demo.blocks.values()
-             if isinstance(b, gr.Markdown) and "major events to race" in (b.value or "")]
+             if isinstance(b, gr.Markdown) and "major events to rank" in (b.value or "")]
     assert notes == []
 
 
@@ -4086,64 +3935,6 @@ def test_the_standings_caption_states_what_the_table_actually_holds():
     # And it reads the drawing as well as the numbers (the maintainer's look, #336: the
     # bar alone was "not intuitive"): which mark is the rank, and what the bar is.
     assert "the tick is a pilot's rank, and the bar" in _standings_caption(big, rows=5)
-
-
-def test_every_other_contender_is_drawn_behind_the_race_as_one_band():
-    # Issue #336: every contender the cut left out was traced behind the drawn lines as
-    # a dashed line of its own, 176 of them on the real record, which merged into a
-    # hatch that shimmered. One shaded band stands for them now, and it is the whole of
-    # them: at each date it runs from the lowest of their scores to the highest, so a
-    # reader still sees how far the field reaches and where a drawn line sits against
-    # it. A contender with no score at a date is left out of that date's reach.
-    series = _race_series(
-        ("ace", 0.90, 12, _flat(0.85, 8)),
-        ("rival", 0.88, 9, _flat(0.80, 6)),
-        ("p2", 0.70, 9, [(None, 1), (0.50, 3), (0.55, 4), (0.60, 5), (0.62, 6)]),
-        ("p3", 0.65, 9, [(0.70, 2), (0.66, 3), (0.64, 4), (0.61, 5), (0.60, 6)]),
-        ("p4", 0.60, 9, [(0.40, 2), (0.58, 3), (0.45, 4), (0.65, 5), (0.58, 6)]),
-    )
-    trajectories = _race_trajectories(series)
-    fig = _race_figure(trajectories[:2], trajectories[2:],
-                       _race_names("ace", "rival", "p2", "p3", "p4"))
-
-    # Two drawn pilots and one mark for all the rest: no line per contender.
-    (band,) = [t for t in fig.data if t.name not in ("Ace", "Rival")]
-    assert band.fill == "toself"
-    assert not band.line.width
-    # The outline of the band: each date's lowest and highest score among the others.
-    months = ["Jul 2024", "Jan 2025", "Jul 2025", "Jan 2026", "Jul 2026"]
-    lowest = [0.40, 0.50, 0.45, 0.60, 0.58]
-    highest = [0.70, 0.66, 0.64, 0.65, 0.62]
-    assert sorted(zip(band.x, band.y)) == sorted(
-        [*zip(months, lowest), *zip(months, highest)])
-    # The legend says what the band is, and lists it after the standings.
-    assert band.name == "All other contenders, lowest to highest"
-    assert band.legendrank > max(t.legendrank for t in fig.data if t is not band)
-    # It is chart ground, so it answers no hover and never steals one from a drawn pilot.
-    assert band.hoverinfo == "skip"
-    # Not a ninth hue: the palette's eight name the race, this names nobody.
-    assert not any(hue in str(band.fillcolor) for hue in palette.CATEGORICAL)
-    # Painted first, so every drawn line sits over it.
-    assert fig.data[0] is band
-
-
-def test_the_race_says_under_its_dates_what_a_point_counts():
-    # Issue #336: the axis title read "Every major played up to", a sentence left for
-    # the tick under it to finish. It is a whole phrase now, in the words the standings
-    # and the hover use for these events.
-    fig = _race_figure(*_race_figure_args())
-
-    assert fig.layout.xaxis.title.text == "Every major event played up to this date"
-
-
-def test_a_field_small_enough_to_draw_whole_advertises_no_context_layer():
-    # Every contender fits inside the cut, so there is no "other" contender for a band
-    # to stand for. The band is dropped rather than added empty, which would put a
-    # legend entry on the chart for a set with nothing in it.
-    series = _race_series(("ace", 0.78, 12, _flat(0.76, 8)))
-    fig = _race_figure(_race_trajectories(series), [], _race_names("ace"))
-
-    assert [t.name for t in fig.data] == ["Ace"]
 
 
 # --- Typing a full name and pressing Enter selects that name (issue #326) ---
@@ -4419,20 +4210,19 @@ def test_a_gem_and_the_archetype_it_was_found_in_are_each_the_way_to_a_page():
 
 def test_every_pilot_in_the_standings_is_the_way_to_their_page():
     # The 50 standings rows held no clickable name: from the board to a pilot's page
-    # was a tab and a typed name. The name is the link, by the pilot's key, beside
-    # the swatch that ties a drawn pilot to their line.
+    # was a tab and a typed name. The name is the link, by the pilot's key, and all
+    # its cell holds since #396 (a swatch stood before it, for the line on a chart
+    # that is gone).
     series = _race_series(
         ("ace", 0.762, 12, _flat(0.762, 9)),
         ("rival", 0.761, 9, _flat(0.761, 8)),
     )
     names = _race_names("ace", "rival")
 
-    table = _leaderboard_html(series, names, {"ace": "#123456"}, rows=50,
-                              pages=Pages(pilots=names))
+    table = _leaderboard_html(series, names, rows=50, pages=Pages(pilots=names))
 
     assert _opened(table) == [("pilot", "ace", "Ace"), ("pilot", "rival", "Rival")]
-    assert ("<span class='swatch swatch-hue' style='background:#123456'></span>"
-            "<a href='#' data-opens='pilot'") in table
+    assert table.count("<td><a href='#' data-opens='pilot'") == 2
 
 
 def test_a_clicked_name_sets_its_own_tabs_picker_and_nothing_elses():
@@ -4481,7 +4271,6 @@ def test_each_chart_is_headed_with_the_way_to_how_it_is_measured():
         "Adoption over time": "faq-adoption",
         "Performance over time": "faq-performance",
         "Head-to-head timeline": "faq-head-to-head",
-        "Score over time": "faq-race",
     }
     entries = {eid for eid, *_ in _FAQ_ENTRIES}
 
