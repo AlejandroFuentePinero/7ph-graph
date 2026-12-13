@@ -5463,7 +5463,8 @@ def build_app(artifact: Path) -> gr.Blocks:
                 return (
                     gr.update(
                         value=prototype_392.heads(  # PROTOTYPE #392
-                            conn, p, pilot_labels[p], _pilot_descriptor(record)),
+                            conn, p, pilot_labels[p], _pilot_descriptor(record),
+                            record, pages),
                         visible=True,
                     ),
                     gr.update(visible=True),

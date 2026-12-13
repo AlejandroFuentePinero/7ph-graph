@@ -23,7 +23,10 @@ built yet. Each states the standing as a different kind of thing:
   c       Standing   a RANK among players: the leaderboard place and the range it
                      could sit in, in the page head, or what the pilot is short of to
                      be ranked. The average leaves the page. Major events are the
-                     diamonds (169 pilots ranked, 1,262 told why not)
+                     diamonds (169 pilots ranked, 1,262 told why not). After the
+                     owner's first look, three boxes of plain counts sit beside it
+                     for a pilot with a chart: top 8s at fields over 64, the best
+                     finish, and the archetype played most
 
 None draws a change over time: measured on this record, a later half of a career
 against its earlier half clears its own 90% bound for 33 of 317 pilots with six or
@@ -145,11 +148,72 @@ def _rank_strip(conn, pilot: str) -> str:
     )
 
 
-def heads(conn, pilot: str, name: str, descriptor: str) -> str:
-    """The head under each variant: no tiles (#391's pick), and under c the rank."""
+def _box(label: str, value: str, note: str) -> str:
+    """One box of the card: `parts.tiles`'s tile, with a value that may be a link."""
+    return ("<div class='tile'>"
+            f"<div class='tile-label'>{html.escape(label)}</div>"
+            f"<div class='tile-value'>{value}</div>"
+            f"<div class='tile-note'>{html.escape(note)}</div></div>")
+
+
+def _card_boxes(record, pages) -> str:
+    """Variant c's three boxes beside the rank, each a count and no average.
+
+    Only for a pilot with a chart: under three events each box could only repeat the
+    event blocks under it (843 of 1,431 pilots)."""
+    if len({deck.event for deck in record}) < CHART_FLOOR:
+        return ""
+    app = _app()
+
+    # Top 8s at the big events. A top 8 is a fact, not a level, so the two fields over
+    # 64 that published only their top cut count here, where the leaderboard and the
+    # averages leave them out (ADR 0021). It changes the count for 14 pilots.
+    big: dict[str, int | None] = {}
+    for deck in record:
+        if deck.field_size and deck.field_size > trends.MAJOR_FIELD_SIZE:
+            places = [p for p in (big.get(deck.event), deck.placement) if p is not None]
+            big[deck.event] = min(places) if places else None
+    cuts = sum(1 for place in big.values() if place is not None and place <= 8)
+    top8 = _box(
+        "Major top 8s", f"{cuts:,}",
+        f"in {_events(len(big))} with a field over {trends.MAJOR_FIELD_SIZE}"
+        if big else f"No field over {trends.MAJOR_FIELD_SIZE} on record")
+
+    # The best finish, as main's tile works it out and words it.
+    placed = [deck for deck in record if deck.placement is not None]
+    if placed:
+        lowest = min(deck.placement for deck in placed)
+        at_best = [deck for deck in placed if deck.placement == lowest]
+        ours = all(deck.placement_imputed is not None for deck in at_best)
+        best = _box("Best finish",
+                    _ordinal(lowest) + (app.numfmt.IMPUTED_MARK if ours else ""),
+                    "once" if len(at_best) == 1 else f"{len(at_best)} times")
+    else:
+        best = _box("Best finish", html.escape(app._NOTHING), "No finish on record")
+
+    # The archetype played at the most events, saying so when others are level.
+    played = Counter(
+        archetype for _, archetype in {(d.event, d.archetype) for d in record} if archetype)
+    if played:
+        (name, at), *_ = played.most_common(1)
+        level = sum(1 for count in played.values() if count == at) - 1
+        most = _box("Most-played archetype", pages.named("archetype", name),
+                    f"at {_events(at)}"
+                    + (f", level with {level} other" + ("" if level == 1 else "s")
+                       if level else ""))
+    else:
+        most = _box("Most-played archetype", html.escape(app._NOTHING),
+                    "No archetype on record")
+    return top8 + best + most
+
+
+def heads(conn, pilot: str, name: str, descriptor: str, record, pages) -> str:
+    """The head under each variant: no tiles (#391's pick), and under c the card."""
     bare = parts.page_head(name, descriptor, [])
-    ranked = bare.replace("<div class='tiles'></div>", _rank_strip(conn, pilot))
-    return _shown("picked a b", bare) + _shown("c", ranked)
+    card = (f"<div class='p392-card'>{_rank_strip(conn, pilot)}"
+            f"{_card_boxes(record, pages)}</div>")
+    return _shown("picked a b", bare) + _shown(
+        "c", bare.replace("<div class='tiles'></div>", card))
 
 
 # --- the Finishes card -----------------------------------------------------------------
@@ -422,10 +486,16 @@ def _page_css() -> str:
   border-radius: 999px; transform: translate(-50%, -50%); background: {blue};
 }}
 
-/* c: the rank, in the head where the tiles were. */
+/* c: the card in the head where the tiles were: the rank, then three counts. */
+.p392-card {{
+  display: grid; gap: 0.75rem; align-items: stretch;
+  grid-template-columns: minmax(0, 34rem);
+}}
+.p392-card:has(.tile) {{ grid-template-columns: minmax(0, 1.7fr) repeat(3, minmax(0, 1fr)); }}
+.p392-card .tile-value a {{ color: var(--accent-bright); text-decoration: none; }}
 .p392-standing {{
-  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
-  padding: 0.75rem 1rem 0.85rem; max-width: 34rem; --track: 100%;
+  min-width: 0; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; padding: 0.75rem 1rem 0.85rem; --track: 100%;
 }}
 .p392-eyebrow {{
   font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
@@ -459,6 +529,8 @@ def _page_css() -> str:
   .p392-side-a {{ padding-right: 0; }}
   .p392-mean i {{ display: none; }}
   .p392-side-b {{ padding-right: 3.4rem; }}
+  .p392-card:has(.tile) {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+  .p392-card .p392-standing, .p392-card .tile:last-child {{ grid-column: 1 / -1; }}
   .p392-bin {{ width: 3rem; left: calc(100% + 0.35rem); }}
   .p392-bar {{ width: calc(var(--w) * (100% - 1.6rem)); }}
 }}
