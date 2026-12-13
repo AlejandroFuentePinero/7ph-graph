@@ -29,7 +29,8 @@ makes a different thing the unit of the tab:
                      the leaderboard table of anzrcdata.com. So: the top 100 only (50 at
                      first, 100 after his second look), as
                      one sortable table, with the columns this record can fill and
-                     that say something: a whole-number score, the range the rank
+                     that say something: the score on the app's 0 to 1 scale at two
+                     decimals (a whole number out of 100 at first), the range the rank
                      could sit in, major events, top 8s at them, the best finish at
                      one and how often, and the archetype played most at them. A
                      player found is a row of their own above the table, alone: no
@@ -59,7 +60,7 @@ from pathlib import Path
 
 import gradio as gr
 
-from graph7ph import parts, prototype_392, theme, trends
+from graph7ph import numfmt, parts, prototype_392, theme, trends
 from graph7ph.db import open_for_reading, rows
 from graph7ph.prototype_392 import _field, _ordinal
 
@@ -401,7 +402,10 @@ def _d(conn, found: list[str], names: dict[str, str], pages) -> str:
             f"<tr class='{kind}' data-rank='{one.rank}'>"
             + cell(one.rank, str(one.rank), "num quiet")
             + cell(names[one.pilot].casefold(), pages.link("pilot", one.pilot, names[one.pilot]))
-            + cell(f"{one.score:.6f}", str(round(one.score * 100)), "num p393-score")
+            # On the app's own scale, 0 to 1 at two decimals (`numfmt.score`), as every
+            # other finish on the page is written: the owner's third look. It was a
+            # whole number out of 100, which put a second scale on the page.
+            + cell(f"{one.score:.6f}", numfmt.score(one.score, sense=False), "num p393-score")
             + cell(one.rank_low, f"{_track(one)}<span class='rank-numbers'>"
                    f"{one.rank_low}&ndash;{one.rank_high}</span>", "num quiet")
             + cell(one.majors, str(one.majors), "num")
@@ -438,7 +442,8 @@ def _d(conn, found: list[str], names: dict[str, str], pages) -> str:
         "<div class='p393-scroll'><table class='data-table'><thead>"
         "<tr class='p393-span'><th colspan='4'></th>"
         "<th colspan='4' scope='colgroup'>At major events</th></tr><tr>"
-        + th("#", 0, "num quiet", sorted_now=True) + th("Player", 0) + th("Score", 1, "num")
+        + th("#", 0, "num quiet", sorted_now=True) + th("Player", 0)
+        + th("Score <span class='p393-sense'>1 = first</span>", 1, "num")
         + th("<span class='rank-ends' aria-hidden='true'><span>1st</span>"
              f"<span>{_ordinal(places)}</span></span><span class='rank-numbers'>Could be</span>",
              0, "num quiet")
@@ -628,11 +633,12 @@ def _page_css() -> str:
 }}
 .p393-board tr.p393-span th + th {{ box-shadow: inset 0 -1px 0 var(--border); padding-bottom: 0.25rem; }}
 .p393-board td.p393-score {{ font-weight: 650; }}
+.p393-sense {{ margin-left: 0.35rem; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--text-mute); }}
 .p393-times {{ color: var(--text-mute); }}
 .p393-board .facts-note, .p393-board + .facts-note {{ margin-top: 0.6rem; font-size: 12px; color: var(--text-mute); }}
 @media (max-width: 760px) {{
   .p393-board {{ --track: 6rem; }}
-  .p393-board .data-table {{ min-width: 44rem; }}
+  .p393-board .data-table {{ min-width: 49rem; }}
   .p393-board .rank-track {{ display: inline-block; margin: 0 0.6rem 0 0; }}
   .p393-board .rank-ends {{ display: inline-flex; margin: 0 0.6rem 0 0; }}
   .p393-board .rank-numbers {{ min-width: 3.2rem; }}
