@@ -132,12 +132,13 @@ def test_hidden_gems_is_its_own_tab(tmp_path, snapshot_dir):
     demo = build_app(artifact)
 
     tabs = [b.label for b in demo.blocks.values() if isinstance(b, gr.Tab)]
-    # Cold start lands on a drawn page (#114): Community leads since #346, then
-    # Metagame, and Pilots trails, with no default pilot. Each of the first two is
-    # drawn at build time, so the opening tab shows a real result rather than an
-    # empty canvas, and no single pilot is anointed a default.
-    assert tabs == ["Community", "Metagame", "Archetypes", "Cards", "Hidden gems",
-                    "Pilots", "Player leaderboard", "FAQ"]
+    # Cold start lands on a drawn page (#114): Community leads since #346, drawn at
+    # build time, so the opening tab shows a real result rather than an empty canvas.
+    # The pilots' two tabs come straight after it (#394): pilots are the priority
+    # reader, and sixth and seventh put both tabs off a phone's screen.
+    # Pilots still opens with no default pilot. The other tabs keep their order.
+    assert tabs == ["Community", "Pilots", "Player leaderboard", "Metagame", "Archetypes",
+                    "Cards", "Hidden gems", "FAQ"]
     # Gems still has its own tab. The gems query keeps
     # its plot heading (test_every_underlying_query_still_has_a_plot_heading) and its
     # _spec dispatch on `meta_gems`, so promoting the tab does not drop the view.
@@ -174,17 +175,16 @@ def test_cold_start_opens_on_a_drawn_page_and_metagame_is_drawn_behind_it(
     # AC (#114): cold start shows a real drawn result, never an empty canvas, and with no
     # default pilot. Since #346 the opening tab is Community, a page drawn from the
     # figures file with no pilot on it; until then it was Metagame, which still draws
-    # its list of the most played at build time (a subject-free query), so the tab
-    # behind the landing page is a drawn answer too. Asserted at the build seam, so a
-    # regression that reorders Pilots to the front (opening on an empty canvas) trips
-    # here.
+    # its list of the most played at build time (a subject-free query), so it is a
+    # drawn answer too wherever it sits on the strip (fourth since #394). Asserted at
+    # the build seam, so a regression that reorders Pilots to the front (opening on an
+    # empty canvas) trips here.
     import gradio as gr
 
     demo = _built_demo(tmp_path, snapshot_dir)
-    first_tab, second_tab = [b for b in demo.blocks.values() if isinstance(b, gr.Tab)][:2]
+    first_tab = next(b for b in demo.blocks.values() if isinstance(b, gr.Tab))
     assert first_tab.label == "Community"
     assert [b for b in _tab_blocks(demo, "Community") if isinstance(b, gr.HTML) and b.value]
-    assert second_tab.label == "Metagame"
     # The list of the most played is drawn on open (not hidden behind a Draw), so
     # its card carries its rows at build time.
     assert _share_lists(_tab_blocks(demo, "Metagame")), (
@@ -201,8 +201,8 @@ def test_faq_tab_is_last_with_linked_boxes_for_each_headline_metric(tmp_path, sn
 
     demo = _built_demo(tmp_path, snapshot_dir)
     tabs = [b.label for b in demo.blocks.values() if isinstance(b, gr.Tab)]
-    assert tabs == ["Community", "Metagame", "Archetypes", "Cards", "Hidden gems",
-                    "Pilots", "Player leaderboard", "FAQ"]
+    assert tabs == ["Community", "Pilots", "Player leaderboard", "Metagame", "Archetypes",
+                    "Cards", "Hidden gems", "FAQ"]
 
     box_ids = {b.elem_id for b in demo.blocks.values()
                if isinstance(b, gr.Group) and (b.elem_id or "").startswith("faq-")}
@@ -2713,8 +2713,8 @@ def test_metagame_shows_the_field_and_archetypes_opens_on_a_picker(tmp_path, sna
 
     demo = _landscape_demo(tmp_path, snapshot_dir)
     tabs = [b.label for b in demo.blocks.values() if isinstance(b, gr.Tab)]
-    assert tabs == ["Community", "Metagame", "Archetypes", "Cards", "Hidden gems",
-                    "Pilots", "Player leaderboard", "FAQ"]
+    assert tabs == ["Community", "Pilots", "Player leaderboard", "Metagame", "Archetypes",
+                    "Cards", "Hidden gems", "FAQ"]
 
     field = _tab_blocks(demo, "Metagame")
     titles = re.findall(r"<div class='t-result-title'>(.*?)</div>", "".join(
@@ -3947,8 +3947,8 @@ def test_the_race_is_its_own_tab_after_pilots_drawn_on_open(tmp_path, snapshot_d
 
     demo = _built_demo(tmp_path, snapshot_dir)
     tabs = [b.label for b in demo.blocks.values() if isinstance(b, gr.Tab)]
-    assert tabs == ["Community", "Metagame", "Archetypes", "Cards", "Hidden gems",
-                    "Pilots", "Player leaderboard", "FAQ"]
+    assert tabs == ["Community", "Pilots", "Player leaderboard", "Metagame", "Archetypes",
+                    "Cards", "Hidden gems", "FAQ"]
 
     # The fixture graph holds three decks at one small event, so nobody is a contender
     # and the tab draws the refusal rather than an empty chart or a crash. Refused with

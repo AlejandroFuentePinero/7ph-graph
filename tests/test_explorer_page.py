@@ -991,17 +991,6 @@ def test_a_phone_gets_tabs_a_finger_can_hit_and_a_chart_with_room(chromium, expl
             "() => [...document.querySelectorAll('[role=tablist] [role=tab]')]"
             ".map(tab => tab.getBoundingClientRect().height)"
         )
-        # How much of a tab's label shows at the strip's right edge, for the one tab
-        # the edge cuts through: its text starts inside the strip and ends outside.
-        cut_label_showing = page.evaluate(
-            """() => { const edge = document.querySelector('[role=tablist]')
-                 .getBoundingClientRect().right;
-               return [...document.querySelectorAll('[role=tablist] [role=tab]')].map(tab => {
-                 const text = document.createRange(); text.selectNodeContents(tab);
-                 const box = text.getBoundingClientRect();
-                 return box.left < edge && box.right > edge ? edge - box.left : 0;
-               }).filter(Boolean); }"""
-        )
         # A card's adoption: Metagame, the tab this opens on, draws no chart on the
         # suite's snapshot since its share chart became a list (#334). This chart's
         # plot area is 259px here, where the share chart's was 265px; without the
@@ -1022,12 +1011,52 @@ def test_a_phone_gets_tabs_a_finger_can_hit_and_a_chart_with_room(chromium, expl
     # each other, and the strip has the full width of the line below.
     assert parts["name"]["right"] < parts["freshness"]["left"]
     assert parts["tabs"]["top"] >= max(parts["name"]["bottom"], parts["freshness"]["bottom"])
-    # The strip scrolls sideways (#172), and what says so is a tab cut at its edge.
-    # The tighter margin moved that edge into the gap between two tabs, where nothing
-    # showed, so the tabs sit a little closer here: a label is cut, with enough of it
-    # on screen to read as one.
-    assert len(cut_label_showing) == 1 and cut_label_showing[0] >= 20
     assert plot_area >= 255
+
+
+def test_a_phone_shows_the_pilots_tabs_whole_and_cuts_the_next_at_the_edge(
+    chromium, explorer
+):
+    # Issue #394: pilots are the priority reader, and their two tabs came sixth and
+    # seventh of eight, both off a 390px screen until the strip was swiped.
+    # They sit straight after Community now, whole on the strip as a visit finds it.
+    # The other tabs keep the order they had, with FAQ last.
+    page = _loaded(chromium, explorer, "phone", on=None)
+    try:
+        strip = page.evaluate(
+            """() => { const strip = document.querySelector('[role=tablist]');
+               const edge = Math.min(strip.getBoundingClientRect().right, innerWidth);
+               return {scrolled: strip.scrollLeft,
+                 tabs: [...strip.querySelectorAll('[role=tab]')].map(tab => {
+                   const box = tab.getBoundingClientRect();
+                   const text = document.createRange(); text.selectNodeContents(tab);
+                   const label = text.getBoundingClientRect();
+                   return {name: tab.textContent.trim(),
+                           whole: box.left >= 0 && box.right <= edge,
+                           showing: label.left < edge && label.right > edge
+                             ? edge - label.left : 0};
+                 })}; }"""
+        )
+    finally:
+        page.close()
+
+    tabs = strip["tabs"]
+    assert strip["scrolled"] == 0
+    assert [tab["name"] for tab in tabs] == [
+        "Community", "Pilots", "Player leaderboard", "Metagame", "Archetypes", "Cards",
+        "Hidden gems", "FAQ"]
+    assert [tab["name"] for tab in tabs if tab["whole"]] == [
+        "Community", "Pilots", "Player leaderboard"]
+    # The strip scrolls sideways (#172), and what says so is a tab cut at its edge:
+    # its label starts inside the strip and ends outside, with enough of it on screen
+    # to read as one. Read as a visit finds the strip, since opening a tab off its
+    # edge scrolls it. The next tab is "Metagame", cut with a tab's own 16px a side:
+    # 19.7px of it shows in Chromium on macOS and 13px on the Linux the checks run
+    # on, which sets the same labels about 7px wider. At the 9px a side a phone's
+    # tabs took until now, the edge fell in the gap after that label and nothing was
+    # cut.
+    cut = {tab["name"]: tab["showing"] for tab in tabs if tab["showing"]}
+    assert list(cut) == ["Metagame"] and cut["Metagame"] >= 10
 
 
 def _results_on_show(page):
