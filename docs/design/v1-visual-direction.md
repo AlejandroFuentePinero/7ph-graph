@@ -622,9 +622,11 @@ and 430px: 16px, and 5px, which leaves "FAQ" 36px wide. At 16px the label is
 at both ends: 4.7px of it shows at 375, 19.7px at 390, 41.7px at 412 and 59.7px at
 430 (5.7px hidden). Under the old order the same edges showed 16, 31, 53 and 71px
 of "Hidden gems", so the hint that the strip scrolls is weaker at 375 and at 390
-than it was, and the test that holds it at 390 asks for 15px where it asked for
-20. At 360 and at 440 the edge falls in a gap, as it did at 360 before. The
-narrowest tab, "FAQ", is 58px wide._
+than it was. Those figures are Chromium's on macOS. On the Linux the checks run
+on, the same labels are set about 7px wider over the first three tabs, and 13px
+of "Metagame" shows at 390, so the test that holds the cut there asks for 10px
+where it asked for 20. At 360 and at 440 the edge falls in a gap, as it did at 360
+before. The narrowest tab, "FAQ", is 58px wide._
 
 ---
 

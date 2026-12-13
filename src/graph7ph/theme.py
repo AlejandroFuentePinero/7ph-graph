@@ -1053,7 +1053,7 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   /* The strip scrolls sideways here, and a tab cut at its edge is what says so
      (#172). A tab keeps its own 16px a side to put a label under that edge: with
      the pilots' two tabs second and third (#394) it falls through "Metagame",
-     19.7px in at 390px, and through that label at 375, 412 and 430px too. Until
+     19.7px in at 390px (13px on Linux), and at 375, 412 and 430px too. Until
      then a tab took 9px a side here (#346), which in this order leaves the edge
      at 390px in the gap after "Metagame". */
 }}
