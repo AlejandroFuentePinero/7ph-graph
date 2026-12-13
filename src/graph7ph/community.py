@@ -29,14 +29,15 @@ SOURCE = "Built from results the community reports on Moxfield."
 
 # A doorway to each content tab: the tab's own label, which is what a click opens
 # (``app._JUMPS_JS``), and one line on what the tab answers. No numbers, so nothing
-# above them on the page is repeated.
+# above them on the page is repeated. In the tab strip's order, so the pilots' two
+# come first (issue #394).
 DOORS: tuple[tuple[str, str], ...] = (
+    ("Pilots", "One pilot's events, decks and finishes."),
+    ("Player leaderboard", "Standings across the major events."),
     ("Metagame", "What the field plays, and how that has shifted year by year."),
     ("Archetypes", "One archetype's share, finishes and cards."),
     ("Cards", "Where a card is played, and what it is played beside."),
     ("Hidden gems", "Cards that finish better than their archetype usually does."),
-    ("Pilots", "One pilot's events, decks and finishes."),
-    ("Player leaderboard", "Standings across the major events."),
 )
 
 

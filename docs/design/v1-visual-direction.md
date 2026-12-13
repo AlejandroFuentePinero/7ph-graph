@@ -605,6 +605,27 @@ edge cuts "Hidden gems" with 31px of it showing at 390, 16px at 375, 53px at 412
 and 71px at 430; at 360 it falls in the gap before that label. The narrowest tab,
 "FAQ", is 44px wide. See "The Community page (#346)"._
 
+_Amended 2026-12-13 (#394): **Pilots and Player leaderboard are the second and third
+tabs**, straight after Community, and the first two doorways on the Community page.
+They were sixth and seventh, both off a 390px screen until the strip was swiped,
+and pilots are the priority reader: 167 of the 262 draws in the app's own record
+between 2026-11-17 and 2026-12-13 were pilot views (the issue's count; a draw is a
+picked view, so tabs drawn at build time, the leaderboard among them, record
+none). The other tabs keep their
+order, Community is still the tab the site opens on and FAQ is still last. At
+390px the first three tabs are whole on the strip as a visit finds it. A phone's
+tabs take their own 16px a side again: in this order the 9px of #346 put the
+strip's edge at 390px in the gap after "Metagame", with nothing cut. Measured at
+every spacing from 5px to 18px a side, two cut a label at all four of 375, 390, 412
+and 430px: 16px, and 5px, which leaves "FAQ" 36px wide. At 16px the label is
+"Metagame", 65.4px wide against the 55px those four edges span, so the cut is thin
+at both ends: 4.7px of it shows at 375, 19.7px at 390, 41.7px at 412 and 59.7px at
+430 (5.7px hidden). Under the old order the same edges showed 16, 31, 53 and 71px
+of "Hidden gems", so the hint that the strip scrolls is weaker at 375 and at 390
+than it was, and the test that holds it at 390 asks for 15px where it asked for
+20. At 360 and at 440 the edge falls in a gap, as it did at 360 before. The
+narrowest tab, "FAQ", is 58px wide._
+
 ---
 
 ## 12. Insight-card system (#132)
@@ -1515,7 +1536,9 @@ major's did. Both are his rulings. The two bullets they change are marked below.
   it. The yearly bars show it only as a band narrowing.
 - **A doorway carries its tab's own label**, so the sixth reads "Player
   leaderboard" where the prototype's read "Leaderboard": the click opens the tab of
-  that name, and `CONTEXT.md` keeps "player" on that surface on purpose.
+  that name, and `CONTEXT.md` keeps "player" on that surface on purpose. _Amended
+  2026-12-13 (#394): the doorways follow the strip's order, so Pilots and Player
+  leaderboard are the first two._
 - **Where it is the app's part and not the prototype's.** The three cards are the
   app's insight cards (§12: a 12px radius and the app's inset, where the prototype
   drew 10px and a wider one), and the line under a card's title follows the caption
