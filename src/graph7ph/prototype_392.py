@@ -26,8 +26,8 @@ built yet. Each states the standing as a different kind of thing:
                      diamonds (169 pilots ranked, 1,262 told why not). After the
                      owner's looks, four boxes of plain counts sit beside it for
                      a pilot with a chart: events played, top 8s with their share
-                     of the events with full standings, the best finish, and the
-                     archetype played most. The event count is then a box, so the
+                     of the events played, the best finish, and the archetype
+                     played most. The event count is then a box, so the
                      Finishes card states it no second time
 
 None draws a change over time: measured on this record, a later half of a career
@@ -118,36 +118,38 @@ def _rank_strip(conn, pilot: str) -> str:
     it could sit in, or what they are short of to be ranked."""
     field = _field(conn)
     cell = field["board"].get(pilot)
+    need = trends.MIN_CAREER_MAJORS
     if cell is not None:
         places = len(field["board"])
+        # No sentence under the track (the owner's look): the bar is the range, and
+        # its numbers are the track's own name, for a pointer or a screen reader.
+        said = html.escape(
+            f"Could sit anywhere from {_ordinal(cell.rank_low)} to "
+            f"{_ordinal(cell.rank_high)}, read off {cell.majors} major events", quote=True)
         return (
             f"<div class='p392-standing standings' style='--places:{places}'>"
             "<div class='p392-eyebrow'>Player leaderboard</div>"
             f"<div class='p392-rank'><span class='p392-rank-n'>{_ordinal(cell.rank)}</span>"
             f" of {places} ranked players</div>"
-            "<div class='p392-track'><span>1st</span>"
-            f"<span class='rank-track' style='--low:{cell.rank_low};--high:{cell.rank_high};"
+            f"<div class='p392-track' title='{said}'><span>1st</span>"
+            f"<span class='rank-track' role='img' aria-label='{said}' "
+            f"style='--low:{cell.rank_low};--high:{cell.rank_high};"
             f"--rank:{cell.rank}'><span class='rank-bar'></span>"
             f"<span class='rank-mark'></span></span><span>{_ordinal(places)}</span></div>"
-            f"<div class='p392-note'>Could sit anywhere from {_ordinal(cell.rank_low)} to "
-            f"{_ordinal(cell.rank_high)}, the bar. Read off {cell.majors} major events."
-            "</div></div>"
+            "</div>"
         )
     held, recent = field["held"].get(pilot, (0, 0))
-    need = trends.MIN_CAREER_MAJORS
     pips = "".join(
         f"<span class='p392-pip{' on' if at < held else ''}'></span>" for at in range(need))
-    if held >= need:
-        has = (f"{held} on record, {recent} in the last twelve months.")
-    else:
-        has = ("None on record." if held == 0 else f"{held} of {need} on record.")
+    # What the pilot is short of, in a few words beside the pips and not a sentence
+    # under them.
+    short = (f"{recent} of {trends.MIN_RECENT_MAJORS} in the last twelve months"
+             if held >= need else f"{held} of {need} major events")
     return (
         "<div class='p392-standing'>"
         "<div class='p392-eyebrow'>Player leaderboard</div>"
-        f"<div class='p392-rank'>Not ranked yet <span class='p392-pips'>{pips}</span></div>"
-        f"<div class='p392-note'>It ranks players with {need} major events, "
-        f"{trends.MIN_RECENT_MAJORS} of them in the last twelve months. {has} A major is "
-        f"a field over {trends.MAJOR_FIELD_SIZE} that published its standings.</div></div>"
+        f"<div class='p392-rank'>Not ranked yet</div>"
+        f"<div class='p392-short'><span class='p392-pips'>{pips}</span>{short}</div></div>"
     )
 
 
@@ -174,27 +176,20 @@ def _card_boxes(conn, record, pages) -> str:
         f"{len(events):,} ({app.numfmt.share(len(events) / field['events'])})",
         f"of {field['events']:,} on record")
 
-    # Top 8s, as a count and as a share. The share is over the events that published
-    # their full standings only (ADR 0021): at an event that published only its top
-    # cut, 284 of the 286 finishes on record are top 8s, so counting those events
-    # lifts the share for 135 of the 588 pilots with a chart, by ten points or more
-    # for 58. Those top 8s are real, so they are stated, on a line of their own.
+    # Top 8s, as a count and as the share of the events played that ended in one: a
+    # conversion rate over the whole record, the owner's ruling of 2026-12-13. He was
+    # shown what it does beside ADR 0021 first: the events that published only a top
+    # cut hold top 8s and almost nothing else (284 of 286 finishes), so against a share
+    # over full standings alone this one is higher for 135 of the 588 pilots with a
+    # chart, by ten points or more for 58.
     best: dict[str, int] = {}
     for deck in record:
         if deck.placement is not None:
             best[deck.event] = min(deck.placement, best.get(deck.event, deck.placement))
-    full = events - field["skip"]
-    cuts = sum(1 for event in full if best.get(event, 9) <= 8)
-    more = sum(1 for event in events & field["skip"] if best.get(event, 9) <= 8)
-    if full:
-        note = f"of {_events(len(full))} with full standings"
-        # A whole percent: a share of thirty events does not carry decimals.
-        value = f"{cuts:,} ({_pct(cuts / len(full))})"
-    else:
-        note, value = "No event with full standings on record", html.escape(app._NOTHING)
-    if more:
-        note += f", and {more} more at top cut only events"
-    top8 = _box("Top 8s", value, note)
+    cuts = sum(1 for place in best.values() if place <= 8)
+    # A whole percent: a share of a few dozen events does not carry decimals.
+    top8 = _box("Top 8s", f"{cuts:,} ({_pct(cuts / len(events))})",
+                f"of {_events(len(events))} played")
 
     # The best finish, as main's tile works it out and words it.
     placed = [deck for deck in record if deck.placement is not None]
@@ -535,13 +530,13 @@ def _page_css() -> str:
   font-family: {theme.DISPLAY_STACK}; font-size: 26px; font-weight: 600; color: var(--text);
 }}
 .p392-track {{
-  display: flex; align-items: center; gap: 0.6rem; margin: 0.45rem 0 0.5rem;
+  display: flex; align-items: center; gap: 0.6rem; margin: 0.45rem 0 0.1rem;
   font-size: 12px; color: var(--text-mute);
 }}
 .p392-track > span {{ color: inherit; }}
 .p392-track .rank-track {{ flex: 1 1 auto; margin: 0; }}
-.p392-note {{ font-size: 13px; line-height: 1.45; color: var(--text-mute); }}
-.p392-pips {{ display: inline-flex; gap: 4px; margin-left: 0.5rem; vertical-align: middle; }}
+.p392-short {{ font-size: 13px; color: var(--text-mute); margin-top: 0.45rem; }}
+.p392-pips {{ display: inline-flex; gap: 4px; margin-right: 0.5rem; vertical-align: middle; }}
 .p392-pip {{
   width: 10px; height: 10px; border-radius: 999px; border: 1.5px solid var(--text-mute);
   box-sizing: border-box;
