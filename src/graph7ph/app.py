@@ -34,7 +34,7 @@ import plotly.graph_objects as pgo
 # Importing it fully at module load closes that window before launch, so the Trends
 # charts cannot lose the race on a cold start.
 
-from graph7ph import community, numfmt, palette, parts, prototype_391, theme  # PROTOTYPE #391
+from graph7ph import community, numfmt, palette, parts, prototype_392, theme  # PROTOTYPE #392
 from graph7ph.db import open_database
 from graph7ph.explore import RenderPlan, assess, dominant_kind
 from graph7ph.figures import figures_path
@@ -5412,20 +5412,20 @@ def build_app(artifact: Path) -> gr.Blocks:
             ) as g_pilot_overview:
                 po_head = gr.HTML(visible=False, padding=False)
                 with gr.Group(visible=False, elem_classes="results-stack") as po_results:
-                    # PROTOTYPE #391: the variants' own cards, and which variants
-                    # each of today's four cards is still on show under.
+                    # PROTOTYPE #392: the Finishes card under each variant, on the
+                    # page #391 picked: three of today's four cards are off it.
                     po_p391 = gr.HTML(padding=False)
-                    with gr.Group(elem_classes="insight-card p391g p391-today"):
+                    with gr.Group(elem_classes="insight-card p392-gone"):
                         po_nb_out = gr.HTML(padding=True)
-                    with gr.Group(elem_classes="insight-card p391g p391-today p391-a p391-b"):
+                    with gr.Group(elem_classes="insight-card"):
                         po_af_out = gr.HTML(padding=True)
-                    with gr.Group(elem_classes="insight-card p391g p391-today p391-a p391-c"):
+                    with gr.Group(elem_classes="insight-card p392-gone"):
                         po_perf_heading = gr.HTML(visible=False, padding=False)
                         po_perf_note = gr.Markdown(visible=False)
                         po_perf_plot = gr.Plot(visible=False)
                     # The pilot's whole record as a table (#329), after the graphs and
                     # the chart: every result, with its list one click away.
-                    with gr.Group(elem_classes="insight-card p391g p391-today"):  # PROTOTYPE #391
+                    with gr.Group(elem_classes="insight-card p392-gone"):  # PROTOTYPE #392
                         po_record_out = gr.HTML(padding=False)
 
             # Head-to-head: two pilots, the second required, two plots (the pair's
@@ -5454,7 +5454,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                     hide = gr.update(visible=False)
                     return (hide, hide, gr.update(), gr.update(),
                             *draw_performance(None), gr.update(),
-                            gr.update())  # PROTOTYPE #391
+                            gr.update())  # PROTOTYPE #392
                 conn = ladybug.Connection(db)
                 values = {"pilot": p, "pilot2": None}
                 neighbourhood = run_query(conn, _spec("pilot_neighbourhood", values))
@@ -5462,9 +5462,8 @@ def build_app(artifact: Path) -> gr.Blocks:
                 record = pilot_record(conn, p)
                 return (
                     gr.update(
-                        value=prototype_391.heads(  # PROTOTYPE #391
-                            pilot_labels[p], _pilot_descriptor(record),
-                            _pilot_tiles(neighbourhood, affinity, record, cov.events)),
+                        value=prototype_392.heads(  # PROTOTYPE #392
+                            conn, p, pilot_labels[p], _pilot_descriptor(record)),
                         visible=True,
                     ),
                     gr.update(visible=True),
@@ -5472,7 +5471,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                     gr.update(value=graph_card("pilot_affinity", values, affinity)),
                     *draw_performance(p),
                     gr.update(value=_record_card(record, pages)),
-                    gr.update(value=prototype_391.cards(conn, p, record, pages)),  # PROTOTYPE #391
+                    gr.update(value=prototype_392.cards(conn, p, record, pages)),  # PROTOTYPE #392
                 )
 
             def draw_head_to_head_view(a: str, b: str):
@@ -5502,7 +5501,7 @@ def build_app(artifact: Path) -> gr.Blocks:
 
             po_outputs = [po_head, po_results, po_nb_out, po_af_out,
                           po_perf_heading, po_perf_plot, po_perf_note, po_record_out,
-                          po_p391]  # PROTOTYPE #391
+                          po_p391]  # PROTOTYPE #392
 
             def pilots_drawing(view, a, b):
                 # The step ahead of every draw, as on Cards: the running line (only
