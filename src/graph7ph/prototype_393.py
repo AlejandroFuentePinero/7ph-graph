@@ -26,7 +26,8 @@ makes a different thing the unit of the tab:
 
   d      Table       after the owner's first look (2026-12-14): he does not want all
                      169 on screen ("people pointing to the last players") and likes
-                     the leaderboard table of anzrcdata.com. So: the top 50 only, as
+                     the leaderboard table of anzrcdata.com. So: the top 100 only (50 at
+                     first, 100 after his second look), as
                      one sortable table, with the columns this record can fill and
                      that say something: a whole-number score, the range the rank
                      could sit in, major events, top 8s at them, the best finish at
@@ -65,8 +66,10 @@ from graph7ph.prototype_392 import _field, _ordinal
 VARIANTS = [("today", "Today"), ("a", "Groups"), ("b", "Ladder"), ("c", "Your place"),
             ("d", "Table")]
 
-# How many players variant d lists: today's cut, and the one anzrcdata.com shows.
-TOP = 50
+# How many players variant d lists. It was 50, today's cut and anzrcdata.com's; the
+# owner's second look (2026-12-14) asked for 100, "a wider ladder without having the
+# bottom of players": 69 of the 169 stay off the board.
+TOP = 100
 
 # How many players the finder holds at once: a reader and their friends.
 FIND_LIMIT = 6
@@ -330,7 +333,7 @@ def _c(conn, found: list[str], names: dict[str, str], pages) -> str:
     return standing + group
 
 
-# --- d: the top fifty as one table -------------------------------------------------------
+# --- d: the top hundred as one table -------------------------------------------------------
 
 _AT_MAJORS: dict = {}
 
@@ -611,7 +614,7 @@ def _page_css() -> str:
 .p393-ladder td.p393-short {{ color: var(--text-dim); text-align: right; }}
 .p393-short-what {{ margin-left: 0.75rem; color: var(--text-mute); }}
 
-/* d: the top fifty as one sortable table, anzrcdata.com's shape. On a phone the
+/* d: the top hundred as one sortable table, anzrcdata.com's shape. On a phone the
    table scrolls sideways in its own box with the rank and the name held in place. */
 @media (min-width: 761px) {{ .p393-board {{ --track: clamp(5rem, 13vw, 12rem); }} }}
 .p393-scroll {{ overflow-x: auto; }}
@@ -750,7 +753,7 @@ _PAGE_JS = """
     else if (++tries > 40) clearInterval(open);
   }, 100);
 
-  // d: a click on a heading sorts the top fifty among themselves, as anzrcdata.com
+  // d: a click on a heading sorts the listed players among themselves, as anzrcdata.com
   // does. A second click turns the order round. Ties keep the board's own order.
   document.addEventListener("click", (event) => {
     const th = event.target.closest(".p393-board th[data-high]");
