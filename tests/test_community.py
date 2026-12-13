@@ -74,7 +74,8 @@ def test_the_page_runs_title_figures_source_three_charts_then_doorways():
         "Every event on record",
         "Pilots on record, and events each month",
         "Pilots each year, by the year they first played",
-        "Metagame", "Archetypes", "Cards", "Hidden gems", "Pilots", "Player leaderboard",
+        # The doorways, in the strip's order: the pilots' two first (issue #394).
+        "Pilots", "Player leaderboard", "Metagame", "Archetypes", "Cards", "Hidden gems",
     )
     assert text.count("Built from results the community reports on Moxfield.") == 1
 

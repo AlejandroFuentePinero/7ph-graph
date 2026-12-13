@@ -1051,13 +1051,11 @@ a[data-opens]:hover {{ text-decoration: underline; }}
     align-self: stretch;
   }}
   /* The strip scrolls sideways here, and a tab cut at its edge is what says so
-     (#172). With eight tabs at a tab's own 16px a side (#346), the edge at 390px
-     fell exactly where the fourth tab's label ends, with nothing of the fifth on
-     screen. At 9px a side it falls through the fifth's label, 31px in, and through
-     a label at 375, 412 and 430px too; a tab is still 44px wide at its narrowest. */
-  .gradio-container .tabs > .tab-wrapper > .tab-container[role="tablist"] > button {{
-    padding-left: 9px; padding-right: 9px;
-  }}
+     (#172). A tab keeps its own 16px a side to put a label under that edge: with
+     the pilots' two tabs second and third (#394) it falls through "Metagame",
+     19.7px in at 390px (13px on Linux), and at 375, 412 and 430px too. Until
+     then a tab took 9px a side here (#346), which in this order leaves the edge
+     at 390px in the gap after "Metagame". */
 }}
 
 /* Quiet quality floor (§ quality): a visible keyboard focus ring on the accent, and

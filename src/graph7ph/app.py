@@ -4964,6 +4964,249 @@ def build_app(artifact: Path) -> gr.Blocks:
             gr.HTML(community.page(figures["community"]), js_on_load=community.SCRIPT,
                     elem_id="community", padding=False)
 
+        # The pilots' two tabs come straight after Community (#394). Pilots are the
+        # priority reader (167 of the 262 draws in the app's own record, 2026-11-17 to
+        # 2026-12-13, were pilot views), and sixth and seventh of eight put both tabs
+        # off a phone's screen.
+        with gr.Tab("Pilots"):
+            gr.Markdown(
+                "Explore any pilot's decks, rivalries, and placements over time.",
+                elem_classes="t-lede",
+            )
+            # Above the picker, not below the plots: this is the tab where a reader
+            # types a name in, and the person whose name it is should meet the offer
+            # before the graph rather than after it.
+            _privacy_line()
+            pilots_default = next(iter(_PILOTS_TAB))
+            po_default = pilots_default == "pilot_overview"
+            h2h_default = pilots_default == "pilot_head_to_head"
+
+            # §13 control panel: subject, view, and every plot-affecting control in one
+            # raised surface above the results. The results below open empty rather than
+            # as duplicated prompt cards (§14), and no control carries a "pick and Draw"
+            # sentence. The second pilot and the head-to-head's Draw toggle with the
+            # picker (`toggle_pilots_view`).
+            with gr.Group(elem_classes="control-panel"):
+                pilot, _ = search(
+                    "pilot-search", "pilots",
+                    choices=pilots, label="Pilot", value=None,
+                    elem_classes="primary-control",
+                )
+                pilots_view = gr.Radio(
+                    choices=_picker(_PILOTS_TAB), value=pilots_default, label="View",
+                )
+                h2h_pilot_b, h2h_pilot_b_row = search(
+                    "second-pilot-search", "pilots",
+                    choices=pilots, value=None, label="Second pilot (required)",
+                    visible=h2h_default,
+                )
+                # The one Draw left (#328): a rivalry needs two pilots, so picking the
+                # first cannot draw it. It takes no press until both are chosen.
+                h2h_go = gr.Button(
+                    DRAW_LABEL, variant="primary", visible=h2h_default, interactive=False,
+                )
+
+            # The running state of a pick, as on Cards.
+            pilots_running = gr.HTML(
+                _state_message(DRAWING_LABEL), visible=False, padding=False,
+            )
+
+            # Pilot overview: one pilot, three plots and the record, each in its own
+            # insight card. The results stack is hidden until a pilot is picked, so
+            # the view opens as controls over empty ground rather than a row of
+            # duplicated empty-prompt cards. The page head (#329) sits above the stack.
+            with gr.Group(
+                visible=po_default, elem_classes="view-body", elem_id="pilot-overview",
+            ) as g_pilot_overview:
+                po_head = gr.HTML(visible=False, padding=False)
+                with gr.Group(visible=False, elem_classes="results-stack") as po_results:
+                    # PROTOTYPE #392: the Finishes card under each variant, on the
+                    # page #391 picked: three of today's four cards are off it.
+                    po_p391 = gr.HTML(padding=False)
+                    with gr.Group(elem_classes="insight-card p392-gone"):
+                        po_nb_out = gr.HTML(padding=True)
+                    with gr.Group(elem_classes="insight-card"):
+                        po_af_out = gr.HTML(padding=True)
+                    with gr.Group(elem_classes="insight-card p392-gone"):
+                        po_perf_heading = gr.HTML(visible=False, padding=False)
+                        po_perf_note = gr.Markdown(visible=False)
+                        po_perf_plot = gr.Plot(visible=False)
+                    # The pilot's whole record as a table (#329), after the graphs and
+                    # the chart: every result, with its list one click away.
+                    with gr.Group(elem_classes="insight-card p392-gone"):  # PROTOTYPE #392
+                        po_record_out = gr.HTML(padding=False)
+
+            # Head-to-head: two pilots, the second required, two plots (the pair's
+            # neighbourhood and their shared-event timeline).
+            with gr.Group(
+                visible=h2h_default, elem_classes="view-body", elem_id="pilot-head-to-head",
+            ) as g_pilot_head_to_head:
+                h2h_subject = gr.HTML(visible=False, padding=True)
+                with gr.Group(visible=False, elem_classes="results-stack") as h2h_results:
+                    with gr.Group(elem_classes="insight-card"):
+                        h2h_nb_out = gr.HTML(padding=True)
+                    with gr.Group(elem_classes="insight-card", visible=False) as h2h_plot_card:
+                        h2h_heading = gr.HTML(visible=False, padding=False)
+                        h2h_note = gr.Markdown(visible=False)
+                        h2h_plot = gr.Plot(visible=False)
+
+            def draw_pilot_overview(p: str):
+                # One pick fans out to all the page's parts: two subgraph queries, a
+                # series and the record, each independent so a graph that refines
+                # composes beside a trend that refuses (#126). The two subgraphs are
+                # each stated twice, as a picture and in the head's tiles (#329). The
+                # results stack shows only when a pilot is picked (§14); with none the
+                # stack stays hidden and the panel above is the whole surface.
+                # draw_performance returns (heading, plot, note).
+                if not p:
+                    hide = gr.update(visible=False)
+                    return (hide, hide, gr.update(), gr.update(),
+                            *draw_performance(None), gr.update(),
+                            gr.update())  # PROTOTYPE #392
+                conn = ladybug.Connection(db)
+                values = {"pilot": p, "pilot2": None}
+                neighbourhood = run_query(conn, _spec("pilot_neighbourhood", values))
+                affinity = run_query(conn, _spec("pilot_affinity", values))
+                record = pilot_record(conn, p)
+                return (
+                    gr.update(
+                        value=prototype_392.heads(  # PROTOTYPE #392
+                            conn, p, pilot_labels[p], _pilot_descriptor(record),
+                            record, pages),
+                        visible=True,
+                    ),
+                    gr.update(visible=True),
+                    gr.update(value=graph_card("pilot_neighbourhood", values, neighbourhood)),
+                    gr.update(value=graph_card("pilot_affinity", values, affinity)),
+                    *draw_performance(p),
+                    gr.update(value=_record_card(record, pages)),
+                    gr.update(value=prototype_392.cards(conn, p, record, pages)),  # PROTOTYPE #392
+                )
+
+            def draw_head_to_head_view(a: str, b: str):
+                # One Draw fans out to the pair's neighbourhood and their timeline. A
+                # missing pair keeps the stack hidden; a
+                # same-pilot pair shows the stack with a single "pick two different" note
+                # on the neighbourhood card, the empty timeline card hidden (self-vs-self is
+                # refused the same way the timeline refuses it, so the two plots never
+                # disagree); a valid pair draws both and names the pair once above them. The
+                # timeline card is shown only for a valid pair, so a self/empty result never
+                # leaves an empty bordered card below the note (§12).
+                hide_card = gr.update(visible=False)
+                if not a or not b:
+                    return (gr.update(visible=False), gr.update(visible=False),
+                            gr.update(), *draw_head_to_head(a, b), hide_card)
+                if a == b:
+                    return (gr.update(visible=False), gr.update(visible=True),
+                            gr.update(value=_state_message("Pick two different pilots to compare.")),
+                            *draw_head_to_head(a, b), hide_card)
+                subject = gr.update(
+                    value=_subject_line("Head-to-head", pilot_labels[a], pilot_labels[b]),
+                    visible=True,
+                )
+                nb = gr.update(value=run_graph("pilot_neighbourhood", {"pilot": a, "pilot2": b}))
+                return (subject, gr.update(visible=True), nb,
+                        *draw_head_to_head(a, b), gr.update(visible=True))
+
+            po_outputs = [po_head, po_results, po_nb_out, po_af_out,
+                          po_perf_heading, po_perf_plot, po_perf_note, po_record_out,
+                          po_p391]  # PROTOTYPE #392
+
+            def pilots_drawing(view, a, b):
+                # The step ahead of every draw, as on Cards: the running line (only
+                # where the pick itself draws, which is the overview), the drawn stacks
+                # taken down so a stale answer never sits under changed controls, and
+                # the head-to-head's Draw open only once it has both its pilots.
+                hide = gr.update(visible=False)
+                return [
+                    gr.update(visible=view == "pilot_overview" and bool(a)),
+                    gr.update(interactive=bool(a and b)),
+                    hide, hide, hide, hide,
+                ]
+
+            def draw_pilots(view, p):
+                # A pick draws the overview (#328). The head-to-head waits for its
+                # Draw, since one pilot is half of what it asks for.
+                if view != "pilot_overview":
+                    return [gr.update()] * len(po_outputs)
+                return draw_pilot_overview(p)
+
+            def toggle_pilots_view(v):
+                # The picker swaps the view: its own controls (head-to-head's second
+                # pilot and its Draw) and its cards show; the other view's hide.
+                is_ov = v == "pilot_overview"
+                is_h2h = v == "pilot_head_to_head"
+                return [
+                    gr.update(visible=is_h2h),  # h2h_pilot_b_row
+                    gr.update(visible=is_h2h),  # h2h_go
+                    gr.update(visible=is_ov),   # g_pilot_overview
+                    gr.update(visible=is_h2h),  # g_pilot_head_to_head
+                ]
+
+            pilots_drawing_io = dict(
+                inputs=[pilots_view, pilot, h2h_pilot_b],
+                outputs=[pilots_running, h2h_go,
+                         po_head, po_results, h2h_subject, h2h_results],
+            )
+
+            def draw_pilots_after(listen):
+                (
+                    listen(pilots_drawing, **pilots_drawing_io)
+                    .then(draw_pilots, inputs=[pilots_view, pilot], outputs=po_outputs)
+                    .then(lambda: gr.update(visible=False), outputs=pilots_running)
+                    .then(fn=None, js=theme.into_view_js("pilot-overview"))
+                )
+
+            draw_pilots_after(pilot.change)
+            draw_pilots_after(pilots_view.change(
+                toggle_pilots_view, inputs=pilots_view,
+                outputs=[h2h_pilot_b_row, h2h_go, g_pilot_overview, g_pilot_head_to_head],
+            ).then)
+            # The second pilot draws nothing by being picked: it takes down a rivalry
+            # drawn for another pair, and opens or closes the Draw.
+            h2h_pilot_b.change(pilots_drawing, **pilots_drawing_io)
+            _draw_with_progress(
+                h2h_go, draw_head_to_head_view, inputs=[pilot, h2h_pilot_b],
+                outputs=[h2h_subject, h2h_results, h2h_nb_out,
+                         h2h_heading, h2h_plot, h2h_note, h2h_plot_card],
+            ).then(fn=None, js=theme.into_view_js("pilot-head-to-head"))
+
+        # The race sits after Pilots and asks the question that tab cannot: not how one
+        # pilot did, but who the leading pilots were and when (#135). It is field-wide, so
+        # it takes the Metagame tab's shape rather than the Pilots one: no subject
+        # picker, no Draw, and nothing to click on the chart. Everything on it is fixed
+        # at build time, so unlike the landscape it needs no callbacks at all.
+        with gr.Tab("Player leaderboard") as race_tab:
+            # Held inside the 62ch reading measure (`theme.MEASURE_CH`) so it sits on
+            # one row: the longer first draft wrapped, and the measure is repo-wide.
+            # It used to promise "how they rose and fell", which the chart could not
+            # deliver: that movement measured as noise (ADR 0017).
+            gr.Markdown(
+                "Who the leading pilots are, and how long the record took to say so.",
+                elem_classes="t-lede",
+            )
+            # Above the standings and the chart both, since this is the one surface that
+            # ranks named people against each other, and the reader it is written for is
+            # whoever finds themselves on it.
+            _privacy_line()
+            # The standings first (issue #336): they are what the tab is opened for, and
+            # under the chart they started 985px down at 1440. In their own card, and only
+            # when there is a race to stand in: a refused race leaves no empty bordered
+            # table behind it (§12, the timeline card's precedent).
+            with gr.Group(elem_classes="insight-card", visible=race_table is not None):
+                gr.HTML(value=_chart_heading("Standings", race_standings),
+                        padding=False)
+                gr.HTML(value=race_table, padding=False)
+            with gr.Group(elem_classes="insight-card"):
+                gr.HTML(value=race_heading, visible=race_heading is not None,
+                        padding=False)
+                gr.Markdown(value=race_note, visible=race_note is not None)
+                gr.Plot(value=race_fig, visible=race_fig is not None)
+            # Drawn before its tab is ever shown, so it comes up at Plotly's fallback
+            # width until the tab is opened and it is measured against the card it
+            # actually sits in (theme.RESIZE_PLOTS_JS).
+            race_tab.select(fn=None, js=theme.RESIZE_PLOTS_JS)
+
         # Metagame is the whole field (#332): who is played, then the metagame
         # landscape. It was "Meta" and held the share chart alone, with the landscape
         # on Archetypes (#145: who is played, against who wins); the two tabs are cut
@@ -5359,245 +5602,6 @@ def build_app(artifact: Path) -> gr.Blocks:
             # content inside it, which drew one card inset in another (issue #324).
             with gr.Group(elem_classes="insight-card"):
                 gr.HTML(run_graph("meta_gems", {}), padding=True)
-
-        with gr.Tab("Pilots"):
-            gr.Markdown(
-                "Explore any pilot's decks, rivalries, and placements over time.",
-                elem_classes="t-lede",
-            )
-            # Above the picker, not below the plots: this is the tab where a reader
-            # types a name in, and the person whose name it is should meet the offer
-            # before the graph rather than after it.
-            _privacy_line()
-            pilots_default = next(iter(_PILOTS_TAB))
-            po_default = pilots_default == "pilot_overview"
-            h2h_default = pilots_default == "pilot_head_to_head"
-
-            # §13 control panel: subject, view, and every plot-affecting control in one
-            # raised surface above the results. The results below open empty rather than
-            # as duplicated prompt cards (§14), and no control carries a "pick and Draw"
-            # sentence. The second pilot and the head-to-head's Draw toggle with the
-            # picker (`toggle_pilots_view`).
-            with gr.Group(elem_classes="control-panel"):
-                pilot, _ = search(
-                    "pilot-search", "pilots",
-                    choices=pilots, label="Pilot", value=None,
-                    elem_classes="primary-control",
-                )
-                pilots_view = gr.Radio(
-                    choices=_picker(_PILOTS_TAB), value=pilots_default, label="View",
-                )
-                h2h_pilot_b, h2h_pilot_b_row = search(
-                    "second-pilot-search", "pilots",
-                    choices=pilots, value=None, label="Second pilot (required)",
-                    visible=h2h_default,
-                )
-                # The one Draw left (#328): a rivalry needs two pilots, so picking the
-                # first cannot draw it. It takes no press until both are chosen.
-                h2h_go = gr.Button(
-                    DRAW_LABEL, variant="primary", visible=h2h_default, interactive=False,
-                )
-
-            # The running state of a pick, as on Cards.
-            pilots_running = gr.HTML(
-                _state_message(DRAWING_LABEL), visible=False, padding=False,
-            )
-
-            # Pilot overview: one pilot, three plots and the record, each in its own
-            # insight card. The results stack is hidden until a pilot is picked, so
-            # the view opens as controls over empty ground rather than a row of
-            # duplicated empty-prompt cards. The page head (#329) sits above the stack.
-            with gr.Group(
-                visible=po_default, elem_classes="view-body", elem_id="pilot-overview",
-            ) as g_pilot_overview:
-                po_head = gr.HTML(visible=False, padding=False)
-                with gr.Group(visible=False, elem_classes="results-stack") as po_results:
-                    # PROTOTYPE #392: the Finishes card under each variant, on the
-                    # page #391 picked: three of today's four cards are off it.
-                    po_p391 = gr.HTML(padding=False)
-                    with gr.Group(elem_classes="insight-card p392-gone"):
-                        po_nb_out = gr.HTML(padding=True)
-                    with gr.Group(elem_classes="insight-card"):
-                        po_af_out = gr.HTML(padding=True)
-                    with gr.Group(elem_classes="insight-card p392-gone"):
-                        po_perf_heading = gr.HTML(visible=False, padding=False)
-                        po_perf_note = gr.Markdown(visible=False)
-                        po_perf_plot = gr.Plot(visible=False)
-                    # The pilot's whole record as a table (#329), after the graphs and
-                    # the chart: every result, with its list one click away.
-                    with gr.Group(elem_classes="insight-card p392-gone"):  # PROTOTYPE #392
-                        po_record_out = gr.HTML(padding=False)
-
-            # Head-to-head: two pilots, the second required, two plots (the pair's
-            # neighbourhood and their shared-event timeline).
-            with gr.Group(
-                visible=h2h_default, elem_classes="view-body", elem_id="pilot-head-to-head",
-            ) as g_pilot_head_to_head:
-                h2h_subject = gr.HTML(visible=False, padding=True)
-                with gr.Group(visible=False, elem_classes="results-stack") as h2h_results:
-                    with gr.Group(elem_classes="insight-card"):
-                        h2h_nb_out = gr.HTML(padding=True)
-                    with gr.Group(elem_classes="insight-card", visible=False) as h2h_plot_card:
-                        h2h_heading = gr.HTML(visible=False, padding=False)
-                        h2h_note = gr.Markdown(visible=False)
-                        h2h_plot = gr.Plot(visible=False)
-
-            def draw_pilot_overview(p: str):
-                # One pick fans out to all the page's parts: two subgraph queries, a
-                # series and the record, each independent so a graph that refines
-                # composes beside a trend that refuses (#126). The two subgraphs are
-                # each stated twice, as a picture and in the head's tiles (#329). The
-                # results stack shows only when a pilot is picked (§14); with none the
-                # stack stays hidden and the panel above is the whole surface.
-                # draw_performance returns (heading, plot, note).
-                if not p:
-                    hide = gr.update(visible=False)
-                    return (hide, hide, gr.update(), gr.update(),
-                            *draw_performance(None), gr.update(),
-                            gr.update())  # PROTOTYPE #392
-                conn = ladybug.Connection(db)
-                values = {"pilot": p, "pilot2": None}
-                neighbourhood = run_query(conn, _spec("pilot_neighbourhood", values))
-                affinity = run_query(conn, _spec("pilot_affinity", values))
-                record = pilot_record(conn, p)
-                return (
-                    gr.update(
-                        value=prototype_392.heads(  # PROTOTYPE #392
-                            conn, p, pilot_labels[p], _pilot_descriptor(record),
-                            record, pages),
-                        visible=True,
-                    ),
-                    gr.update(visible=True),
-                    gr.update(value=graph_card("pilot_neighbourhood", values, neighbourhood)),
-                    gr.update(value=graph_card("pilot_affinity", values, affinity)),
-                    *draw_performance(p),
-                    gr.update(value=_record_card(record, pages)),
-                    gr.update(value=prototype_392.cards(conn, p, record, pages)),  # PROTOTYPE #392
-                )
-
-            def draw_head_to_head_view(a: str, b: str):
-                # One Draw fans out to the pair's neighbourhood and their timeline. A
-                # missing pair keeps the stack hidden; a
-                # same-pilot pair shows the stack with a single "pick two different" note
-                # on the neighbourhood card, the empty timeline card hidden (self-vs-self is
-                # refused the same way the timeline refuses it, so the two plots never
-                # disagree); a valid pair draws both and names the pair once above them. The
-                # timeline card is shown only for a valid pair, so a self/empty result never
-                # leaves an empty bordered card below the note (§12).
-                hide_card = gr.update(visible=False)
-                if not a or not b:
-                    return (gr.update(visible=False), gr.update(visible=False),
-                            gr.update(), *draw_head_to_head(a, b), hide_card)
-                if a == b:
-                    return (gr.update(visible=False), gr.update(visible=True),
-                            gr.update(value=_state_message("Pick two different pilots to compare.")),
-                            *draw_head_to_head(a, b), hide_card)
-                subject = gr.update(
-                    value=_subject_line("Head-to-head", pilot_labels[a], pilot_labels[b]),
-                    visible=True,
-                )
-                nb = gr.update(value=run_graph("pilot_neighbourhood", {"pilot": a, "pilot2": b}))
-                return (subject, gr.update(visible=True), nb,
-                        *draw_head_to_head(a, b), gr.update(visible=True))
-
-            po_outputs = [po_head, po_results, po_nb_out, po_af_out,
-                          po_perf_heading, po_perf_plot, po_perf_note, po_record_out,
-                          po_p391]  # PROTOTYPE #392
-
-            def pilots_drawing(view, a, b):
-                # The step ahead of every draw, as on Cards: the running line (only
-                # where the pick itself draws, which is the overview), the drawn stacks
-                # taken down so a stale answer never sits under changed controls, and
-                # the head-to-head's Draw open only once it has both its pilots.
-                hide = gr.update(visible=False)
-                return [
-                    gr.update(visible=view == "pilot_overview" and bool(a)),
-                    gr.update(interactive=bool(a and b)),
-                    hide, hide, hide, hide,
-                ]
-
-            def draw_pilots(view, p):
-                # A pick draws the overview (#328). The head-to-head waits for its
-                # Draw, since one pilot is half of what it asks for.
-                if view != "pilot_overview":
-                    return [gr.update()] * len(po_outputs)
-                return draw_pilot_overview(p)
-
-            def toggle_pilots_view(v):
-                # The picker swaps the view: its own controls (head-to-head's second
-                # pilot and its Draw) and its cards show; the other view's hide.
-                is_ov = v == "pilot_overview"
-                is_h2h = v == "pilot_head_to_head"
-                return [
-                    gr.update(visible=is_h2h),  # h2h_pilot_b_row
-                    gr.update(visible=is_h2h),  # h2h_go
-                    gr.update(visible=is_ov),   # g_pilot_overview
-                    gr.update(visible=is_h2h),  # g_pilot_head_to_head
-                ]
-
-            pilots_drawing_io = dict(
-                inputs=[pilots_view, pilot, h2h_pilot_b],
-                outputs=[pilots_running, h2h_go,
-                         po_head, po_results, h2h_subject, h2h_results],
-            )
-
-            def draw_pilots_after(listen):
-                (
-                    listen(pilots_drawing, **pilots_drawing_io)
-                    .then(draw_pilots, inputs=[pilots_view, pilot], outputs=po_outputs)
-                    .then(lambda: gr.update(visible=False), outputs=pilots_running)
-                    .then(fn=None, js=theme.into_view_js("pilot-overview"))
-                )
-
-            draw_pilots_after(pilot.change)
-            draw_pilots_after(pilots_view.change(
-                toggle_pilots_view, inputs=pilots_view,
-                outputs=[h2h_pilot_b_row, h2h_go, g_pilot_overview, g_pilot_head_to_head],
-            ).then)
-            # The second pilot draws nothing by being picked: it takes down a rivalry
-            # drawn for another pair, and opens or closes the Draw.
-            h2h_pilot_b.change(pilots_drawing, **pilots_drawing_io)
-            _draw_with_progress(
-                h2h_go, draw_head_to_head_view, inputs=[pilot, h2h_pilot_b],
-                outputs=[h2h_subject, h2h_results, h2h_nb_out,
-                         h2h_heading, h2h_plot, h2h_note, h2h_plot_card],
-            ).then(fn=None, js=theme.into_view_js("pilot-head-to-head"))
-
-        # The race sits after Pilots and asks the question that tab cannot: not how one
-        # pilot did, but who the leading pilots were and when (#135). It is field-wide, so
-        # it takes the Metagame tab's shape rather than the Pilots one: no subject
-        # picker, no Draw, and nothing to click on the chart. Everything on it is fixed
-        # at build time, so unlike the landscape it needs no callbacks at all.
-        with gr.Tab("Player leaderboard") as race_tab:
-            # Held inside the 62ch reading measure (`theme.MEASURE_CH`) so it sits on
-            # one row: the longer first draft wrapped, and the measure is repo-wide.
-            # It used to promise "how they rose and fell", which the chart could not
-            # deliver: that movement measured as noise (ADR 0017).
-            gr.Markdown(
-                "Who the leading pilots are, and how long the record took to say so.",
-                elem_classes="t-lede",
-            )
-            # Above the standings and the chart both, since this is the one surface that
-            # ranks named people against each other, and the reader it is written for is
-            # whoever finds themselves on it.
-            _privacy_line()
-            # The standings first (issue #336): they are what the tab is opened for, and
-            # under the chart they started 985px down at 1440. In their own card, and only
-            # when there is a race to stand in: a refused race leaves no empty bordered
-            # table behind it (§12, the timeline card's precedent).
-            with gr.Group(elem_classes="insight-card", visible=race_table is not None):
-                gr.HTML(value=_chart_heading("Standings", race_standings),
-                        padding=False)
-                gr.HTML(value=race_table, padding=False)
-            with gr.Group(elem_classes="insight-card"):
-                gr.HTML(value=race_heading, visible=race_heading is not None,
-                        padding=False)
-                gr.Markdown(value=race_note, visible=race_note is not None)
-                gr.Plot(value=race_fig, visible=race_fig is not None)
-            # Drawn before its tab is ever shown, so it comes up at Plotly's fallback
-            # width until the tab is opened and it is measured against the card it
-            # actually sits in (theme.RESIZE_PLOTS_JS).
-            race_tab.select(fn=None, js=theme.RESIZE_PLOTS_JS)
 
         # FAQ is the last tab (#133): static content, no controls. Each question is its
         # own box in the same insight-card frame the plots use (§12), so the methodology
