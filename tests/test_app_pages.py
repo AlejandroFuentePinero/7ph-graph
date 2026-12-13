@@ -25,14 +25,12 @@ from graph7ph.app import (
     _landscape_top,
     _card_tiles,
     _drawn_card,
+    _finishes_card,
     _graph_list,
     _node_facts,
     _pair_tiles,
     _pair_years_card,
     _pilot_descriptor,
-    _pilot_tiles,
-    _record_card,
-    _record_table,
     _share_list,
     _trend_figure,
     build_app,
@@ -50,7 +48,6 @@ from graph7ph.query import (
     card_cooccurrence_subgraph,
     card_deck_counts,
     card_usage_subgraph,
-    coverage,
     deck_records,
     pilot_affinity_subgraph,
     pilot_record,
@@ -79,82 +76,11 @@ def _facts(tiles) -> list[tuple]:
     return [(tile.label, tile.value, tile.note) for tile in tiles]
 
 
-def test_a_pilots_tiles_are_four_neutral_facts(tmp_path, snapshot_dir, built_graph):
-    # The fixture's Jordan C: Grixis at two events, 12th at one and 5th at the other.
-    # Four facts and no judgement: no tile states an average or a mean finish, which
-    # stays in the performance chart's caption.
-    conn = built_graph(tmp_path, snapshot_dir)
-
-    tiles = _pilot_tiles(pilot_subgraph(conn, "Jordan C"),
-                         pilot_affinity_subgraph(conn, "Jordan C"),
-                         pilot_record(conn, "Jordan C"), coverage(conn).events)
-
-    # The fixture holds two events, PogNov25 and CFWAT25, and Jordan C played both.
-    assert _facts(tiles) == [
-        ("Events played", "2 (100%)", "of 2 on record"),
-        ("Archetypes played", "1", "in 1 broad class"),
-        ("Most-played archetype", "Grixis", "at 2 events"),
-        ("Best finish", "5th", "once"),
-    ]
-
-
 def _deck(**changed) -> PilotDeck:
     base = dict(event="SSWam", date=datetime(2024, 3, 12), archetype="Storm",
                 placement=3, placement_imputed=None, field_size=24,
                 field_imputed=None, deck_id="d1")
     return PilotDeck(**{**base, **changed})
-
-
-def _neighbourhood(events: int) -> Subgraph:
-    """A pilot's neighbourhood holding ``events`` events."""
-    return Subgraph(
-        nodes=[Node("pilot:p", "P", "Pilot")]
-        + [Node(f"event:e{i}", f"E{i}", "Event") for i in range(events)],
-        edges=[],
-    )
-
-
-def _affinity(*archetypes: tuple[str, int], macros: int = 1) -> Subgraph:
-    """A pilot's affinity graph: ``(archetype, events)`` pairs, most events first."""
-    nodes = [Node("pilot:p", "P", "Pilot")]
-    nodes += [Node(f"macro:m{i}", f"m{i}", "Macro", weight=1) for i in range(macros)]
-    nodes += [Node(f"arch:{name}", name, "Archetype", weight=events)
-              for name, events in archetypes]
-    return Subgraph(nodes=nodes, edges=[])
-
-
-def test_the_best_finish_is_the_lowest_place_and_says_how_often():
-    mark = numfmt.IMPUTED_MARK
-
-    def best(*finishes: tuple[int | None, str | None]) -> tuple:
-        record = [_deck(placement=place, placement_imputed=rule, deck_id=f"d{i}")
-                  for i, (place, rule) in enumerate(finishes)]
-        return _facts(_pilot_tiles(
-            _neighbourhood(len(record)), _affinity(("Grixis", 1)), record, 10))[3]
-
-    # 2nd beats 11th and 21st: places compare as numbers, not as text.
-    assert best((11, None), (2, None), (21, None), (2, None)) == (
-        "Best finish", "2nd", "2 times")
-    # A place this project worked out carries the app's one mark, unless the source
-    # also recorded that place for the pilot somewhere else.
-    assert best((3, "title"), (9, None)) == ("Best finish", f"3rd{mark}", "once")
-    assert best((3, "title"), (3, None)) == ("Best finish", "3rd", "2 times")
-    # 24 decks on the record have no finish at all.
-    assert best((None, "none"), (None, "none")) == (
-        "Best finish", "None", "No finish on record")
-
-
-def test_the_most_played_archetype_says_when_others_are_level_with_it():
-    tiles = _pilot_tiles(
-        _neighbourhood(3),
-        _affinity(("Grixis", 1), ("Storm", 1), ("Lands", 1), macros=2),
-        [_deck()], 10,
-    )
-
-    assert _facts(tiles)[1:3] == [
-        ("Archetypes played", "3", "in 2 broad classes"),
-        ("Most-played archetype", "Grixis", "at 1 event, level with 2 others"),
-    ]
 
 
 def _table_rows(markup: str) -> list[list[str]]:
@@ -164,52 +90,6 @@ def _table_rows(markup: str) -> list[list[str]]:
             for row in re.findall(r"<tr[^>]*>(.*?)</tr>", body)]
 
 
-def test_a_pilots_record_is_a_row_per_deck(tmp_path, snapshot_dir, built_graph):
-    # Read off the fixture's decks.json: Jordan C was 5th of 19 at CFWAT25, registered
-    # 6 December 2025, and 12th of 31 at PogNov25, whose first deck was registered on
-    # the 1st. Grixis both times. Newest first.
-    record = pilot_record(built_graph(tmp_path, snapshot_dir), "Jordan C")
-
-    table = _record_table(record)
-
-    header = re.findall(r"<th(?: [^>]*)?>(.*?)</th>", table.split("<tbody>")[0])
-    assert header == ["Event", "Registered", "Archetype", "Finish", "Decklist"]
-    newest, oldest = _table_rows(table)
-    assert newest[:4] == ["CFWAT25<span class='sub'>6 Dec 2025</span>",
-                          "6 Dec 2025", "Grixis", "5 / 19"]
-    assert oldest[:4] == ["PogNov25<span class='sub'>1 Dec 2025</span>",
-                          "1 Dec 2025", "Grixis", "12 / 31"]
-    assert "href='https://moxfield.com/decks/BsegXnsDsEWxh-vNbUrn0w'" in newest[4]
-    assert "href='https://moxfield.com/decks/pkUbzmgN3UeqaWdYQYRgRg'" in oldest[4]
-
-
-def test_a_record_row_marks_what_the_project_decided_and_leaves_blank_what_nobody_knows():
-    mark = numfmt.IMPUTED_MARK
-    finish = lambda **changed: _table_rows(_record_table([_deck(**changed)]))[0][3]  # noqa: E731
-
-    assert finish() == "3 / 24"
-    # Each number is marked on its own rule, as on the head-to-head's hover (#166).
-    assert finish(placement_imputed="title") == f"3{mark} / 24"
-    assert finish(field_imputed="floor") == f"3 / 24{mark}"
-    # No finish on record, or no archetype: an empty cell, not a guess.
-    assert finish(placement=None, placement_imputed="none") == ""
-    assert _table_rows(_record_table([_deck(archetype=None)]))[0][2] == ""
-
-
-def test_the_record_card_says_how_many_decks_and_explains_a_mark_only_when_one_shows():
-    plain = _record_card([_deck(), _deck(event="CFWAT", deck_id="d2")])
-    assert "Record" in plain
-    assert "<span class='figure'>2</span> decks, newest first by when" in plain
-    assert numfmt.IMPUTED_MARK not in re.sub(r"<[^>]+>", "", plain.split("<table")[0])
-
-    marked = _record_card([_deck(field_imputed="floor")])
-    assert "<span class='figure'>1</span> deck, newest first by when" in marked
-    assert "this project worked out" in marked.split("<table")[0]
-
-    # A pilot the record holds no deck for gets a line, not an empty table.
-    assert "<table" not in _record_card([]) and "No decks on record." in _record_card([])
-
-
 def test_a_pilots_descriptor_says_the_years_they_are_on_record():
     assert _pilot_descriptor([_deck()]) == "Pilot, on record in 2024."
     assert _pilot_descriptor(
@@ -217,99 +97,326 @@ def test_a_pilots_descriptor_says_the_years_they_are_on_record():
     ) == "Pilot, on record from 2023 to 2026."
 
 
+# --- The Finishes card (issue #411) ---
+
+
+def _attributes(tag: str) -> dict[str, str]:
+    return {name: html.unescape(value)
+            for name, value in re.findall(r"([\w-]+)='([^']*)'", tag)}
+
+
+def _stated(tag: str) -> dict[str, str]:
+    """What an element's style states: each custom property and its value."""
+    return dict(part.split(":", 1) for part in _attributes(tag)["style"].split(";") if part)
+
+
+def _dots(card: str) -> list[dict]:
+    """Each dot of a Finishes chart, in the order drawn: the deck it stands for, its
+    name, its classes, and what its style states (its place in order, the share of
+    the field it is as high as, its colour)."""
+    return [
+        {"deck": tag["data-deck"], "name": tag["aria-label"],
+         "classes": tag["class"].split(), **_stated(raw)}
+        for raw in re.findall(r"<button[^>]*class='fin-dot[^>]*>", card)
+        for tag in [_attributes(raw)]
+    ]
+
+
+def _event_facts(card: str) -> list[dict]:
+    """Each event's facts in a Finishes card, in the order written: the deck, whether
+    it is on show, its name, its rows as label and value markup, and any note."""
+    found = []
+    for opening, body in re.findall(
+            r"(<div class='fin-facts'[^>]*>)(.*?)</dl>(?:<div class='facts-note'>.*?</div>)?</div>",
+            card):
+        found.append({
+            "deck": _attributes(opening)["data-deck"],
+            "shown": " hidden" not in opening,
+            "name": html.unescape(re.search(r"<div class='node-name'>(.*?)</div>", body)[1]),
+            "rows": re.findall(r"<dt>(.*?)</dt><dd>(.*?)</dd>", body),
+        })
+    return found
+
+
+def _season(*finishes: tuple[int | None, int], year: int = 2024, **changed) -> list[PilotDeck]:
+    """A record of one deck per ``(place, field)``, a week apart, handed over as the
+    record is: newest first. The first finish given is the oldest event's."""
+    return [
+        _deck(event=f"E{i}", deck_id=f"d{i}", placement=place, field_size=field,
+              date=datetime(year, 1, 1) + timedelta(weeks=i), **changed)
+        for i, (place, field) in enumerate(finishes)
+    ][::-1]
+
+
+def test_the_finishes_subtitle_is_the_event_count_and_the_career_figure_and_no_more():
+    # The owner's wording of 2026-12-13, and nothing else under the title.
+    def subtitle(card: str) -> str:
+        return re.sub(r"<[^>]+>", "", re.search(r"<div class='caption'>.*?</div>", card)[0])
+
+    with_figure = _finishes_card(_season((1, 9), (2, 9), (3, 9)), "59%")
+    assert subtitle(with_figure) == (
+        "3 events. Finishes ahead of 59% of the field on average.")
+    assert "<span class='figure'>59%</span>" in with_figure
+    # A pilot with no career figure reads the count and stops there.
+    assert subtitle(_finishes_card(_season((1, 9), (2, 9)), None)) == "2 events."
+    assert subtitle(_finishes_card(_season((1, 9)), None)) == "1 event."
+    for card in (with_figure, _finishes_card(_season((1, 9)), None)):
+        assert card.count("class='caption'") == 1
+        assert "Finishes" in card.split("class='caption'")[0]
+
+
+def test_three_events_or_more_are_a_dot_each_oldest_first_as_high_as_the_field_beaten():
+    # 1st of 9 beat everyone, 9th of 9 nobody, 3rd of 9 six of the other eight, and
+    # 13th of 25 half of the other twenty-four.
+    card = _finishes_card(_season((1, 9), (9, 9), (3, 9), (13, 25)), None)
+
+    dots = _dots(card)
+    assert [dot["deck"] for dot in dots] == ["d0", "d1", "d2", "d3"]
+    assert [float(dot["--at"]) for dot in dots] == [0, 1, 2, 3]
+    assert [float(dot["--score"]) for dot in dots] == [1, 0, 0.75, 0.5]
+    # The plot states how many events share its axis, so a dot's place is a share of it.
+    assert "style='--n:4'" in card
+    # A dot is a button named by the event and its finish.
+    assert [dot["name"] for dot in dots] == [
+        "E0, 1 / 9", "E1, 9 / 9", "E2, 3 / 9", "E3, 13 / 25"]
+    assert card.count("<button type='button' class='fin-dot") == 4
+
+
+def test_the_chart_names_its_axes_in_words_and_shows_no_scale():
+    card = _finishes_card(_season((1, 9), (9, 9), (3, 9)), None)
+
+    assert "<div class='fin-ytitle'>Place in the field</div>" in card
+    assert "<div class='fin-xtitle'>Events, oldest to newest</div>" in card
+    # 1st, mid field and last are named, on the dots' own scale, with a quarter line
+    # between each pair.
+    lines = [(float(_stated(tag)["--score"]), re.sub(r"<[^>]+>", "", label))
+             for tag, label in re.findall(r"(<span class='fin-grid[^>]*>)(.*?)</span>", card)]
+    assert lines == [(1, "1st"), (0.75, ""), (0.5, "Mid field"), (0.25, ""), (0, "Last")]
+    assert "No finish" not in card
+
+
+def test_a_deck_with_no_finish_sits_on_its_own_row_and_is_never_drawn_at_a_bound():
+    # ADR 0024: a finish nobody published is not drawn where it might have been.
+    record = _season((1, 9), (None, 9), (3, 9), placement_imputed=None)
+
+    card = _finishes_card(record, None)
+
+    unplaced = [dot for dot in _dots(card) if "unplaced" in dot["classes"]]
+    assert [dot["deck"] for dot in unplaced] == ["d1"]
+    assert "--score" not in unplaced[0]
+    assert unplaced[0]["name"] == "E1, no finish"
+    # Its row is named under the axis, and only then.
+    assert "<i>No finish</i>" in card and "fin-plot has-unplaced" in card
+    # In the panel the finish says so in words.
+    assert dict(_event_facts(card)[1]["rows"])["Finish"] == "No finish on record"
+
+
+def test_a_dot_takes_its_archetypes_hue_for_the_five_most_played_and_the_key_counts_them():
+    from graph7ph import palette, theme
+
+    # Six archetypes over 3 + 2 + 2 + 1 + 1 + 1 + 1 events: the five most played take
+    # the chart hues in that order, names deciding between archetypes level on
+    # events, and the last two share the neutral ink.
+    played = ["Storm", "Grixis", "Lands", "Storm", "Grixis", "Lands", "Storm",
+              "Oracle", "Jund", "Zoo", "Walks"]
+    record = [
+        _deck(event=f"E{i}", deck_id=f"d{i}", archetype=name,
+              date=datetime(2024, 1, 1) + timedelta(weeks=i))
+        for i, name in enumerate(played)
+    ][::-1]
+
+    card = _finishes_card(record, None)
+
+    hue = dict(zip(["Storm", "Grixis", "Lands", "Jund", "Oracle"], palette.CATEGORICAL))
+    neutral = theme.TOKENS["text-mute"]
+    assert [dot["--c"] for dot in _dots(card)] == [hue.get(name, neutral) for name in played]
+    key = re.findall(
+        r"<span class='key-chip'><span class='key-dot' style='background:([^']*)'></span>"
+        r"(.*?)</span>", card)
+    assert key == [
+        (hue["Storm"], "Storm (3)"), (hue["Grixis"], "Grixis (2)"), (hue["Lands"], "Lands (2)"),
+        (hue["Jund"], "Jund (1)"), (hue["Oracle"], "Oracle (1)"),
+        (neutral, "2 other archetypes (2)"),
+    ]
+    # With five archetypes or fewer nothing is left over to count.
+    assert "other archetype" not in _finishes_card(_season((1, 9), (2, 9), (3, 9)), None)
+
+
+def test_a_year_is_ticked_where_it_starts_and_named_only_where_it_has_the_room():
+    # Twelve events: one in 2022, ten in 2023, one in 2024. Each later year has a
+    # rule and a tick where it starts. A year is named under the middle of its run
+    # when the run is a tenth of the axis or more, so the two single events' years
+    # are not: at a twelfth of a phone's axis a name ran into its neighbour's (#335).
+    record = [
+        _deck(event=f"E{i}", deck_id=f"d{i}", date=when)
+        for i, when in enumerate(
+            [datetime(2022, 6, 1)]
+            + [datetime(2023, 1, 1) + timedelta(weeks=i) for i in range(10)]
+            + [datetime(2024, 2, 1)])
+    ][::-1]
+
+    card = _finishes_card(record, None)
+
+    starts = [float(_stated(tag)["--at"])
+              for tag in re.findall(r"<span class='fin-tick'[^>]*>", card)]
+    assert starts == [1, 11]
+    assert [float(_stated(tag)["--at"])
+            for tag in re.findall(r"<span class='fin-rule'[^>]*>", card)] == starts
+    assert [(float(_stated(tag)["--at"]), year) for tag, year in re.findall(
+        r"(<span class='fin-year'[^>]*>)(\d+)</span>", card)] == [(6, "2023")]
+
+
+def test_the_panel_opens_on_the_newest_event_and_holds_every_events_facts():
+    record = _season((1, 9), (9, 9), (3, 9), archetype="Grixis")
+    pages = Pages(archetypes={"grixis": "Grixis"})
+
+    card = _finishes_card(record, None, pages)
+
+    facts = _event_facts(card)
+    # Oldest first, as the dots stand, and only the newest on show.
+    assert [(event["deck"], event["shown"]) for event in facts] == [
+        ("d0", False), ("d1", False), ("d2", True)]
+    assert [dot["deck"] for dot in _dots(card) if "picked" in dot["classes"]] == ["d2"]
+    newest = facts[2]
+    assert newest["name"] == "E2"
+    assert [label for label, _ in newest["rows"]] == [
+        "Registered", "Archetype", "Finish", "Decklist"]
+    rows = dict(newest["rows"])
+    assert rows["Registered"] == "15 Jan 2024" and rows["Finish"] == "3 / 9"
+    assert _opened(rows["Archetype"]) == [("archetype", "grixis", "Grixis")]
+    assert rows["Decklist"] == (
+        "<a href='https://moxfield.com/decks/d2' target='_blank' rel='noopener'>Open</a>")
+    # Under "Selected", with a step either way and where the selection stands. There
+    # is nothing newer than the newest to step to.
+    assert "<div class='panel-eyebrow'>Selected</div>" in card
+    assert re.search(
+        r"<button type='button' data-step='-1'>[^<]*Older</button>"
+        r"<span class='fin-at'>3 of 3</span>"
+        r"<button type='button' data-step='1' disabled>Newer[^<]*</button>", card)
+
+
+def test_one_or_two_events_are_their_facts_newest_first_and_no_chart():
+    # 843 of the record's 1,431 pilots: one or two dots in a plot say nothing a line
+    # of facts does not.
+    record = _season((12, 31), (5, 19))
+
+    card = _finishes_card(record, None)
+
+    assert _dots(card) == [] and "fin-plot" not in card and "fin-step" not in card
+    assert "Selected" not in card
+    facts = _event_facts(card)
+    assert [(event["deck"], event["shown"]) for event in facts] == [("d1", True), ("d0", True)]
+    assert [dict(event["rows"])["Finish"] for event in facts] == ["5 / 19", "12 / 31"]
+    assert [dict(event["rows"])["Registered"] for event in facts] == ["8 Jan 2024", "1 Jan 2024"]
+    assert all("moxfield.com/decks/" + event["deck"] in dict(event["rows"])["Decklist"]
+               for event in facts)
+
+
+def test_the_marks_legend_is_under_the_facts_that_carry_the_mark_and_nowhere_else():
+    mark = numfmt.IMPUTED_MARK
+    legend = "this project worked out"
+    # Three events, the middle one's field settled by the project.
+    record = _season((1, 9), (2, 9), (3, 9))
+    record[1] = _deck(event="E1", deck_id="d1", placement=2, field_size=24,
+                      field_imputed="floor", date=record[1].date)
+
+    card = _finishes_card(record, None)
+
+    blocks = re.findall(r"<div class='fin-facts'.*?(?=<div class='fin-facts'|<div class='fin-step')",
+                        card)
+    assert [legend in block for block in blocks] == [False, True, False]
+    assert f"2 / 24{mark}" in blocks[1] and card.count(legend) == 1
+    # A finish with no mark leaves the card with no legend at all.
+    assert legend not in _finishes_card(_season((1, 9), (2, 9), (3, 9)), None)
+    # With one or two events every block is on screen, so the legend is said once.
+    few = _finishes_card(
+        [_deck(placement_imputed="title"), _deck(deck_id="d2", field_imputed="floor")], None)
+    assert few.count(legend) == 1 and few.index(legend) > few.rindex("fin-facts")
+    assert legend not in _finishes_card([_deck()], None)
+
+
+def test_every_class_the_finishes_card_emits_is_one_the_stylesheet_draws():
+    # Raw markup on a dark card, as the parts' own test has it: a class named in the
+    # card and nowhere in the stylesheet draws as the browser's default.
+    from graph7ph import theme
+
+    record = _season((1, 9), (None, 9), (3, 9), (2, 9))
+    record += [_deck(event="Older", deck_id="older", date=datetime(2023, 6, 1))]
+    markup = _finishes_card(record, "59%") + _finishes_card(record[:2], None)
+    css = theme.build_css()
+
+    classes = {name for group in re.findall(r"class='([^']+)'", markup)
+               for name in group.split()}
+    assert {"fin-dot", "unplaced", "picked", "fin-rule", "fin-year", "few"} <= classes
+    for name in classes:
+        assert f".{name}" in css, name
+
+
 def _every_pilot(conn):
     return [key for (key,) in rows(conn.execute("MATCH (p:Pilot) RETURN p.pilot"))]
 
 
-def _archetype_events(conn) -> dict[str, dict[str, tuple[str, set[str]]]]:
-    """Per pilot, each archetype they played as a deck's primary one: its name and
-    the events they played it at. Off the graph's raw rows, not the affinity query."""
-    played: dict = {}
-    for pilot, tag, name, event in rows(conn.execute(
-        """MATCH (p:Pilot)<-[:PILOTED_BY]-(d:Deck)-[:HAS_ARCHETYPE {isPrimary: true}]->(a:Archetype),
-                 (d)-[:PLAYED_AT]->(e:Event)
-           RETURN p.pilot, a.tag, a.name, e.event"""
+def _decks_on_record(conn) -> dict[str, dict[str, tuple]]:
+    """Per pilot, each deck's event, place and field. Off the graph's raw rows, not
+    the record query the card is built from."""
+    found: dict = {}
+    for pilot, deck, event, place, field in rows(conn.execute(
+        """MATCH (p:Pilot)<-[:PILOTED_BY]-(d:Deck)-[:PLAYED_AT]->(e:Event)
+           RETURN p.pilot, d.deckId, e.event, d.placement, e.fieldSize"""
     )):
-        played.setdefault(pilot, {}).setdefault(tag, (name, set()))[1].add(event)
-    return played
+        found.setdefault(pilot, {})[deck] = (event, place, field)
+    return found
 
 
-def _place(label: str) -> int:
-    """A drawn placement's place: ``12th*`` -> 12."""
-    return int(label.rstrip(numfmt.IMPUTED_MARK)[:-2])
+def _assert_the_card_states_the_record(conn, pilot: str, on_record: dict) -> None:
+    """One pilot's Finishes card against their decks on the graph: every deck once,
+    under its own event, with the place and the field the graph holds."""
+    card = _finishes_card(pilot_record(conn, pilot), None)
+    facts = _event_facts(card)
+
+    assert sorted(f["deck"] for f in facts) == sorted(on_record), pilot
+    for said in facts:
+        event, place, field = on_record[said["deck"]]
+        assert said["name"] == event, (pilot, said)
+        finish = dict(said["rows"])["Finish"].replace(numfmt.IMPUTED_MARK, "")
+        assert finish == ("No finish on record" if place is None
+                          else f"{place:,} / {field:,}"), (pilot, said)
+    # A chart from three events up, a dot for each deck, and a deck with no finish
+    # drawn on the row for those and at no height.
+    dots = _dots(card)
+    if len(on_record) < 3:
+        assert not dots and sum(f["shown"] for f in facts) == len(facts), pilot
+        return
+    assert sorted(dot["deck"] for dot in dots) == sorted(on_record), pilot
+    assert sum(f["shown"] for f in facts) == 1, pilot
+    for dot in dots:
+        unplaced = on_record[dot["deck"]][1] is None
+        assert ("unplaced" in dot["classes"]) == unplaced == ("--score" not in dot), (
+            pilot, dot)
 
 
-def _events_on_record(conn) -> int:
-    return next(rows(conn.execute("MATCH (e:Event) RETURN count(e)")))[0]
-
-
-def _assert_the_page_agrees(conn, pilot: str, played: dict, on_record: int) -> None:
-    """The tiles, the record table's rows and the two graphs, for one pilot."""
-    neighbourhood = pilot_subgraph(conn, pilot)
-    affinity = pilot_affinity_subgraph(conn, pilot)
-    record = pilot_record(conn, pilot)
-    events, archetypes, most, best = _pilot_tiles(neighbourhood, affinity, record,
-                                                  on_record)
-
-    # The table against the neighbourhood: the same events, the same decks, and the
-    # same place on each deck's placement node.
-    drawn = {node.id: node.label for node in neighbourhood.nodes}
-    assert {f"event:{r.event}" for r in record} == {
-        key for key in drawn if key.startswith("event:")}
-    assert {f"deck:{r.deck_id}" for r in record} == {
-        key for key in drawn if key.startswith("deck:")}
-    for r in record:
-        label = drawn.get(f"placement:{r.deck_id}")
-        assert (label is None) == (r.placement is None), (pilot, r)
-        if label is not None:
-            assert _place(label) == r.placement, (pilot, r)
-            assert label.endswith(numfmt.IMPUTED_MARK) == (r.placement_imputed is not None)
-
-    # The tiles. Events against the table, a second query's reading of the record.
-    attended = len({r.event for r in record})
-    assert events.value == f"{attended:,} ({numfmt.share(attended / on_record)})", pilot
-    assert events.note == f"of {on_record:,} on record", pilot
-    # The two archetype tiles against the graph's raw rows.
-    counts = sorted((len(at) for _, at in played.values()), reverse=True)
-    assert archetypes.value == f"{len(counts):,}", pilot
-    if counts:
-        level = counts.count(counts[0]) - 1
-        assert most.value in {name for name, at in played.values()
-                              if len(at) == counts[0]}, pilot
-        assert most.note == (
-            f"at {counts[0]} event" + ("" if counts[0] == 1 else "s")
-            + (f", level with {level} other" + ("" if level == 1 else "s") if level else "")
-        ), pilot
-    else:
-        assert most.value == "None", pilot
-    # The best finish against the placements the neighbourhood draws.
-    finishes = [label for key, label in drawn.items() if key.startswith("placement:")]
-    if finishes:
-        lowest = min(map(_place, finishes))
-        at_best = [label for label in finishes if _place(label) == lowest]
-        assert best.value == min(at_best, key=len), pilot  # unmarked if any is
-        assert best.note == ("once" if len(at_best) == 1 else f"{len(at_best)} times"), pilot
-    else:
-        assert best.value == "None", pilot
-
-
-def test_a_pilots_tiles_table_and_graphs_agree(tmp_path, snapshot_dir, built_graph):
+def test_a_pilots_finishes_card_states_the_record(tmp_path, snapshot_dir, built_graph):
     conn = built_graph(tmp_path, snapshot_dir)
-    played = _archetype_events(conn)
-    on_record = _events_on_record(conn)
+    on_record = _decks_on_record(conn)
     for pilot in _every_pilot(conn):
-        _assert_the_page_agrees(conn, pilot, played.get(pilot, {}), on_record)
+        _assert_the_card_states_the_record(conn, pilot, on_record.get(pilot, {}))
 
 
-def test_every_pilots_tiles_table_and_graphs_agree_on_the_real_record(live_graph):
+def test_every_pilots_finishes_card_states_the_real_record(live_graph):
     # Every pilot on the record, not a sample: the claim is about the page, and any
-    # pilot's page can be opened.
+    # pilot's page can be opened. Both forms of the card are well represented: most
+    # pilots have one or two events, and several hundred have a chart.
     pilots = _every_pilot(live_graph)
     assert len(pilots) > 1000
-    played = _archetype_events(live_graph)
-    on_record = _events_on_record(live_graph)
+    on_record = _decks_on_record(live_graph)
+    sizes = [len(on_record.get(pilot, {})) for pilot in pilots]
+    assert sum(size >= 3 for size in sizes) > 300 and sum(size < 3 for size in sizes) > 300
     for pilot in pilots:
-        _assert_the_page_agrees(live_graph, pilot, played.get(pilot, {}), on_record)
+        # The card counts a deck as an event, which holds while nobody has entered
+        # one event twice.
+        entered = [event for event, _, _ in on_record.get(pilot, {}).values()]
+        assert len(set(entered)) == len(entered), pilot
+        _assert_the_card_states_the_record(live_graph, pilot, on_record.get(pilot, {}))
 
 
 def test_a_cards_tiles_are_its_adoption_its_change_its_decks_and_its_archetypes(
@@ -590,9 +697,10 @@ def test_a_clicked_deck_answers_with_its_event_finish_date_and_list(
     # The details line read "Kind: Deck, Name: Grixis". A deck now says what a reader
     # asks next: who played it, where, how it finished and when, with its list one
     # click away. Read off the fixture's decks.json: Jordan C's Grixis, 12th of the
-    # 31 at PogNov25, an event first registered on 1 December 2025.
+    # 31 at PogNov25, an event first registered on 1 December 2025, and the one
+    # event Jordan C shares with AmberTealViper (drawn as Tom S), who was 21st there.
     conn = built_graph(tmp_path, snapshot_dir)
-    neighbourhood = pilot_subgraph(conn, "Jordan C")
+    neighbourhood = pilot_subgraph(conn, "Jordan C", "AmberTealViper")
     deck_id = "pkUbzmgN3UeqaWdYQYRgRg"
 
     said = _answers("pilot_neighbourhood", neighbourhood, _on_record(conn, neighbourhood))
@@ -614,10 +722,13 @@ def test_a_clicked_deck_answers_with_its_event_finish_date_and_list(
     # An event says when and how big, and names what hangs off it.
     event = said["event:PogNov25"]
     assert list(event.rows) == [("Registered", "1 Dec 2025"), ("Field size", "31")]
-    assert [(other.label, other.note) for other in event.linked] == [
-        ("Jordan C", ""), ("Grixis", "12 / 31")]
-    # And the pilot at the hub counts the events drawn round them.
-    assert list(said["pilot:Jordan C"].rows) == [("Events played", "2")]
+    hangs_off = [(other.label, other.note) for other in event.linked]
+    assert len(hangs_off) == 4
+    assert {("Jordan C", ""), ("Grixis", "12 / 31"), ("Tom S", "")} < set(hangs_off)
+    assert "21 / 31" in {note for _, note in hangs_off}
+    # And each pilot counts the events the two share.
+    assert list(said["pilot:Jordan C"].rows) == [("Shared events", "1")]
+    assert list(said["pilot:AmberTealViper"].rows) == [("Shared events", "1")]
 
 
 def _gem_graph() -> tuple[Subgraph, dict]:
@@ -644,7 +755,6 @@ def test_no_node_of_any_view_answers_with_only_its_kind_and_name(
     conn = built_graph(tmp_path, snapshot_dir)
     gems, gem_decks = _gem_graph()
     drawn = [
-        ("pilot_neighbourhood", pilot_subgraph(conn, "Jordan C"), None),
         ("pilot_neighbourhood", pilot_subgraph(conn, "Jordan C", "AmberTealViper"), None),
         ("pilot_affinity", pilot_affinity_subgraph(conn, "Jordan C"), None),
         ("card_usage", card_usage_subgraph(conn, "brainstorm"), None),
@@ -687,8 +797,6 @@ def test_each_view_marks_the_pilot_or_card_it_was_asked_about(
     pair = {"pilot": "Jordan C", "pilot2": "AmberTealViper"}
     lands = {"cooccur_drop_lands": False}
     drawn = [
-        ("pilot_neighbourhood", lone, pilot_subgraph(conn, "Jordan C"), None,
-         {"pilot:Jordan C"}),
         ("pilot_neighbourhood", pair, pilot_subgraph(conn, "Jordan C", "AmberTealViper"),
          None, {"pilot:Jordan C", "pilot:AmberTealViper"}),
         ("pilot_affinity", lone, pilot_affinity_subgraph(conn, "Jordan C"), None,
@@ -740,7 +848,7 @@ def test_the_imputed_mark_is_explained_exactly_where_the_panel_draws_one():
         DeckRecord("Event 2", datetime(2025, 1, 15), "Grixis", None, None, 30, "cohort", "d2",
                    "Ada L"),
     )
-    decks = {deck.deck_id: deck for deck in (recorded, placed_by_us, unranked)}
+    decks = _met_by(recorded, placed_by_us, unranked)
     graph = _drawing(decks)
 
     said = _answers("pilot_neighbourhood", graph, decks)
@@ -749,7 +857,7 @@ def test_the_imputed_mark_is_explained_exactly_where_the_panel_draws_one():
     assert ("Finish", "5* / 24") in said["deck:d1"].rows and said["deck:d1"].note == legend
     # An event names its deck with that deck's finish, so it carries the mark too.
     assert said["event:Event 0"].note is None
-    assert said["event:Event 1"].linked[1].note == "5* / 24"
+    assert "5* / 24" in [other.note for other in said["event:Event 1"].linked]
     assert said["event:Event 1"].note == legend
     # A deck with no finish on record prints no field, so it has no mark to explain.
     # Its event does print the field, which here is one the project worked out.
@@ -759,7 +867,8 @@ def test_the_imputed_mark_is_explained_exactly_where_the_panel_draws_one():
 
     # And the list says it once, when one of the finishes it lists is marked.
     _, marked = _graph_list("pilot_neighbourhood", graph, decks)
-    _, clean = _graph_list("pilot_neighbourhood", _drawing({"d0": recorded}), {"d0": recorded})
+    _, clean = _graph_list("pilot_neighbourhood", _drawing(_met_by(recorded)),
+                           _met_by(recorded))
     assert f"<div class='caption'>{legend}</div>" in marked
     assert legend not in clean
 
@@ -775,22 +884,22 @@ def test_one_card_explains_the_imputed_mark_once():
                       "d1", "Ada L")
     fielded = DeckRecord("Event 2", datetime(2025, 1, 15), "Grixis", None, None, 30,
                          "cohort", "d2", "Ada L")
-    values = {"pilot": "ada", "pilot2": None}
+    values = {"pilot": "Ada L", "pilot2": "Bob C"}
 
-    on_the_graph = _drawing({"d1": ours})
+    on_the_graph = _drawing(_met_by(ours))
     on_the_graph.nodes.append(Node("placement:d1", "5th*", "Placement"))
     on_the_graph.edges.append(Edge("deck:d1", "placement:d1", "PLACED"))
-    card = _drawn_card("pilot_neighbourhood", values, on_the_graph, {"d1": ours})
+    card = _drawn_card("pilot_neighbourhood", values, on_the_graph, _met_by(ours))
     assert card.count(legend) == 1 and card.index(legend) < card.index("graph-split")
 
-    in_the_list = _drawn_card("pilot_neighbourhood", values, _drawing({"d1": ours}),
-                              {"d1": ours})
+    in_the_list = _drawn_card("pilot_neighbourhood", values, _drawing(_met_by(ours)),
+                              _met_by(ours))
     assert in_the_list.count(legend) == 1
     assert in_the_list.index("class='panel-list'") < in_the_list.index(legend)
 
     # A deck with no finish is listed with none, so only its event prints a mark.
-    in_the_facts = _drawn_card("pilot_neighbourhood", values, _drawing({"d2": fielded}),
-                               {"d2": fielded})
+    in_the_facts = _drawn_card("pilot_neighbourhood", values, _drawing(_met_by(fielded)),
+                               _met_by(fielded))
     assert in_the_facts.count(legend) == 1
     assert f"<div class='facts-note'>{legend}" in in_the_facts
 
@@ -798,45 +907,31 @@ def test_one_card_explains_the_imputed_mark_once():
 # --- The list each graph's panel carries (issue #330) ---
 
 
-def _results(count: int) -> dict:
-    """``count`` decks of one pilot, a day apart, the newest numbered highest."""
-    return {
-        f"d{i}": DeckRecord(f"Event {i}", datetime(2025, 1, 1) + timedelta(days=i),
-                            "Grixis", i + 1, None, 40, None, f"d{i}", "Ada L")
-        for i in range(count)
-    }
-
-
 def _drawing(decks: dict) -> Subgraph:
-    """A one-pilot neighbourhood drawing ``decks``, as `pilot_subgraph` shapes it."""
-    nodes = [Node("pilot:ada", "Ada L", "Pilot")]
-    edges = []
+    """A head-to-head drawing ``decks``, as `pilot_subgraph` shapes one: each deck
+    hangs off its event and is tinted by the pilot who played it."""
+    nodes, edges = [], []
+    for name in dict.fromkeys(deck.pilot for deck in decks.values()):
+        nodes.append(Node(f"pilot:{name}", name, "Pilot", group=f"pilot:{name}"))
+    for event in dict.fromkeys(deck.event for deck in decks.values()):
+        nodes.append(Node(f"event:{event}", event, "Event"))
     for deck_id, deck in decks.items():
-        nodes += [Node(f"event:{deck.event}", deck.event, "Event"),
-                  Node(f"deck:{deck_id}", "Grixis", "Deck")]
-        edges += [Edge("pilot:ada", f"event:{deck.event}", "PLAYED_AT"),
+        nodes.append(Node(f"deck:{deck_id}", "Grixis", "Deck", group=f"pilot:{deck.pilot}"))
+        edges += [Edge(f"pilot:{deck.pilot}", f"event:{deck.event}", "PLAYED_AT"),
                   Edge(f"event:{deck.event}", f"deck:{deck_id}", "ENTERED")]
     return Subgraph(nodes=nodes, edges=edges)
 
 
-def test_a_pilots_panel_lists_their_latest_ten_decks_and_points_at_the_rest():
-    # The whole record is a table further down the page, so the panel holds only what
-    # fits beside the graph: the ten newest, each naming its deck's node. Twelve
-    # decks, numbered oldest to newest, so the ten are d11 down to d2.
-    decks = _results(12)
-
-    title, body = _graph_list("pilot_neighbourhood", _drawing(decks), decks)
-
-    assert title == "Latest decks"
-    assert _named_rows(body) == [f"deck:d{i}" for i in (11, 10, 9, 8, 7, 6, 5, 4, 3, 2)]
-    # The event with its date under it, the archetype, and the finish over the field.
-    assert _table_rows(body)[0] == [
-        "Event 11<span class='sub'>12 Jan 2025</span>", "Grixis", "12 / 40"]
-    assert "latest 10 of <span class='figure'>12</span> decks" in body
-
-    # A record that fits is listed whole, with nothing to point at.
-    _, short = _graph_list("pilot_neighbourhood", _drawing(_results(3)), _results(3))
-    assert len(_table_rows(short)) == 3 and "class='caption'" not in short
+def _met_by(*decks: DeckRecord) -> dict:
+    """``decks`` of one pilot, with a second pilot's deck at each of their events:
+    15th where the first has a finish and none where they have none, so the second
+    pilot's rows print a mark only where the event's own field carries one."""
+    both = {deck.deck_id: deck for deck in decks}
+    for deck in decks:
+        both[f"{deck.deck_id}-bob"] = DeckRecord(
+            deck.event, deck.date, "Grixis", 15 if deck.placement else None, None,
+            deck.field_size, deck.field_imputed, f"{deck.deck_id}-bob", "Bob C")
+    return both
 
 
 def test_a_head_to_heads_panel_lists_the_shared_events_with_each_pilots_finish():
@@ -1298,20 +1393,25 @@ def _tile_labels(markup: str) -> list[str]:
             for label in re.findall(r"<div class='tile-label'>(.*?)</div>", markup)]
 
 
-def test_a_drawn_pilot_page_opens_with_its_head_and_closes_with_its_record(demo):
-    head, *_, record = _drawn(demo, "draw_pilots", "pilot_overview", "Jordan C")
+def test_a_drawn_pilot_page_is_its_head_then_its_finishes_then_its_affinity(demo):
+    # Issue #411: one card answers what the pilot played and how they finished, and
+    # the four things that each answered a piece of it are gone. A pick draws the
+    # head, that card and the affinity graph, and nothing else.
+    drawn = _drawn(demo, "draw_pilots", "pilot_overview", "Jordan C")
+    head, _, finishes, affinity = drawn
 
-    # The name, the descriptor, then the four tiles, none of them an average.
+    # The name and the descriptor, and no tile.
     assert (head.index("page-name") < head.index("Jordan C")
-            < head.index("Pilot, on record in 2025.") < head.index("tile-label"))
-    assert _tile_labels(head) == [
-        "Events played", "Archetypes played", "Most-played archetype", "Best finish"]
-    # Both of the fixture's two events, read against the record's whole (#340).
-    assert "2 (100%)" in head and "of 2 on record" in head
-    assert not re.search(r"average|mean", head, re.IGNORECASE)
-    # The record is the last thing on the page: every result, in a table.
-    assert "Record" in record and "CFWAT25" in record and "PogNov25" in record
-    assert "5 / 19" in record and "12 / 31" in record
+            < head.index("Pilot, on record in 2025."))
+    assert "tile" not in head
+    # The fixture's two events, so no chart: their facts, newest first.
+    assert "<div class='t-result-title'>Finishes</div>" in finishes
+    assert "<div class='caption'>2 events.</div>" in finishes
+    assert finishes.index("CFWAT25") < finishes.index("PogNov25")
+    assert "5 / 19" in finishes and "12 / 31" in finishes and "fin-dot" not in finishes
+    assert "Archetype affinity" in affinity
+    for gone in ("Neighbourhood", "Latest decks", "Performance over time", "Record"):
+        assert not any(gone in part for part in drawn), gone
 
 
 def test_a_drawn_card_page_opens_with_its_head_and_lists_its_archetypes(demo):
@@ -1622,12 +1722,9 @@ def test_every_caption_on_the_pilot_and_card_pages_follows_the_caption_rule(demo
 
 
 def test_a_graph_card_says_what_it_draws_in_a_sentence(demo):
-    _, _, neighbourhood, affinity, *_ = _drawn(
-        demo, "draw_pilots", "pilot_overview", "Jordan C")
+    *_, affinity = _drawn(demo, "draw_pilots", "pilot_overview", "Jordan C")
     said = lambda markup: [re.sub(r"<[^>]+>", "", c) for c in _captions(markup)]  # noqa: E731
 
-    assert said(neighbourhood) == [
-        "2 events, each with the deck played and where it finished."]
     assert said(affinity) == [
         "1 archetype, grouped by broad class and sized by the events played."]
 
@@ -1650,27 +1747,25 @@ def _opened(markup: str) -> list[tuple[str, str, str]]:
         r"<a href='#' data-opens='([^']*)' data-key='([^']*)'>([^<]*)</a>", markup)]
 
 
-def test_a_records_archetype_is_the_way_to_its_page_where_it_has_one():
-    # A pilot's record names an archetype per deck, by its display name. The name is
-    # a link where an archetype of that name has a page, and the text it was where
-    # none does: six archetypes of the real record have no finishes line to draw, so
-    # the picker does not offer them and a link would open nothing.
+def test_a_finishes_archetype_is_the_way_to_its_page_where_it_has_one():
+    # A pilot's Finishes card names an archetype per event, by its display name. The
+    # name is a link where an archetype of that name has a page, and the text it was
+    # where none does: six archetypes of the real record have no finishes line to
+    # draw, so the picker does not offer them and a link would open nothing.
     record = [_deck(archetype="Grixis"), _deck(archetype="Soul Sisters", deck_id="d2"),
               _deck(archetype=None, deck_id="d3")]
     pages = Pages(archetypes={"grixis": "Grixis"})
 
-    table = _record_table(record, pages)
+    card = _finishes_card(record, None, pages)
 
-    assert _opened(table) == [("archetype", "grixis", "Grixis")]
+    assert _opened(card) == [("archetype", "grixis", "Grixis")]
     # The one with no page is set in the muted ink, told apart from a link (#340);
-    # a deck with no archetype has an empty cell, with nothing to set apart.
-    assert [row[2] for row in _table_rows(table)][1:] == [
-        "<span class='no-page'>Soul Sisters</span>", ""]
-    # The card under the same table, and the panel's short copy of it beside the graph.
-    assert _opened(_record_card(record, pages)) == [("archetype", "grixis", "Grixis")]
-    decks = _results(2)
-    _, panel = _graph_list("pilot_neighbourhood", _drawing(decks), decks, pages=pages)
-    assert _opened(panel) == [("archetype", "grixis", "Grixis")] * 2
+    # a deck with no archetype says so in the app's one word for nothing to state.
+    named = {facts["deck"]: dict(facts["rows"])["Archetype"] for facts in _event_facts(card)}
+    assert (named["d2"], named["d3"]) == ("<span class='no-page'>Soul Sisters</span>", "None")
+    # The same in the facts of one or two events, which are no chart.
+    assert _opened(_finishes_card(record[:2], None, pages)) == [
+        ("archetype", "grixis", "Grixis")]
 
 
 def test_an_archetype_listed_on_a_pilots_or_a_cards_page_is_the_way_to_its_page():
@@ -1756,8 +1851,6 @@ def test_a_page_never_links_to_itself(tmp_path, snapshot_dir, built_graph):
         return set(_opened(_drawn_card(view, values, subgraph, _on_record(conn, subgraph),
                                        pages)))
 
-    alone = opened("pilot_neighbourhood", {"pilot": "Jordan C", "pilot2": None},
-                   pilot_subgraph(conn, "Jordan C"))
     played = opened("pilot_affinity", {"pilot": "Jordan C", "pilot2": None},
                     pilot_affinity_subgraph(conn, "Jordan C"))
     usage = opened("card_usage", {"card": "brainstorm", "card_board": ""},
@@ -1772,16 +1865,15 @@ def test_a_page_never_links_to_itself(tmp_path, snapshot_dir, built_graph):
     grixis, storm = ("archetype", "grixis", "Grixis"), ("archetype", "storm", "Storm")
     jordan, tom = ("pilot", "Jordan C", "Jordan C"), ("pilot", "AmberTealViper", "Tom S")
     # Jordan C's decks are Grixis; the pair's shared event has Tom S's Storm as well.
-    assert alone == played == {grixis}
+    assert played == {grixis}
     assert usage == {grixis, storm}
     assert rivals == {grixis, storm, jordan, tom}
     assert beside == {("card", "brainstorm", "Brainstorm"), ("card", "daze", "Daze"),
                       ("card", "ponder", "Ponder")}
     # The subject is not a link, but it has a page, the one open: it is not set in
     # the muted ink that marks a name with no page (#340).
-    own = _drawn_card("pilot_neighbourhood", {"pilot": "Jordan C", "pilot2": None},
-                      pilot_subgraph(conn, "Jordan C"),
-                      _on_record(conn, pilot_subgraph(conn, "Jordan C")), pages)
+    own = _drawn_card("pilot_affinity", {"pilot": "Jordan C", "pilot2": None},
+                      pilot_affinity_subgraph(conn, "Jordan C"), {}, pages)
     assert "Jordan C" in own and "no-page" not in own
 
 

@@ -250,7 +250,8 @@ def drawn(browser):
 
 
 def pilot_neighbourhood(events: int = 22) -> Subgraph:
-    """A pilot neighbourhood the size and shape of the pilot overview.
+    """A pilot neighbourhood the size and shape of the one a pilot's overview drew
+    until issue #411, which `pilot_subgraph` still returns.
 
     One pilot, and off them an event, a deck and a placement per entry: 67 nodes at 22
     events, which is Ariel M's record in the shipped corpus, and 250 at 83, which is

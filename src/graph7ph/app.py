@@ -88,7 +88,6 @@ from graph7ph.trends import (
     MAJOR_FIELD_SIZE,
     MIN_ARCHETYPE_EVENTS,
     MIN_LISTED_SHARE,
-    PerformanceCell,
     PilotPerformanceOverTime,
     PlayerLeaderboard,
     RACE_INTERVAL,
@@ -451,7 +450,7 @@ def _graph_captions(view: str, values: dict, subgraph: Subgraph) -> list[str]:
     """A drawn graph's captions: what the picture holds, in a sentence (issue #329).
 
     Read off the subgraph being drawn, so the caption counts what is on screen: the
-    events of a neighbourhood, the archetypes of an affinity graph, the cards beside
+    events two pilots share, the archetypes of an affinity graph, the cards beside
     a card. A filter is said in the sentence (a second card, lands left out) and
     never as a fragment of its own. The gem view has no caption here; its
     own line follows its title.
@@ -462,11 +461,8 @@ def _graph_captions(view: str, values: dict, subgraph: Subgraph) -> list[str]:
     match view:
         case "pilot_neighbourhood":
             events = count("Event")
-            said = "{} event" + ("" if events == 1 else "s") + (
-                " both pilots played, with each pilot's deck and finish."
-                if values["pilot2"] else
-                ", each with the deck played and where it finished."
-            )
+            said = ("{} event" + ("" if events == 1 else "s")
+                    + " both pilots played, with each pilot's deck and finish.")
             captions = [parts.caption(said, f"{events:,}")]
             note = _imputed_placement_note(subgraph)
             return captions + ([parts.caption(note)] if note else [])
@@ -640,7 +636,7 @@ _HOW_MEASURED = {
     "Share over time": "faq-meta",
     "Finishes over time": "faq-archetype-timeline",
     "Adoption over time": "faq-adoption",
-    "Performance over time": "faq-performance",
+    "Finishes": "faq-performance",
     "Head-to-head timeline": "faq-head-to-head",
     "Score over time": "faq-race",
 }
@@ -691,68 +687,8 @@ def _counted(n: int, one: str, many: str | None = None) -> str:
     return f"{n:,} {one if n == 1 else many or one + 's'}"
 
 
-# What a tile says where the record holds nothing to state.
+# What a fact says where the record holds nothing to state.
 _NOTHING = "None"
-
-
-def _pilot_tiles(
-    neighbourhood: Subgraph, affinity: Subgraph, record: list[PilotDeck],
-    events_on_record: int,
-) -> list[parts.Tile]:
-    """A pilot's four tiles (issue #329).
-
-    Neutral facts only: how many events, how many archetypes, the archetype played
-    most, and the best finish. No tile averages a pilot's finishes; that reading
-    stays in the performance chart's caption, beside the sample it rests on. The
-    events carry their share of every event on record, ``events_on_record``, so the
-    count has a whole to be read against (#340).
-
-    The first three are counted off the nodes the neighbourhood and the affinity
-    graph draw, so a tile cannot disagree with the picture under it. The affinity
-    graph lists its archetypes most events first, so the first is the most played,
-    and the tile says so when others are level with it rather than naming one of
-    several as the most. The best finish is the lowest place in the record, which
-    holds a place as a number where the neighbourhood holds it as a label. Its
-    imputed mark is kept only where every finish at that place is one the project
-    decided.
-    """
-    events = sum(node.kind == "Event" for node in neighbourhood.nodes)
-    archetypes = [node for node in affinity.nodes if node.kind == "Archetype"]
-    classes = sum(node.kind == "Macro" for node in affinity.nodes)
-
-    if archetypes:
-        top = archetypes[0]
-        level = sum(node.weight == top.weight for node in archetypes) - 1
-        most = parts.Tile(
-            "Most-played archetype", top.label,
-            f"at {_counted(top.weight, 'event')}"
-            + (f", level with {_counted(level, 'other')}" if level else ""),
-        )
-    else:
-        most = parts.Tile("Most-played archetype", _NOTHING, "No archetype on record")
-
-    placed = [deck for deck in record if deck.placement is not None]
-    if placed:
-        lowest = min(deck.placement for deck in placed)
-        at_best = [deck for deck in placed if deck.placement == lowest]
-        ours = all(deck.placement_imputed is not None for deck in at_best)
-        best = parts.Tile(
-            "Best finish", _ordinal(lowest) + (numfmt.IMPUTED_MARK if ours else ""),
-            "once" if len(at_best) == 1 else f"{len(at_best)} times",
-        )
-    else:
-        best = parts.Tile("Best finish", _NOTHING, "No finish on record")
-
-    return [
-        parts.Tile("Events played",
-                   f"{events:,} ({numfmt.share(events / events_on_record)})",
-                   f"of {events_on_record:,} on record"),
-        parts.Tile("Archetypes played", f"{len(archetypes):,}",
-                   f"in {_counted(classes, 'broad class', 'broad classes')}"
-                   if archetypes else None),
-        most,
-        best,
-    ]
 
 
 def _pilot_descriptor(record: list[PilotDeck]) -> str:
@@ -790,56 +726,179 @@ def _finish_of(deck: PilotDeck) -> str:
     )
 
 
-def _record_table(record: list[PilotDeck], pages: Pages = _NO_PAGES) -> str:
-    """A pilot's record as a table: every deck, with its list one click away.
+def _career_figure(series: Series) -> str:
+    """A pilot's career figure: the share of the field they finish ahead of on
+    average, as a whole percent.
 
-    One row per deck, in the order the record is handed over (newest first). The
-    finish is the place over the field it was ranked in, in the app's one form for a
-    count against its sample (§4), each number marked on its own rule where the
-    project decided it rather than the source recording it (issue #166). A deck
-    with no finish on record, or one the source gave no archetype, has an empty
-    cell. On a narrow screen the date rides under the event's name and its own
-    column is left out. The date's column is headed for what it holds, the
-    registration the event is dated by, as the head-to-head's axis is.
+    The mean finish over every scored year of the performance series, weighted by
+    that year's events (a twenty-event season counts ten times a two-event one),
+    and flipped to the share of the field beaten, since the flipped score is exactly
+    that (a 0.74 mean beat about 74% of the field). A year too thin to average is
+    left out. Whole percent: a mean over a handful of events does not carry two
+    decimals. The series reads only events that published a field (ADR 0021), so
+    this does too.
     """
-    def row(deck: PilotDeck) -> list[str]:
-        day = _day(deck.date)
-        return [
-            parts.folded(deck.event, day), day,
-            pages.named("archetype", deck.archetype or ""), _finish_of(deck),
-            parts.link("Open", moxfield_url(deck.deck_id)),
-        ]
+    scored = [c for c in series.cells if c.mean_norm is not None]
+    total = sum(c.events for c in scored)
+    return f"{round(sum((1 - c.mean_norm) * c.events for c in scored) / total * 100)}%"
 
-    return parts.table(
-        [
-            parts.Column("Event"), parts.Column("Registered", wide_only=True),
-            parts.Column("Archetype"),
-            parts.Column("Finish", numeric=True, title="Place / size of the field"),
-            parts.Column("Decklist"),
-        ],
-        [row(deck) for deck in record],
+
+# Under this many events a pilot's Finishes card draws no chart (issue #411): one or
+# two dots in a plot say nothing the facts of those events do not, and 843 of the
+# 1,431 pilots on record on 2026-12-13 had one or two.
+_FINISHES_CHART_FLOOR = 3
+
+# How many archetypes the chart gives a hue of their own, the most played first. The
+# rest share the neutral ink.
+_FINISHES_HUES = 5
+
+
+def _field_beaten(deck: PilotDeck) -> float | None:
+    """The share of the field a deck finished ahead of: 1 a win, 0 last, and ``None``
+    where no finish is on record. One less the normalised placement the build mints
+    (``(placement - 1) / (fieldSize - 1)``), from the same two numbers."""
+    if deck.placement is None:
+        return None
+    return 1 - (deck.placement - 1) / (deck.field_size - 1)
+
+
+def _event_facts(deck: PilotDeck, pages: Pages, *, shown: bool = True,
+                 explained: bool = False) -> str:
+    """One event of a pilot's record, as the Finishes card states it: its name, then
+    when its first deck was registered, the archetype as the way to its page, the
+    finish as place over field, and the decklist.
+
+    The imputed mark's legend follows the facts of a finish that carries the mark,
+    unless the card has ``explained`` it elsewhere. Hidden unless ``shown``: the
+    card's script shows the facts of the event that is selected.
+    """
+    note = (f"<div class='facts-note'>{html.escape(_IMPUTED_LEGEND)}.</div>"
+            if _finish_is_imputed(deck) and not explained else "")
+    archetype = (pages.named("archetype", deck.archetype) if deck.archetype
+                 else html.escape(_NOTHING))
+    return (
+        f"<div class='fin-facts' data-deck='{html.escape(deck.deck_id, quote=True)}'"
+        f"{'' if shown else ' hidden'}>"
+        f"<div class='node-name'>{html.escape(deck.event)}</div>"
+        "<dl class='facts'>"
+        f"<dt>Registered</dt><dd>{_day(deck.date)}</dd>"
+        f"<dt>Archetype</dt><dd>{archetype}</dd>"
+        f"<dt>Finish</dt><dd>{html.escape(_finish_of(deck) or 'No finish on record')}</dd>"
+        f"<dt>Decklist</dt><dd>{parts.link('Open', moxfield_url(deck.deck_id))}</dd>"
+        f"</dl>{note}</div>"
     )
 
 
-def _record_card(record: list[PilotDeck], pages: Pages = _NO_PAGES) -> str:
-    """The record card: its title, how many decks it holds, and the table.
+def _finishes_chart(played: list[PilotDeck], pages: Pages) -> str:
+    """The chart of a Finishes card and the panel that answers it, for a record
+    handed over oldest first.
 
-    The legend for the imputed mark shows only when the table draws one, as the
-    neighbourhood's does (:func:`_imputed_placement_note`).
+    Everything is placed by what the markup states, on one scale the stylesheet
+    owns: the plot says how many events share its axis (``--n``), and each dot its
+    place in that order (``--at``) and the share of the field it beat (``--score``).
+    The lines naming 1st, mid field and last state a ``--score`` too, so a dot and
+    the line it is read against cannot drift apart.
     """
-    if not record:
-        return parts.card_head("Record") + _state_message("No decks on record.")
-    # The date is said for what it is. The source records no date for an event, so a
-    # deck is placed by when its event's first deck was registered (ADR 0013), and
-    # events written up together share a day.
-    captions = [parts.caption(
-        "{} deck" + ("" if len(record) == 1 else "s") + ", newest first by when "
-        "each event's first deck was registered.",
-        f"{len(record):,}",
-    )]
-    if any(_finish_is_imputed(deck) for deck in record):
-        captions.append(parts.caption(f"{_IMPUTED_LEGEND}."))
-    return parts.card_head("Record", *captions) + _record_table(record, pages)
+    n = len(played)
+    counts = Counter(deck.archetype for deck in played if deck.archetype)
+    ranked = sorted(counts, key=lambda name: (-counts[name], name))
+    hue = dict(zip(ranked[:_FINISHES_HUES], palette.CATEGORICAL))
+    neutral = theme.TOKENS["text-mute"]
+
+    dots = []
+    for at, deck in enumerate(played):
+        score = _field_beaten(deck)
+        said = html.escape(f"{deck.event}, {_finish_of(deck) or 'no finish'}", quote=True)
+        classes = "fin-dot" + ("" if score is not None else " unplaced") + (
+            " picked" if at == n - 1 else "")
+        height = f"--score:{score:.4f};" if score is not None else ""
+        dots.append(
+            f"<button type='button' class='{classes}' "
+            f"data-deck='{html.escape(deck.deck_id, quote=True)}' title='{said}' "
+            f"aria-label='{said}' "
+            f"style='--at:{at};{height}--c:{hue.get(deck.archetype, neutral)}'></button>"
+        )
+
+    # A year's run of events: a rule and a tick where each later year starts, and
+    # its name under the middle of its run. A year whose run is under a tenth of
+    # the axis is marked by its rule alone, since its name ran into its neighbour's
+    # at phone width (as #335 found for the pair timeline).
+    runs: dict[int, list[int]] = {}
+    for at, deck in enumerate(played):
+        runs.setdefault(deck.date.year, []).append(at)
+    starts = "".join(
+        f"<span class='fin-rule' style='--at:{run[0]}'></span>"
+        f"<span class='fin-tick' style='--at:{run[0]}'></span>"
+        for run in list(runs.values())[1:])
+    years = "".join(
+        f"<span class='fin-year' style='--at:{(run[0] + run[-1] + 1) / 2:g}'>{year}</span>"
+        for year, run in runs.items() if len(run) >= n / 10)
+
+    def line(score: float, label: str = "") -> str:
+        named = f"<i>{label}</i>" if label else ""
+        return (f"<span class='fin-grid{'' if label else ' quarter'}' "
+                f"style='--score:{score:g}'>{named}</span>")
+
+    unplaced = any(deck.placement is None for deck in played)
+    lines = (line(1, "1st") + line(0.75) + line(0.5, "Mid field") + line(0.25)
+             + line(0, "Last")
+             + ("<span class='fin-grid none'><i>No finish</i></span>" if unplaced else ""))
+
+    def chip(colour: str, said: str) -> str:
+        return (f"<span class='key-chip'><span class='key-dot' "
+                f"style='background:{colour}'></span>{html.escape(said)}</span>")
+
+    key = "".join(chip(colour, f"{name} ({counts[name]:,})") for name, colour in hue.items())
+    others = ranked[_FINISHES_HUES:]
+    if others:
+        key += chip(neutral, f"{_counted(len(others), 'other archetype')} "
+                             f"({sum(counts[name] for name in others):,})")
+
+    return (
+        f"<div class='finishes'><div class='fin-chart' style='--n:{n}'>"
+        "<div class='fin-ytitle'>Place in the field</div>"
+        f"<div class='fin-plot{' has-unplaced' if unplaced else ''}'>"
+        f"{lines}{starts}{''.join(dots)}</div>"
+        f"<div class='fin-years'>{years}</div>"
+        "<div class='fin-xtitle'>Events, oldest to newest</div>"
+        f"<div class='key-chips fin-key'>{key}</div></div>"
+        "<aside class='fin-panel'><div class='panel-eyebrow'>Selected</div>"
+        + "".join(_event_facts(deck, pages, shown=at == n - 1)
+                  for at, deck in enumerate(played))
+        + "<div class='fin-step'><button type='button' data-step='-1'>‹ Older</button>"
+        f"<span class='fin-at'>{n} of {n}</span>"
+        "<button type='button' data-step='1' disabled>Newer ›</button></div>"
+        "</aside></div>"
+    )
+
+
+def _finishes_card(record: list[PilotDeck], career: str | None,
+                   pages: Pages = _NO_PAGES) -> str:
+    """A pilot's Finishes card (issue #411): what they played and how they finished,
+    over time, as the first thing under their name.
+
+    ``record`` is the pilot's record, newest first, and ``career`` their career
+    figure (:func:`_career_figure`), ``None`` for a pilot with no year to average.
+    The subtitle is the owner's wording of 2026-12-13 and nothing more: how many
+    events, and the career figure where there is one. It states no sample (left to
+    issue #392). A deck is an event: no pilot on record entered one event twice,
+    which the real-record test of this card holds.
+
+    With :data:`_FINISHES_CHART_FLOOR` events or more the card is a chart, one dot
+    an event (:func:`_finishes_chart`). With fewer it is the same facts, a block an
+    event, newest first, and the imputed mark's legend once under them where a
+    block carries the mark, since every block is on screen at once.
+    """
+    events = _counted(len(record), "event")
+    subtitle = (parts.caption(f"{events}.") if career is None else parts.caption(
+        f"{events}. Finishes ahead of {{}} of the field on average.", career))
+    head = _chart_heading("Finishes", caption_html=subtitle)
+    if len(record) >= _FINISHES_CHART_FLOOR:
+        return head + _finishes_chart(record[::-1], pages)
+    legend = (f"<div class='facts-note'>{html.escape(_IMPUTED_LEGEND)}.</div>"
+              if any(_finish_is_imputed(deck) for deck in record) else "")
+    blocks = "".join(_event_facts(deck, pages, explained=True) for deck in record)
+    return f"{head}<div class='finishes few'>{blocks}</div>{legend}"
 
 
 def _adoption_tiles(adoption: Series, this_year: str) -> list[parts.Tile]:
@@ -1213,8 +1272,6 @@ def _graph_list(
     A list that prints an imputed mark carries the mark's legend, unless the card's
     head has already ``explained`` it.
 
-    - A pilot's neighbourhood: their latest decks. The whole record is a table
-      further down the page, so the panel holds the newest ten.
     - A head-to-head: the events both played, with each pilot's finish.
     - An affinity graph: every archetype played, by events. No table restates it.
     - A card's usage: the ten archetypes running it most, by share. The archetype
@@ -1242,39 +1299,23 @@ def _graph_list(
     match view:
         case "pilot_neighbourhood":
             pilots = [node for node in subgraph.nodes if node.kind == "Pilot"]
-            if len(pilots) == 2:
-                # Each chain is tinted by its pilot, which is what says whose deck
-                # a deck is: two pilots can share a display name.
-                whose = {node.id.partition(":")[2]: node.group
-                         for node in subgraph.nodes if node.kind == "Deck"}
-                dated = {deck.event: deck.date for deck in decks.values()}
-                finishes = {(deck.event, whose[deck.deck_id]): _finish_of(deck)
-                            for deck in decks.values()}
-                newest = sorted(dated, key=lambda event: (dated[event], event), reverse=True)
-                return "Shared events", parts.caption(
-                    "Newest first, with each pilot's finish."
-                ) + legend(decks.values()) + parts.table(
-                    [parts.Column("Event"),
-                     *[parts.Column(pilot.label, numeric=True) for pilot in pilots]],
-                    [parts.Row(f"event:{event}", [
-                        event_cell(event, dated[event]),
-                        *[finishes.get((event, pilot.id), "") for pilot in pilots]])
-                     for event in newest],
-                )
-            newest = sorted(decks.values(), key=lambda d: (d.date, d.event, d.deck_id),
-                            reverse=True)
-            said = parts.caption(
-                f"The latest {_PANEL_ROWS} of {{}} decks. The whole record is the last "
-                "table on the page.", f"{len(newest):,}",
-            ) if len(newest) > _PANEL_ROWS else ""
-            said += legend(newest[:_PANEL_ROWS])
-            return "Latest decks", said + parts.table(
-                [parts.Column("Event"), parts.Column("Archetype"),
-                 parts.Column("Finish", numeric=True, title="Place / size of the field")],
-                [parts.Row(f"deck:{deck.deck_id}", [
-                    event_cell(deck.event, deck.date),
-                    pages.named("archetype", deck.archetype or ""),
-                    _finish_of(deck)]) for deck in newest[:_PANEL_ROWS]],
+            # Each chain is tinted by its pilot, which is what says whose deck a
+            # deck is: two pilots can share a display name.
+            whose = {node.id.partition(":")[2]: node.group
+                     for node in subgraph.nodes if node.kind == "Deck"}
+            dated = {deck.event: deck.date for deck in decks.values()}
+            finishes = {(deck.event, whose[deck.deck_id]): _finish_of(deck)
+                        for deck in decks.values()}
+            newest = sorted(dated, key=lambda event: (dated[event], event), reverse=True)
+            return "Shared events", parts.caption(
+                "Newest first, with each pilot's finish."
+            ) + legend(decks.values()) + parts.table(
+                [parts.Column("Event"),
+                 *[parts.Column(pilot.label, numeric=True) for pilot in pilots]],
+                [parts.Row(f"event:{event}", [
+                    event_cell(event, dated[event]),
+                    *[finishes.get((event, pilot.id), "") for pilot in pilots]])
+                 for event in newest],
             )
         case "pilot_affinity":
             classes: dict[str, list[str]] = {}
@@ -1377,7 +1418,6 @@ def _node_facts(
     """
     by_id = {node.id: node for node in subgraph.nodes}
     colours = node_colours(subgraph)
-    head_to_head = sum(node.kind == "Pilot" for node in subgraph.nodes) == 2
     two_cards = len(_seeds(subgraph)) == 2
     incoming: dict[str, object] = {}
     around: dict[str, list] = {node.id: [] for node in subgraph.nodes}
@@ -1421,8 +1461,8 @@ def _node_facts(
                 return [("Broad classes", f"{len(near(node, 'Macro')):,}"),
                         ("Archetypes", f"{archetypes:,}")]
             case "Pilot":
-                return [("Shared events" if head_to_head else "Events played",
-                         f"{len(near(node, 'Event')):,}")]
+                # One of a head-to-head's two.
+                return [("Shared events", f"{len(near(node, 'Event')):,}")]
             case "Macro" if view == "pilot_affinity":
                 return [("Events played", f"{node.weight:,}"),
                         ("Archetypes", f"{len(near(node, 'Archetype')):,}")]
@@ -1926,16 +1966,17 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "floor of 24 that nobody counted. At the {teams_events} teams events the field "
         "counts teams rather than "
         "pilots, so teammates share one placement. Those finishes are averaged in like "
-        "any other, and the head-to-head is the only chart that marks the individual "
-        "numbers it draws.\n\n"
+        "any other, and a pilot's Finishes chart and the head-to-head are the only "
+        "charts that mark the individual numbers they draw.\n\n"
         "Some events published only their top eight, not full standings. At those "
         "events the only finishes on record are the good ones, so their average is "
         "misleadingly high: {mean_finish_cut_only}, against {mean_finish_full} at an event "
         "that published its whole "
-        "field. Every chart that averages finishes leaves those events out: the "
-        "metagame landscape's vertical axis, the archetype timeline, a pilot's "
-        "performance chart, and the player leaderboard. Two charts keep them. The pilot "
-        "head-to-head plots single placements rather than averages, so there is nothing "
+        "field. Everything that averages finishes leaves those events out: the "
+        "metagame landscape's vertical axis, the archetype timeline, the average on a "
+        "pilot's page, and the player leaderboard. Three charts keep them. A pilot's "
+        "Finishes chart and the pilot head-to-head plot single placements rather than "
+        "averages, so there is nothing "
         "to distort; hidden gems asks its question inside one event at a time, "
         "comparing a card's decks only against the other decks of that same archetype "
         "at that same event. Counting decks is a "
@@ -2103,25 +2144,27 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
     (
         "faq-performance",
         "Pilots",
-        'How is a pilot\'s "Performance over time" calculated?',
-        "For each year, the pilot's finishes are averaged into one score, drawn so "
-        "higher is better (see the finish question above). A year needs at least two "
-        "events, otherwise it is left as a gap, and a pilot needs at least two such "
-        "years before the chart is drawn at all.\n\n"
-        'The headline "finishes ahead of X% of the field" is the average across all '
-        "scored years, weighted by events, so a busy year counts for more. It counts "
-        "every event that published full standings (see the finish question above); "
-        "the player leaderboard counts only the biggest ones. The two measure "
-        "different things, and typically put a pilot about {rank_gap} places apart in the "
-        "player leaderboard standings, which rank {leaderboard_pilots} pilots.\n\n"
-        "Each year carries an error bar: the 90% range that year's average could "
-        "reasonably sit in (see the finish question above). The bars are wide and they "
-        "overlap, because a typical year rests on just three events. "
-        "Shuffling a pilot's "
-        "finishes into a random order moves the line about as much as their real "
-        "career does, so a dip is not a slump and a rise is not improvement. Trust "
-        "each year's value with its bar, and the career headline, not the shape of "
-        "the line.",
+        'On a pilot\'s "Finishes", how is the average worked out, and what does a '
+        "dot's height mean?",
+        "Each dot is one event the pilot entered, oldest at the left. Its height is "
+        "the share of the field that deck finished ahead of (see the finish question "
+        "above): a win sits on the top line, last place on the bottom one, and the "
+        "line halfway up is the middle of the field. A dot is one real placement, "
+        "not an average, so top-eight-only events are drawn like any other. A deck "
+        "with no finish on record sits on a row of its own under the chart, never at "
+        "a height nobody recorded.\n\n"
+        'The line under the title, "finishes ahead of X% of the field on average", '
+        "is worked out a year at a time. Each year's finishes are averaged, and the "
+        "years are then averaged together, each weighted by its events, so a busy "
+        "year counts for more. Only events that published full standings count (see "
+        "the finish question above), so the average can rest on fewer events than "
+        "the chart draws. A year needs at least two such events to be averaged, and "
+        "a pilot needs at least two such years to be given an average at all. "
+        "Without them the line states the number of events and stops there.\n\n"
+        "The player leaderboard counts only the biggest events, where this average "
+        "counts every event with full standings. The two measure different things, "
+        "and typically put a pilot about {rank_gap} places apart in the player "
+        "leaderboard standings, which rank {leaderboard_pilots} pilots.",
     ),
     (
         "faq-head-to-head",
@@ -2186,7 +2229,7 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "events, so every pilot here is measured on the same kind of event. "
         "This is the only chart here that drops events for being small, so a pilot's "
         "standing here and their record elsewhere answer different questions and will "
-        "not always agree (see the performance question above). Top-eight-only events "
+        "not always agree (see the Finishes question above). Top-eight-only events "
         "are dropped too (see the finish question above).\n\n"
         "A pilot's score is the average of their finishes at those events, nudged "
         "toward the average score of everyone on the leaderboard when little evidence "
@@ -2804,24 +2847,21 @@ def _observation_marker(colour: str, *, over_fill: bool = False) -> dict:
     return dict(size=12, symbol="circle", color=fill, line=dict(width=2, color=colour))
 
 
-def _interval_bars(
-    cells: list[PerformanceCell | LandscapeCell | None], colour: str, cap: int
-) -> dict:
+def _interval_bars(cells: list[LandscapeCell | None], colour: str) -> dict:
     """The cells' 90% intervals as error bars, flipped onto the score axis (#175).
 
-    Both charts that draw a mean ``placementNorm`` draw it flipped (higher is better)
+    The landscape draws a mean ``placementNorm`` flipped (higher is better)
     while the cell keeps the raw finish, so the raw **low** bound, the better finish,
-    becomes the upper whisker: the arms are swapped here rather than at each call site,
+    becomes the upper whisker: the arms are swapped here rather than at the call site,
     since getting that backwards would draw a plausible picture nobody could catch by
     eye. The arms are unequal wherever a bound clamped at a win or at last place, which
     is why they are sent as two arrays rather than one half-width.
 
     A cell of ``None``, or one whose mean was refused, contributes a ``None`` arm and
     draws no bar, keeping the arrays aligned with the trace's points. Drawn in the
-    series colour at 45%, thin, so the interval reads as the point's own uncertainty
-    rather than as a second series: it is wide by construction, and a heavy whisker
-    would out-shout the value it qualifies. ``cap`` is the crossbar's width in pixels,
-    for a chart with room for it; zero leaves a bare line.
+    series colour at 45%, thin and with no crossbar, so the interval reads as the
+    point's own uncertainty rather than as a second series: it is wide by
+    construction, and a heavy whisker would out-shout the value it qualifies.
     """
     return dict(
         type="data",
@@ -2832,7 +2872,7 @@ def _interval_bars(
                     for c in cells],
         color=_rgba(colour, 0.45),
         thickness=1,
-        width=cap,
+        width=0,
     )
 
 
@@ -3024,10 +3064,10 @@ def _style_trend_chart(fig: pgo.Figure, y_title: str) -> None:
     # Caution: this is a category x-axis. An annotation anchored with xref="x" and a
     # numeric-looking value (a year) does NOT snap to the matching category slot; Plotly
     # places it at the linear coordinate (2024), off the categories, and autorange chases
-    # it, crushing the real points into one edge. The performance chart hit exactly this
-    # with its refusal captions and moved to a linear year axis (see `_performance_figure`);
-    # if the meta/adoption charts ever gain an x-anchored annotation, do the same rather
-    # than debugging the blow-up from scratch.
+    # it, crushing the real points into one edge. The pilot performance chart (retired
+    # by #411) hit exactly this with its refusal captions and moved to a linear year
+    # axis; if the meta/adoption charts ever gain an x-anchored annotation, do the same
+    # rather than debugging the blow-up from scratch.
     fig.update_xaxes(
         title="Year", type="category", categoryorder="category ascending",
         gridcolor=_GRID, linecolor=_AXIS, zeroline=False,
@@ -3251,170 +3291,6 @@ def _adoption_figure(cards: list[tuple[str, Series]]) -> pgo.Figure:
     return fig
 
 
-def _performance_caption(series: Series) -> str:
-    """The field-standing line drawn above the plot as its insight (§14), as HTML.
-
-    The flat 0-to-1 axis keeps a pilot's real spread honest but reads as eventless, so
-    the standing the plot is silent about is stated once here: the mean finish over
-    every scored year, weighted by that year's events (a twenty-event season counts ten
-    times a two-event one), phrased as the share of the field it beat, since the flipped
-    score is exactly that (a 0.74 mean beat ~74% of the field). The share is rounded to a
-    whole percent (a mean over a handful of events does not carry two decimals) and is
-    the caption's one highlighted figure, so the eye lands on it first; the event total
-    and scored-year count close the sentence as the sample it rests on (the caption
-    rule, issue #329). Returned as markup for :func:`_chart_heading`'s
-    ``caption_html``; empty when no year cleared the floor, which the caller's refusal
-    note has already covered.
-
-    Two clauses used to follow the sample, and both have moved to ``faq-performance``
-    (§14, issue #156): that the **movement** between the years is not real (permuted
-    against the artifact, a pilot's drawn swing is 0.2376 against a shuffled 0.2404, so
-    a dip is not a slump and the whiskers overlap for that reason rather than by
-    misfortune), and that the **population** is not the race's. Both are still true and
-    still stated; they are readings a reader takes once and keeps, not facts they need
-    beside the number, and the caption they made was a paragraph.
-
-    The one that came off the surface at some cost is the population clause, so it was
-    fixed rather than just moved: it read "every event with a recorded finish counts
-    here", which stopped being true when #191 dropped bracket-only events from this
-    chart's mean. The FAQ now states the rule once, in ``faq-finish``, and this chart's
-    answer points at it.
-
-    The standing itself stays, and stays first. It is a mean over a pilot's whole record
-    rather than one year of it, which is exactly the quantity this chart's sample sizes
-    can support; the finding is about the movement between the points, not about the
-    level they sit at.
-    """
-    scored = [c for c in series.cells if c.mean_norm is not None]
-    if not scored:
-        return ""
-    total = sum(c.events for c in scored)
-    mean_score = sum((1 - c.mean_norm) * c.events for c in scored) / total
-    years = "year" if len(scored) == 1 else "years"
-    return parts.caption(
-        "Finishes ahead of {} of the field on average, "
-        f"over {total} events in {len(scored)} scored {years}.",
-        f"{round(mean_score * 100)}%",
-    )
-
-
-def _performance_figure(pilot_name: str, series: Series) -> pgo.Figure:
-    """One pilot's mean finish (placementNorm) over their qualifying years.
-
-    A single trace of the pilot's year-by-year mean, drawn like the other trend
-    charts: the points are the data, large and hollow, the connecting line thin and
-    dashed so it only joins them and asserts no direction (ADR 0013). The y-axis is
-    the mean finish inverted to a higher-is-better score (1 is a win, 0 is last), so
-    a rising line reads as improving; the tool's ``mean_norm`` stays raw placementNorm
-    (0 is a win), the codebase convention the agent reads, and only this chart flips
-    it for the eye. Fixed to the full 0-to-1 range rather than auto-zoomed so a small
-    year-to-year wiggle is not stretched into a dramatic swing. Each point is labelled
-    with the number of events it averages, since a two-event mean and a twenty-event
-    one sit on the same line and only the count tells them apart. A dotted line at 0.5
-    marks a random finisher's expected placement (a normalised rank averages 0.5), so
-    a point above it is a season that beat the field, below it one that trailed it.
-    A year whose mean was refused as too thin stays an empty tick and the line breaks
-    across it rather than bridging a fabricated point, since this lone trace has no
-    sibling series to hold the gap year open the way the meta and adoption charts do.
-    That now holds at the ends of a career as well as in the middle: the span runs
-    from the pilot's first year to their last, not from the first year that cleared
-    the floor to the last, because a thin year is overwhelmingly a pilot's first or
-    last and spanning only the drawn years erased it from the axis altogether, so the
-    chart claimed a later debut or an earlier exit than the pilot had (issue #101).
-    A refused year is captioned under its tick with the events that refused it, so it
-    reads as a refusal rather than as a year the pilot sat out, which is the same
-    empty tick. A pilot short of two qualifying years never gets this far (the tool
-    refuses).
-    """
-    fig = pgo.Figure()
-    cells = sorted(series.cells, key=lambda c: c.year)
-    # Span every year from the pilot's first year to their last, pairing each with its
-    # cell or None, so a thin year is a visible gap (an empty tick, a broken line), not
-    # two points collapsed adjacent as if the season never existed. The series covers
-    # every year the pilot played, so the only years without a cell here are years they
-    # genuinely sat out. The pairing is built once rather than re-looked-up per
-    # plotted attribute.
-    by_year = {c.year: c for c in cells}
-    spanned = [(year, by_year.get(year)) for year in range(cells[0].year, cells[-1].year + 1)]
-    # A refused year has a cell but no mean, so it plots as a null exactly like a year
-    # with no cell at all: the line breaks and no point is drawn either way.
-    drawn = [c if c and c.mean_norm is not None else None for _, c in spanned]
-    # A single-series chart: the one entity takes the palette's first slot (§5), a
-    # direct colour by entity, not a position in a rank.
-    colour = palette.CATEGORICAL[0]
-    fig.add_trace(pgo.Scatter(
-        # Numeric years on a linear axis, not category strings: the refusal captions below
-        # are anchored to the x-axis, and Plotly places an annotation's x by value, so a
-        # numeric-string year on a category axis lands at the linear coordinate 2024 (far
-        # off the three category slots), dragging autorange out to it and crushing the real
-        # markers into the opposite edge. Numeric years put caption and marker on one scale.
-        x=[year for year, _ in spanned],
-        y=[1 - c.mean_norm if c else None for c in drawn],
-        customdata=[[numfmt.score(1 - c.mean_norm), c.events] if c else [None, None]
-                    for c in drawn],
-        name=pilot_name,
-        mode="lines+markers+text",
-        text=[f"{c.events} ev" if c else "" for c in drawn],
-        # Beside the marker, not above it: the interval's upper whisker now occupies
-        # the space over every point, and a label printed into it reads as a value on
-        # the scale rather than as the sample behind the point (#175).
-        textposition="middle right",
-        textfont=dict(color=_AXIS, size=11),
-        line=dict(width=1, dash="dash", color=colour),
-        # The hollow ring's size carries each year's event count, so the sample size
-        # is read from the marker and not only its label; a null year takes the base
-        # size but draws no marker.
-        marker={**_observation_marker(colour),
-                "size": [_confidence_size(c.events) if c else 12 for c in drawn]},
-        # Each point's own 90% interval, the whole point of the chart since the movement
-        # between the points was measured as noise (#175). Capped, since a career holds
-        # a handful of points and there is room to read the ends.
-        error_y=_interval_bars(drawn, colour, cap=4),
-        # Let a marker and its label at the very top (a perfect 1.0 season) draw over
-        # the axis edge rather than being clipped out of the plot.
-        cliponaxis=False,
-        hovertemplate=f"%{{x}} · {pilot_name} · %{{customdata[0]}} · %{{customdata[1]}} events<extra></extra>",
-    ))
-    # The y-axis names the quantity and its sense together, so a reader who never
-    # hovers a point still knows which end is good (user feedback): the score inverts
-    # the raw finish, so 1 is a win (first) and 0 is last.
-    _style_trend_chart(fig, f"Mean finish ({_SCORE_DIRECTION})")
-    # A bounded 0-1 score, not a share, so a plain decimal axis over the full range,
-    # overriding the shared styler's percent format and auto-zoom.
-    fig.update_yaxes(tickformat=numfmt.SCORE_TICKFORMAT, range=[0, 1], autorange=False)
-    # A linear year axis overriding the shared styler's category axis (see the trace's x):
-    # one tick per spanned year with a plain integer label (no thousands comma), and a
-    # range pinned half a year past each end. The fixed range is the belt to the numeric
-    # x's braces: even a stray annotation coordinate cannot stretch the axis, so the
-    # markers keep their real spacing and a refusal caption cannot fling the plot open.
-    years = [year for year, _ in spanned]
-    fig.update_xaxes(
-        type="linear", tickmode="array", tickvals=years, ticktext=[str(y) for y in years],
-        range=[years[0] - 0.5, years[-1] + 0.5], autorange=False,
-        # The hover reads %{x}, now a raw number on the linear axis; pin the year format
-        # so the tooltip stays "2024" and never picks up a thousands separator ("2,024").
-        hoverformat="d",
-    )
-    # A refused year and a year the pilot sat out both leave an empty tick, so the
-    # refused ones are captioned with what was refused and why. Without it the chart
-    # re-creates at the display layer the very conflation the tool was changed to
-    # end: a bare gap says only "nothing plotted", where "1 ev" says the pilot turned
-    # up and one event is not a season. Captioned under the axis rather than in the
-    # plot, so it can never be read as a position on the score.
-    for year, cell in spanned:
-        if cell and cell.mean_norm is None:
-            fig.add_annotation(
-                x=year, y=0, xref="x", yref="paper", yshift=-32,
-                text="played, none counted" if not cell.events else f"{cell.events} ev, too thin",
-                showarrow=False, font=dict(color=_AXIS, size=10),
-            )
-    # A reference line at 0.5, a random finisher's expected normalised rank (the flip
-    # leaves it at 0.5): above it beat the field, below it trailed. Unlabelled, since
-    # the field-standing caption above the plot already names where the pilot sits.
-    _midpoint_line(fig)
-    return fig
-
-
 def _race_hues(lines: list[list[RaceCell]]) -> dict[str, str]:
     """The drawn contenders' hues, keyed by pilot (§5).
 
@@ -3505,7 +3381,7 @@ def _race_caption(series: Series, drawn: int) -> str:
     """The race's caption: how much of the field is drawn, and what a score is measured on.
 
     A headline and one qualifier, in the field-standing form
-    :func:`_performance_caption` and :func:`_landscape_caption` share (§14). The cut
+    :func:`_landscape_caption` shares (§14). The cut
     leads, because eight lines out of a field of a hundred and thirty-odd read as the
     whole field unless the caption says otherwise, and because where the cut falls is a
     palette constraint rather than a break in the data. Then what a score is measured
@@ -3582,15 +3458,14 @@ def _race_figure(
     thin dashed join that only connects observations and asserts nothing between them,
     hollow rings whose area is the majors each point rests on, and a direct hue per
     pilot from the shared eight (§5). A point the tool refused for want of evidence is a
-    gap rather than a bridged one, the same break a refused year leaves on the
-    performance chart.
+    gap rather than a bridged one.
 
     The x axis is five discrete samples, not a continuous timeline, so it is a category
     axis labelled by the month each sample falls in; a point is every major the pilot
     had played by then and the hover says so (ADR 0017). The y axis is the score, left
     to fit the data rather than pinned to the full 0-to-1 range: contenders live in a
     narrow band near the top of the scale, and the field drawn behind them is what gives
-    the height its meaning, where on the single-pilot chart the full range does that job.
+    the height its meaning, where on an axis pinned to the full range the range does that job.
 
     What the shape means, and it is not what a rolling chart would have meant: a line
     climbing is a record thickening under a pilot who was always this good, not a pilot
@@ -3695,7 +3570,7 @@ def _landscape_caption(
     """The landscape's caption: one claim about the 0.5 line, then the sample (§14).
 
     The reading first with its number in the accent, the sample quiet behind it, the
-    field-standing form :func:`_performance_caption` already uses. The line leads,
+    field-standing form. The line leads,
     because "above 0.5" is only a reading if the reader is told what it means (above it,
     an archetype beat the middle of the field) and because more dots sit above it than
     below, so the count is stated rather than left to be noticed. Counted on the drawn
@@ -3777,7 +3652,7 @@ def _landscape_figure(cells: list[LandscapeCell]) -> pgo.Figure:
     down smoothly, so a log axis crowds the left in two of the four corpus years and
     helps in one, while linear keeps the axis truthful and needs no caveat). The y axis
     is the finish inverted to a higher-is-better score, the same scale and the same 0.5
-    reference the pilot charts use, so the three read alike while the tool keeps the raw
+    reference the other finish charts use, so they read alike while the tool keeps the raw
     ``placementNorm`` (0 a win) the agent reads.
 
     Every dot is sent with its archetype name, and the page decides which are drawn
@@ -3821,10 +3696,9 @@ def _landscape_figure(cells: list[LandscapeCell]) -> pgo.Figure:
         textfont=dict(color=_AXIS, size=11),
         marker={**_observation_marker(colour),
                 "size": [_confidence_size(cell.events) for cell in cells]},
-        # Each dot's own 90% interval (#175). Uncapped, unlike the pilot chart's: 25
-        # dots and their names already fill this frame, and a crossbar on each would
-        # read as a grid.
-        error_y=_interval_bars(cells, colour, cap=0),
+        # Each dot's own 90% interval (#175). Uncapped: 25 dots and their names
+        # already fill this frame, and a crossbar on each would read as a grid.
+        error_y=_interval_bars(cells, colour),
         customdata=[
             [cell.archetype, numfmt.share(cell.share),
              numfmt.count_of(cell.n, cell.year_total, "decks"),
@@ -3863,8 +3737,8 @@ def _landscape_figure(cells: list[LandscapeCell]) -> pgo.Figure:
     # The names crowd the low-share end and most of them are not drawn there, so the
     # reader gets the axis: the strip under it opens that end up.
     _range_strip(fig)
-    # The 0-1 score, but ranged to the dots rather than pinned to the full scale the
-    # single-pilot charts use: a year's finishes span as little as 0.43 to 0.62, which
+    # The 0-1 score, but ranged to the dots rather than pinned to the full scale:
+    # a year's finishes span as little as 0.43 to 0.62, which
     # a 0-to-1 axis would squash into a fifth of the height with 25 labels on top of
     # each other. The range always covers 0.5, so the reference line the caption
     # explains cannot autorange out of frame, and the headroom above is double, since
@@ -4046,7 +3920,7 @@ def _style_timeline(fig: pgo.Figure, legend_title: str) -> None:
     its events evenly (:func:`_event_axis`) and a solo timeline keeps the date.
 
     The 0-1 score (1 a win at the top), fixed to the full range so a small gap is not
-    stretched, with the dotted 0.5 the performance chart also carries, and the range
+    stretched, with the dotted 0.5 the landscape also carries, and the range
     strip under the x axis. The legend is a horizontal strip above
     the plot, not the shared styler's right-side default: an external right legend
     widens with the names in it and eats into the plot area.
@@ -4252,7 +4126,7 @@ def _head_to_head_figure(name_a: str, name_b: str, series: Series) -> pgo.Figure
     finish at where the event published enough to bound it (:func:`drawn_finish`, ADR
     0024), and breaks where nothing bounds it, which at this chart's bracket meetings is
     most of them. A dotted line at 0.5 marks a random finisher's expected
-    score, as on the performance chart. A range strip aligned under the x-axis slices
+    score, as on the landscape. A range strip aligned under the x-axis slices
     the events with no server round-trip (:func:`_style_timeline`).
 
     The two lines and the band were kept over a bar per event for the gap between the
@@ -4781,41 +4655,6 @@ def build_app(artifact: Path) -> gr.Blocks:
                 visible=True,
             ),
             gr.update(value=_adoption_figure(series), visible=True),
-            gr.update(visible=False),
-        )
-
-    def draw_performance(pilot: str):
-        # Return the heading, the chart, and a refusal note. The shared pilot dropdown offers the
-        # full catalogue (#119), so a pilot short of two averageable years reaches
-        # here; rather than a silent blank it gets the same "refused, not a dot" note
-        # head-to-head uses. Phrased from the qualifying-year count itself, so raising
-        # the floor cannot leave it asserting a pilot has none when they have some
-        # (issue #101).
-        if not pilot:
-            hide = gr.update(visible=False)
-            return hide, hide, hide
-        try:
-            series = run_series(ladybug.Connection(db), PilotPerformanceOverTime(pilot))
-        except NotEnoughHistory as e:
-            had = "no year" if not e.found else f"only {e.found} year" + ("" if e.found == 1 else "s")
-            # One short line in the app's voice (#114, §14): what happened, from the
-            # qualifying-year count itself, with no methodology-restating tail. No "pick
-            # another" direction, since the sibling neighbourhood and affinity plots may
-            # have drawn for this same pilot and should not be waved off.
-            return gr.update(visible=False), gr.update(visible=False), gr.update(
-                value=f"{pilot_labels[pilot]} has {had} with enough events to average.",
-                visible=True,
-            )
-        # The refusal above is the only way the tool declines, so an empty series
-        # should not arise; guard anyway so a drift between the two floor queries drops
-        # back to the empty state rather than crashing `_performance_figure` on
-        # `cells[0]`, keeping the "never blank" invariant (#113) on this branch too.
-        if not series.cells:
-            hide = gr.update(visible=False)
-            return hide, hide, hide
-        return (
-            gr.update(value=_chart_heading("Performance over time", caption_html=_performance_caption(series)), visible=True),
-            gr.update(value=_performance_figure(pilot_labels[pilot], series), visible=True),
             gr.update(visible=False),
         )
 
@@ -5403,27 +5242,22 @@ def build_app(artifact: Path) -> gr.Blocks:
                 _state_message(DRAWING_LABEL), visible=False, padding=False,
             )
 
-            # Pilot overview: one pilot, three plots and the record, each in its own
-            # insight card. The results stack is hidden until a pilot is picked, so
-            # the view opens as controls over empty ground rather than a row of
-            # duplicated empty-prompt cards. The page head (#329) sits above the stack.
+            # Pilot overview: one pilot, their Finishes card and their affinity graph
+            # (#411), each in its own insight card. The results stack is hidden until
+            # a pilot is picked, so the view opens as controls over empty ground rather
+            # than a row of duplicated empty-prompt cards. The page head (#329) sits
+            # above the stack.
             with gr.Group(
                 visible=po_default, elem_classes="view-body", elem_id="pilot-overview",
             ) as g_pilot_overview:
                 po_head = gr.HTML(visible=False, padding=False)
                 with gr.Group(visible=False, elem_classes="results-stack") as po_results:
+                    # The card's own script answers a click on a dot or on a step
+                    # (`theme.FINISHES_JS`), so a selection asks the app nothing.
                     with gr.Group(elem_classes="insight-card"):
-                        po_nb_out = gr.HTML(padding=True)
+                        po_finishes_out = gr.HTML(padding=False, js_on_load=theme.FINISHES_JS)
                     with gr.Group(elem_classes="insight-card"):
                         po_af_out = gr.HTML(padding=True)
-                    with gr.Group(elem_classes="insight-card"):
-                        po_perf_heading = gr.HTML(visible=False, padding=False)
-                        po_perf_note = gr.Markdown(visible=False)
-                        po_perf_plot = gr.Plot(visible=False)
-                    # The pilot's whole record as a table (#329), after the graphs and
-                    # the chart: every result, with its list one click away.
-                    with gr.Group(elem_classes="insight-card"):
-                        po_record_out = gr.HTML(padding=False)
 
             # Head-to-head: two pilots, the second required, two plots (the pair's
             # neighbourhood and their shared-event timeline).
@@ -5440,34 +5274,30 @@ def build_app(artifact: Path) -> gr.Blocks:
                         h2h_plot = gr.Plot(visible=False)
 
             def draw_pilot_overview(p: str):
-                # One pick fans out to all the page's parts: two subgraph queries, a
-                # series and the record, each independent so a graph that refines
-                # composes beside a trend that refuses (#126). The two subgraphs are
-                # each stated twice, as a picture and in the head's tiles (#329). The
-                # results stack shows only when a pilot is picked (§14); with none the
-                # stack stays hidden and the panel above is the whole surface.
-                # draw_performance returns (heading, plot, note).
+                # One pick fans out to all the page's parts: the record, the series
+                # its career figure is read off, and the affinity subgraph, each
+                # independent (#126). The results stack shows only when a pilot is
+                # picked (§14); with none the stack stays hidden and the panel above
+                # is the whole surface.
                 if not p:
                     hide = gr.update(visible=False)
-                    return (hide, hide, gr.update(), gr.update(),
-                            *draw_performance(None), gr.update())
+                    return hide, hide, gr.update(), gr.update()
                 conn = ladybug.Connection(db)
-                values = {"pilot": p, "pilot2": None}
-                neighbourhood = run_query(conn, _spec("pilot_neighbourhood", values))
-                affinity = run_query(conn, _spec("pilot_affinity", values))
                 record = pilot_record(conn, p)
+                # A pilot short of two averageable years has no career figure, and
+                # the card says how many events and stops there.
+                try:
+                    career = _career_figure(run_series(conn, PilotPerformanceOverTime(p)))
+                except NotEnoughHistory:
+                    career = None
                 return (
                     gr.update(
-                        value=parts.page_head(
-                            pilot_labels[p], _pilot_descriptor(record),
-                            _pilot_tiles(neighbourhood, affinity, record, cov.events)),
+                        value=parts.page_head(pilot_labels[p], _pilot_descriptor(record)),
                         visible=True,
                     ),
                     gr.update(visible=True),
-                    gr.update(value=graph_card("pilot_neighbourhood", values, neighbourhood)),
-                    gr.update(value=graph_card("pilot_affinity", values, affinity)),
-                    *draw_performance(p),
-                    gr.update(value=_record_card(record, pages)),
+                    gr.update(value=_finishes_card(record, career, pages)),
+                    gr.update(value=run_graph("pilot_affinity", {"pilot": p})),
                 )
 
             def draw_head_to_head_view(a: str, b: str):
@@ -5495,8 +5325,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                 return (subject, gr.update(visible=True), nb,
                         *draw_head_to_head(a, b), gr.update(visible=True))
 
-            po_outputs = [po_head, po_results, po_nb_out, po_af_out,
-                          po_perf_heading, po_perf_plot, po_perf_note, po_record_out]
+            po_outputs = [po_head, po_results, po_finishes_out, po_af_out]
 
             def pilots_drawing(view, a, b):
                 # The step ahead of every draw, as on Cards: the running line (only

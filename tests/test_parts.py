@@ -14,30 +14,38 @@ from graph7ph.parts import (
 
 
 def test_a_tile_states_its_label_its_value_and_its_note():
-    row = tiles([Tile("Events played", "34"), Tile("Best finish", "1st", "3 times")])
+    row = tiles([Tile("Decks", "34"), Tile("Rank in 2026", "1st", "of 96")])
 
     assert row.count("class='tile'") == 2
-    assert row.index("Events played") < row.index("34") < row.index("Best finish")
-    assert row.index("1st") < row.index("3 times")
+    assert row.index("Decks") < row.index("34") < row.index("Rank in 2026")
+    assert row.index("1st") < row.index("of 96")
     # A tile with no note draws no empty line for one.
     assert row.count("class='tile-note'") == 1
 
 
 def test_a_tile_escapes_the_names_it_is_handed():
     # An archetype's name is free text from the source.
-    row = tiles([Tile("Most-played archetype", "A<b>", "at 2 events & more")])
+    row = tiles([Tile("Most played in", "A<b>", "at 2 events & more")])
 
     assert "A&lt;b&gt;" in row and "<b>" not in row
     assert "&amp; more" in row
 
 
 def test_a_page_opens_with_its_name_then_a_descriptor_then_its_tiles():
-    head = page_head("Ada <L>", "Pilot, on record from 2023 to 2026.",
-                     [Tile("Events played", "34")])
+    head = page_head("Ada <L>", "Card, on record from 2023 to 2026.",
+                     [Tile("Decks", "34")])
 
     assert (head.index("page-name") < head.index("Ada &lt;L&gt;")
-            < head.index("Pilot, on record") < head.index("Events played"))
+            < head.index("Card, on record") < head.index("Decks"))
     assert "<L>" not in head
+
+
+def test_a_page_with_no_tiles_opens_with_its_name_and_descriptor_alone():
+    # A pilot's page states no figure in a tile (issue #411): no empty row is left.
+    head = page_head("Ada", "Pilot, on record in 2024.")
+
+    assert head.index("page-name") < head.index("Ada") < head.index("Pilot, on record")
+    assert "tiles" not in head
 
 
 def test_a_caption_is_a_sentence_with_at_most_one_highlighted_figure():
@@ -56,9 +64,9 @@ def test_a_caption_is_a_sentence_with_at_most_one_highlighted_figure():
 
 
 def test_a_card_is_headed_by_its_title_and_its_captions():
-    head = card_head("Record", caption("{} results, newest first.", "34"))
+    head = card_head("Archetypes", caption("{} archetypes, by share.", "34"))
 
-    assert head.index("Record") < head.index("34")
+    assert head.index("Archetypes") < head.index("34")
     assert "t-result-title" in head  # the insight title's role, as every card's is
     assert card_head("Usage").count("caption") == 0
 
@@ -141,8 +149,8 @@ def test_every_class_the_parts_emit_is_one_the_stylesheet_draws():
     # Raw markup on a dark card: a class named here and nowhere in the stylesheet
     # draws as the browser's default.
     markup = (
-        page_head("Ada", "Pilot.", [Tile("Events", "3", "since 2023")])
-        + card_head("Record", caption("{} results.", "3"))
+        page_head("Ada", "Card.", [Tile("Decks", "3", "since 2023")])
+        + card_head("Archetypes", caption("{} archetypes.", "3"))
         + table(
             [Column("Event"), Column("Date", wide_only=True),
              Column("Finish", numeric=True, quiet=True), Column("Decklist")],
@@ -183,7 +191,7 @@ def _beside() -> str:
                   linked=[Linked("deck:d1", "Grixis <Tempo>", "#111111", "12 / 31")],
                   more=3),
         ],
-        list_title="Latest decks",
+        list_title="Shared events",
         list_body="<table class='data-table'></table>",
     )
 
@@ -194,7 +202,7 @@ def test_a_graph_sits_beside_a_panel_of_its_key_its_nodes_facts_and_a_list():
     # The frame, then the panel: the key, the answer to a click, the list.
     order = [out.index(mark) for mark in (
         "<iframe>", "class='graph-panel'", "class='panel-key'", "class='panel-answer'",
-        "class='panel-list'", "Latest decks", "<table class='data-table'>")]
+        "class='panel-list'", "Shared events", "<table class='data-table'>")]
     assert order == sorted(order)
     # The key names each colour beside its swatch, the name escaped.
     assert "style='background:#222222'></span>A &lt;b&gt; pilot</span>" in out

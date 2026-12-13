@@ -31,7 +31,7 @@ A 7PH tournament or teams competition at which pilots register decks. It happene
 _Avoid_: Meet, comp
 
 **Record**:
-Every Deck on file for one Pilot, one per Event they entered, newest first: what a pilot's page lists as a table (issue #329). Each line is a Deck with its Event, its primary Archetype and its Placement over the Field Size. Ordered and dated by the event's first deck registration, the proxy ADR 0013 places an event by on a timeline, since the source records no date for an Event.
+Every Deck on file for one Pilot, one per Event they entered, newest first: what a pilot's Finishes card draws, a dot an event or, for one or two events, the facts of each (issue #411). Each is a Deck with its Event, its primary Archetype and its Placement over the Field Size. Ordered and dated by the event's first deck registration, the proxy ADR 0013 places an event by on a timeline, since the source records no date for an Event.
 _Avoid_: Results, history, career
 
 **Major**:

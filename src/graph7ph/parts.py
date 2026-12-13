@@ -39,13 +39,14 @@ def tiles(items: Sequence[Tile]) -> str:
     return f"<div class='tiles'>{''.join(tile(item) for item in items)}</div>"
 
 
-def page_head(name: str, descriptor: str, items: Sequence[Tile]) -> str:
-    """The top of a subject's page: its name, a one-line descriptor, and its tiles."""
+def page_head(name: str, descriptor: str, items: Sequence[Tile] = ()) -> str:
+    """The top of a subject's page: its name, a one-line descriptor, and its tiles,
+    where it has any. A pilot's page has none (issue #411)."""
     return (
         "<div class='page-head'>"
         f"<h2 class='page-name'>{html.escape(name)}</h2>"
         f"<div class='page-descriptor'>{html.escape(descriptor)}</div>"
-        f"{tiles(items)}</div>"
+        f"{tiles(items) if items else ''}</div>"
     )
 
 
