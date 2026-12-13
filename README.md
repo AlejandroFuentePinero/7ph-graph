@@ -8,7 +8,7 @@ exploration and analytics.
 
 ## What it does
 
-Pick a view (a pilot's neighbourhood or archetype affinity, or a card's usage or
+Pick a view (a pilot's archetype affinity or head-to-head, or a card's usage or
 co-occurrence), set filters, and see the result as an interactive graph. Click a
 node for its details; a deck links out to Moxfield. Hidden gems is the one view
 with nothing to pick: it draws the whole format's rare-but-concentrated cards at

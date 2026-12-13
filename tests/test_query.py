@@ -1845,7 +1845,7 @@ def test_the_lands_are_named_whether_or_not_a_deck_runs_them(tmp_path, built_gra
 
 
 def test_a_pilots_record_is_every_result_newest_first(tmp_path, snapshot_dir, built_graph):
-    # Issue #329: the record table's rows. Each is one deck at one event, with what a
+    # Issue #329: the record's rows. Each is one deck at one event, with what a
     # reader asks of a result: where, when, on what, how it finished and in what
     # field, and which list. Read off the fixture's own decks.json.
     conn = built_graph(tmp_path, snapshot_dir)

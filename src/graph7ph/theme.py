@@ -485,7 +485,7 @@ a[data-opens]:hover {{ text-decoration: underline; }}
    tiles, the caption, and the one table.
 
    A subject's page opens with its name in the display face, a one-line descriptor
-   and four tiles. A tile is a small card: what the figure is in the control-label
+   and four tiles (a pilot's has none, #411). A tile is a small card: what the figure is in the control-label
    role (`.tile-label`, set with `.t-control-label` above), the figure in the display
    face, and a quiet note under it. Four across, two across at 640px and under. */
 /* The space under the tiles is padding and not a margin: the block Gradio sets the
@@ -809,6 +809,134 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   }}
 }}
 
+/* A pilot's Finishes card (#411): a dot an event beside the panel that answers a
+   dot, the chart taking the room and the panel a set column. The chart is placed by
+   what its markup states, as the standings' track is: the chart's `--n` events, a
+   dot's or a year's place among them (`--at`) and the share of the field a dot or
+   a line is as high as (`--score`). The plot keeps 10px clear above the top line
+   and under the bottom one, so a win and a last place are whole dots inside it.
+   The plot takes its whole side of the card at any number of events (the owner's
+   look of 2026-12-13): capped by its dots, four events sat in a third of the box. */
+.finishes {{
+  display: grid; grid-template-columns: minmax(0, 1fr) 18rem; gap: 0 1.5rem;
+  margin-top: 0.9rem; align-items: start;
+}}
+.fin-chart {{ padding-left: 4.4rem; }}
+.fin-ytitle, .fin-xtitle {{
+  font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--text-mute);
+}}
+.fin-ytitle {{ margin: 0 0 0.5rem -4.4rem; }}
+.fin-xtitle {{ text-align: center; margin-top: 0.15rem; }}
+.fin-plot {{
+  position: relative; isolation: isolate; height: 280px;
+  border-left: 1px solid var(--text-mute); border-bottom: 1px solid var(--text-mute);
+}}
+/* A deck with no finish on record has a row of its own under the axis (ADR 0024),
+   and the plot makes the room for it only where there is one. */
+.fin-plot.has-unplaced {{ margin-bottom: 34px; }}
+.fin-grid {{
+  position: absolute; left: 0; right: 0; height: 0;
+  bottom: calc(10px + var(--score) * (100% - 20px));
+  border-top: 1px solid var(--border); pointer-events: none;
+}}
+.fin-grid.quarter {{ border-top-style: dotted; }}
+.fin-grid.none {{ bottom: -24px; border-top-style: dashed; }}
+.fin-grid i {{
+  position: absolute; right: calc(100% + 0.6rem); top: 0; transform: translateY(-50%);
+  white-space: nowrap; font-style: normal; font-size: 12px; color: var(--text-mute);
+}}
+/* Where a year starts: a dashed rule up the plot and a tick under the axis. */
+.fin-rule, .fin-tick {{
+  position: absolute; left: calc(var(--at) / var(--n) * 100%); width: 0;
+}}
+.fin-rule {{ top: 0; bottom: 0; border-left: 1px dashed var(--border); pointer-events: none; }}
+.fin-tick {{ top: 100%; height: 7px; border-left: 1px solid var(--text-mute); }}
+/* A dot is a button, drawn at 11px (`--d`) and answering a pointer over 25px. The
+   wider area is under every dot of the plot and not only under its own: over its
+   own, a dot's centre answered for the dot drawn after it wherever that one's
+   area reached it. So a dot is set by its corner with no transform, which would
+   make it a layer of its own and carry the area up with it, and the selected
+   dot, raised over its neighbours, has none. The margin is stated because Gradio
+   gives a button in an HTML block 4px under it (`.prose button`), which drew a
+   dot 4px over its place.
+   A dot at a major event is a diamond: the same square, turned on its corner. A
+   part of the dot is turned and not the dot, for the reason above, and the ring
+   of a dot under the pointer or selected (`--ring`) goes round that part. */
+.fin-dot {{
+  --d: 11px;
+  position: absolute; left: calc((var(--at) + 0.5) / var(--n) * 100% - var(--d) / 2);
+  bottom: calc(10px + var(--score) * (100% - 20px) - var(--d) / 2);
+  width: var(--d); height: var(--d); min-width: 0; margin: 0; padding: 0; border: 0;
+  border-radius: 999px; cursor: pointer; background: var(--c); box-shadow: var(--ring, none);
+}}
+.fin-dot::after {{ content: ""; position: absolute; inset: -7px; z-index: -1; }}
+.fin-dot.unplaced {{
+  bottom: calc(-24px - var(--d) / 2); background: transparent; border: 1.5px solid var(--c);
+}}
+.fin-dot.major {{ background: transparent; box-shadow: none; }}
+.fin-dot.major::before {{
+  content: ""; position: absolute; inset: 0; border-radius: 1px;
+  background: var(--c); box-shadow: var(--ring, none); transform: rotate(45deg);
+}}
+.fin-dot:hover {{ --ring: 0 0 0 3px var(--surface), 0 0 0 4px var(--text-mute); }}
+.fin-dot.picked {{ --ring: 0 0 0 3px var(--surface), 0 0 0 5px var(--text); z-index: 1; }}
+.fin-dot.picked::after {{ content: none; }}
+.fin-years {{ position: relative; height: 1.6rem; margin-top: 0.35rem; }}
+.fin-year {{
+  position: absolute; left: calc(var(--at) / var(--n) * 100%); transform: translateX(-50%);
+  font-size: 13px; font-weight: 600; color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}}
+.fin-key {{ margin-top: 0.6rem; }}
+.fin-key .key-dot.major {{
+  width: 8px; height: 8px; margin: 0 2px; border-radius: 1px;
+  background: var(--text-mute); transform: rotate(45deg);
+}}
+.fin-panel {{ min-width: 0; border-left: 1px solid var(--border); padding-left: 1.25rem; }}
+.finishes .facts a {{ color: var(--accent-bright); text-decoration: none; }}
+.finishes .facts a:hover {{ text-decoration: underline; }}
+.fin-step {{
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+  margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--border);
+}}
+.fin-step button {{
+  margin: 0; padding: 0.3rem 0.7rem; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px;
+  cursor: pointer;
+}}
+/* A step with nowhere to go loses its fill and keeps its ink whole: faded on the
+   well, as a disabled button is by default, "Newer" measured 2.05:1. */
+.fin-step button:disabled {{
+  background: transparent; color: var(--text-mute); opacity: 1; cursor: default;
+}}
+.fin-at {{ font-size: 13px; color: var(--text-mute); font-variant-numeric: tabular-nums; }}
+/* One or two events are no chart: each event's facts in a block of its own, on the
+   card's own surface: the labels are in the muted ink, which misses AA on a well
+   (4.23:1, design doc §2). */
+.finishes.few {{
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 22rem)); gap: 0.75rem;
+}}
+.few .fin-facts {{
+  border: 1px solid var(--border); border-radius: 10px;
+  padding: 0.75rem 1rem 0.9rem;
+}}
+/* On a narrow screen the panel goes under the chart, as a graph's does. */
+@media (max-width: {GRAPH_STACK_PX}px) {{
+  .finishes {{ grid-template-columns: minmax(0, 1fr); gap: 1rem 0; }}
+  .fin-panel {{
+    border-left: 0; padding-left: 0; border-top: 1px solid var(--border);
+    padding-top: 0.85rem;
+  }}
+  /* Room at the right for the ring round the newest dot, which is selected first
+     and stands at the plot's edge: the block the card is set in cuts off what
+     runs past it. */
+  .fin-chart {{ padding-left: 3.9rem; padding-right: 10px; }}
+  .fin-ytitle {{ margin-left: -3.9rem; }}
+  .fin-plot {{ height: 220px; }}
+  .fin-dot {{ --d: 9px; }}
+}}
+
 /* The results stack wraps a view's insight cards and is toggled as a whole: hidden
    before a Draw (so the view opens as controls over empty ground, the guidance living
    in the control's help text, not a row of duplicated "nothing yet" cards), shown once
@@ -1074,7 +1202,7 @@ footer {{ display: none !important; }}
 
 /* And the floating "Plot" chip Gradio draws over a `gr.Plot`, the same furniture one
    level down: it names the component's type over a card the app has already titled in
-   its own type ("Performance over time"), so it says nothing the reader does not have.
+   its own type ("Adoption over time"), so it says nothing the reader does not have.
    Retired rather than recoloured, which is the other way it could go: the chip sits on
    the well surface, where `--text-mute` is 4.23:1, the one text in the shipped theme
    that missed WCAG AA in the #118 acceptance pass. Scoped to the cards, so a label on
@@ -1550,6 +1678,36 @@ def preview_tags() -> str:
 # The frame lets the newly shown tab lay out first, or the measurement is still zero.
 RESIZE_PLOTS_JS = """
 () => { requestAnimationFrame(() => window.dispatchEvent(new Event('resize'))); }
+"""
+
+
+# A pilot's Finishes card (issue #411), as the card's own script (`js_on_load`): a
+# click on a dot, or a step along the dots, shows that event's facts in the panel.
+# The card's markup has its newest event selected, and a pick of another pilot
+# writes that markup over whatever this script had selected (measured on Gradio
+# 6.32, and held by `tests/test_explorer_page.py`), so nothing here resets it.
+FINISHES_JS = """
+const dots = () => [...element.querySelectorAll('.fin-dot')];
+const pick = (dot) => {
+  const all = dots(), now = all.indexOf(dot);
+  all.forEach((other) => other.classList.toggle('picked', other === dot));
+  element.querySelectorAll('.fin-panel .fin-facts').forEach((facts) => {
+    facts.hidden = facts.dataset.deck !== dot.dataset.deck;
+  });
+  element.querySelector('.fin-at').textContent = (now + 1) + ' of ' + all.length;
+  const [older, newer] = element.querySelectorAll('.fin-step button');
+  older.disabled = now === 0;
+  newer.disabled = now === all.length - 1;
+};
+element.addEventListener('click', (event) => {
+  const dot = event.target.closest('.fin-dot');
+  if (dot) return pick(dot);
+  const step = event.target.closest('.fin-step button');
+  if (!step) return;
+  const all = dots();
+  pick(all[all.findIndex((other) => other.classList.contains('picked'))
+           + Number(step.dataset.step)]);
+});
 """
 
 

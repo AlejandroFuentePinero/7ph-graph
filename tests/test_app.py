@@ -51,8 +51,7 @@ from graph7ph.app import (
     _PILOTS_TAB,
     _PRIVACY_NOTE,
     _between_line_polys,
-    _performance_caption,
-    _performance_figure,
+    _career_figure,
     _masthead_html,
     _provenance_html,
     _leaderboard_html,
@@ -227,7 +226,7 @@ def test_faq_tab_is_last_with_linked_boxes_for_each_headline_metric(tmp_path, sn
     # The three graph views joined the list in #142's review pass: each prints a rate
     # whose denominator appeared on no surface at all. The archetype timeline was already
     # covered at that point; it is listed here because nothing else pinned its name.
-    for metric in ("Meta share", "Metagame landscape", "Performance over time",
+    for metric in ("Meta share", "Metagame landscape", "Finishes",
                    "Head-to-head", "Adoption over time", "Hidden gem",
                    "Player leaderboard", "Finishes over time", "Usage", "Co-occurrence",
                    "Archetype affinity"):
@@ -533,18 +532,15 @@ def test_a_graph_caption_counts_what_the_picture_holds_and_reduces_to_the_singul
         (caption,) = _graph_captions(view, values, Subgraph(nodes=list(nodes), edges=[]))
         return re.sub(r"<[^>]+>", "", caption)
 
-    alone = {"pilot": "p", "pilot2": None}
-    assert said("pilot_neighbourhood", alone, Node("event:a", "A", "Event")).startswith(
-        "1 event, ")
-    assert said("pilot_neighbourhood", alone, Node("event:a", "A", "Event"),
-                Node("event:b", "B", "Event"), Node("deck:d", "D", "Deck")).startswith(
-        "2 events, ")
+    alone, pair = {"pilot": "p", "pilot2": None}, {"pilot": "p", "pilot2": "q"}
     assert said("pilot_affinity", alone, Node("arch:a", "A", "Archetype")).startswith(
         "1 archetype, ")
     # A head-to-head draws only the events both played, and says so.
-    assert said("pilot_neighbourhood", {"pilot": "p", "pilot2": "q"},
-                Node("event:a", "A", "Event")) == (
+    assert said("pilot_neighbourhood", pair, Node("event:a", "A", "Event")) == (
         "1 event both pilots played, with each pilot's deck and finish.")
+    assert said("pilot_neighbourhood", pair, Node("event:a", "A", "Event"),
+                Node("event:b", "B", "Event"), Node("deck:d", "D", "Deck")).startswith(
+        "2 events both pilots played, ")
 
 
 def test_a_name_in_a_graph_caption_is_escaped():
@@ -584,12 +580,75 @@ def test_the_neighbourhood_explains_a_decided_placement_only_where_one_is_drawn(
     marked = Subgraph(nodes=[Node("event:e", "E", "Event"),
                              *sub("5th", f"12th{numfmt.IMPUTED_MARK}").nodes], edges=[])
     held, legend = _graph_captions(
-        "pilot_neighbourhood", {"pilot": "p", "pilot2": None}, marked)
+        "pilot_neighbourhood", {"pilot": "p", "pilot2": "q"}, marked)
     assert "1</span> event" in held and "worked out" not in held
     assert note in legend
 
 
-def test_a_drawn_neighbourhood_carries_the_decided_mark_and_its_legend(
+def test_a_drawn_pilot_page_states_the_average_of_a_pilot_with_two_scored_years(
+    tmp_path, snapshot_dir
+):
+    # Issue #411: the Finishes subtitle carries the figure the Performance caption
+    # stated until then, through the app's own draw. Worked by hand on the fixture's
+    # pilot, given a 2024 beside their 2025. In 2025, 5th of 19 and 12th of 31 beat
+    # 0.778 and 0.633 of their fields, a mean of 0.706 over two events. In 2024, 4th
+    # of 11 and 7th of 11 beat 0.7 and 0.4, a mean of 0.55 over two. Weighted by
+    # events that is (0.706 * 2 + 0.55 * 2) / 4 = 0.628, so 63%.
+    import shutil
+
+    snap = tmp_path / "snap"
+    shutil.copytree(snapshot_dir, snap)
+    decks = json.loads((snap / "decks.json").read_text())
+    template = next(d for d in decks if d["pilot"] == "Jordan C")
+    for event, placement, month in (("Autumn24", 4, "04"), ("Spring24", 7, "10")):
+        decks.append({**template, "deckId": f"x-{event}",
+                      "name": f"{placement}th Jordan C - Grixis - {event}",
+                      "event": event, "eventId": f"evt_{event.lower()}", "eventSize": 11,
+                      "placement": placement, "placementNorm": (placement - 1) / 10,
+                      "createdAt": f"2024-{month}-01T00:00:00+00:00"})
+    _write_covered(snap, decks)
+
+    demo = _built_demo(tmp_path / "app", snap)
+    draw = next(dep.fn for dep in demo.fns.values()
+                if getattr(dep.fn, "__name__", "") == "draw_pilots")
+    card = re.sub(r"<[^>]+>", "", draw("pilot_overview", "Jordan C")[2]["value"])
+
+    assert "4 events. Finishes ahead of 63% of the field on average." in card
+
+
+def test_a_drawn_pilot_page_draws_a_diamond_at_the_pilots_major_event_and_no_other(
+    tmp_path, snapshot_dir
+):
+    # The fixture's pilot holds a field of 19 and one of 31. Given two more events,
+    # one in a field of 65 and one in a field of 11, the page is a chart of four
+    # dots, and the one event over the leaderboard's 64 is the diamond.
+    import shutil
+
+    snap = tmp_path / "snap"
+    shutil.copytree(snapshot_dir, snap)
+    decks = json.loads((snap / "decks.json").read_text())
+    template = next(d for d in decks if d["pilot"] == "Jordan C")
+    for event, field, month in (("Big24", 65, "04"), ("Small24", 11, "10")):
+        decks.append({**template, "deckId": f"x-{event}",
+                      "name": f"4th Jordan C - Grixis - {event}",
+                      "event": event, "eventId": f"evt_{event.lower()}", "eventSize": field,
+                      "placement": 4, "placementNorm": 3 / (field - 1),
+                      "createdAt": f"2024-{month}-01T00:00:00+00:00"})
+    _write_covered(snap, decks)
+
+    demo = _built_demo(tmp_path / "app", snap)
+    draw = next(dep.fn for dep in demo.fns.values()
+                if getattr(dep.fn, "__name__", "") == "draw_pilots")
+    card = draw("pilot_overview", "Jordan C")[2]["value"]
+
+    dots = re.findall(r"<button[^>]*class='(fin-dot[^']*)'[^>]*aria-label='([^']*)'", card)
+    assert len(dots) == 4
+    assert [name for classes, name in dots if "major" in classes.split()] == [
+        "Big24, 4 / 65, major event"]
+    assert "Major event (1)" in card
+
+
+def test_a_drawn_pilot_page_carries_the_decided_mark_and_its_legend(
     tmp_path, snapshot_dir
 ):
     # AC (#199): the whole path, record to rendered card, through the app's own draw
@@ -611,15 +670,16 @@ def test_a_drawn_neighbourhood_carries_the_decided_mark_and_its_legend(
     demo = _built_demo(tmp_path / "app", tmp_path / "snapshot")
     draw = next(dep.fn for dep in demo.fns.values()
                 if getattr(dep.fn, "__name__", "") == "draw_pilots")
-    # A pilot pick fans out to three plots; the neighbourhood graph is the third
-    # value back (subject line, results stack, neighbourhood, ...).
+    # A pilot pick draws the head, the Finishes card and the affinity graph (#411);
+    # the card is the third value back (head, results stack, finishes, affinity).
     card = draw("pilot_overview", "Jordan C")[2]["value"]
 
-    assert f"12th{numfmt.IMPUTED_MARK}" in card    # the rank reads as decided
+    assert "<div class='t-result-title'>Finishes</div>" in card
+    assert f"12{numfmt.IMPUTED_MARK} / 31" in card   # the rank reads as decided
     assert "a number this project worked out" in card  # and the card says what that means
     # Jordan C's other deck is the source's own 5th, and it stays unmarked, so the mark
     # separates the two rather than labelling every rank on the card.
-    assert f"5th{numfmt.IMPUTED_MARK}" not in card
+    assert "5 / 19" in card and f"5{numfmt.IMPUTED_MARK}" not in card
 
 
 def test_a_state_message_reads_in_the_app_type_not_an_inline_styled_div():
@@ -861,134 +921,18 @@ def _performance_cell(year, mean_norm, events, half=0.1):
     )
 
 
-def test_a_refused_year_at_the_end_of_a_career_is_an_empty_tick_not_a_missing_year():
-    # A pilot who played four years but could only be averaged in two. The thin years
-    # here are the first and the last, which is where they usually fall: a one-event
-    # year is overwhelmingly the year someone arrived or left. The chart used to span
-    # only the averaged years, so both ends vanished and it claimed a two-year career
-    # (issue #101). Every year the pilot played is now a tick; the refused ones carry
-    # no point and no label, so the line breaks across them instead of bridging.
-    series = Series(cells=[
-        _performance_cell(2023, None, 1),
-        _performance_cell(2024, 0.4, 3),
-        _performance_cell(2025, 0.2, 5),
-        _performance_cell(2026, None, 1),
-    ])
-    trace = _performance_figure("Ada L", series).data[0]
-
-    assert trace.x == (2023, 2024, 2025, 2026)  # numeric years on a linear axis
-    # The score inverts the finish (1 is a win), and a refused year plots as a null.
-    assert trace.y == (None, 0.6, 0.8, None)
-    assert trace.text == ("", "3 ev", "5 ev", "")
-
-
-def test_a_year_the_pilot_sat_out_still_holds_the_axis_open():
-    # The series covers only the years the pilot played, so a year they skipped has no
-    # cell at all. It still gets a tick, or 2024 and 2026 would sit adjacent and read
-    # as consecutive seasons.
-    series = Series(cells=[
-        _performance_cell(2024, 0.4, 3),
-        _performance_cell(2026, 0.2, 2),
-    ])
-    trace = _performance_figure("Ada L", series).data[0]
-
-    assert trace.x == (2024, 2025, 2026)
-    assert trace.y == (0.6, None, 0.8)
-
-
-def test_a_refused_year_is_captioned_and_a_sat_out_year_is_not():
-    # Both leave an empty tick, so without the caption the chart re-creates the very
-    # conflation the tool was changed to end: 2023 (the pilot turned up once) would
-    # read exactly like 2025 (the pilot did not play). The caption sits under the
-    # axis, so it can never be read as a position on the score.
-    series = Series(cells=[
-        _performance_cell(2023, None, 1),
-        _performance_cell(2024, 0.4, 3),
-        _performance_cell(2026, None, 0),
-    ])
-    # The refused-year captions sit under the axis (yref="paper"); the midpoint
-    # reference-line label rides the y-axis, so filter to the captions this test is about.
-    captions = {
-        (a.x, a.text) for a in _performance_figure("Ada L", series).layout.annotations
-        if a.yref == "paper"
-    }
-
-    # 2025 has no cell at all (sat out), so it gets a tick and no caption.
-    # "none counted" rather than "unscored" (#142): a year whose only events published a
-    # bracket was scored by the source, just not at anything this chart's mean can read.
-    assert captions == {(2023, "1 ev, too thin"), (2026, "played, none counted")}
-
-
-def test_every_drawn_year_carries_its_interval_beside_the_point():
-    # The finding #175 exists for: the movement between these points is noise, so the
-    # honest content of the chart is each year's value and how settled it is. The
-    # interval is drawn on the surface, not left to the FAQ, and it is flipped with the
-    # score, so the raw low bound (the better finish) becomes the upper whisker. 2024's
-    # interval is clamped at a win (raw 0.0 to 0.4), which is what makes the two arms
-    # different lengths and shows the flip is not a symmetric half-width in disguise.
-    series = Series(cells=[
-        _performance_cell(2024, 0.1, 2, half=0.3),
-        _performance_cell(2025, 0.5, 8, half=0.15),
-        _performance_cell(2026, None, 1),
-    ])
-    bars = _performance_figure("Ada L", series).data[0].error_y
-
-    assert bars.type == "data" and bars.symmetric is False
-    assert bars.array == pytest.approx([0.1, 0.15, None])       # up to the better bound
-    assert bars.arrayminus == pytest.approx([0.3, 0.15, None])  # down to the worse one
-
-
-def test_performance_markers_grow_with_the_events_behind_each_year():
-    # A two-event mean and a twenty-event one sit on the same line; the ring's size
-    # carries the sample size so the eye discounts the thin year without hovering.
-    series = Series(cells=[
-        _performance_cell(2024, 0.4, 2),
-        _performance_cell(2025, 0.4, 25),
-    ])
-    sizes = _performance_figure("Ada L", series).data[0].marker.size
-
-    assert sizes[1] > sizes[0]  # the 25-event year draws a broader ring than the 2-event one
-
-
-def test_performance_caption_states_the_field_share_and_the_sample():
-    # The flat axis is silent on the standing, so the caption states it: the mean
-    # score weighted by events, as the share of the field beaten, with the sample.
-    caption = _performance_caption(Series(cells=[
+def test_a_pilots_career_figure_is_the_mean_score_weighted_by_events():
+    # What the Finishes card's subtitle states (issue #411), worked out as the
+    # Performance caption worked it out until then: the mean score over every scored
+    # year, weighted by that year's events, as the share of the field beaten.
+    figure = _career_figure(Series(cells=[
         _performance_cell(2024, 0.4, 2),   # score 0.6
         _performance_cell(2025, 0.2, 8),   # score 0.8
         _performance_cell(2026, None, 1),  # refused, not in the mean
     ]))
 
-    # Weighted mean score = (0.6*2 + 0.8*8) / 10 = 0.76, rounded to a whole percent, and
-    # the caption's one highlighted figure, so the eye lands on it; the sample closes
-    # the sentence (the caption rule, #329, where a dot used to join it on).
-    assert "<span class='figure'>76%</span>" in caption
-    assert "over 10 events in 2 scored years." in caption
-    # One claim and one qualifier, and nothing else (§14, #156): the two readings this
-    # caption used to trail (that the movement between years is noise, and that this
-    # population is not the leaderboard's) are the FAQ's now, so the tail holds one clause.
-    assert "·" not in caption and caption.count("class='figure'") == 1
-    assert "not a slump" not in caption
-    assert "leaderboard" not in caption
-
-
-def test_a_leading_refused_year_does_not_stretch_the_axis():
-    # A leading refused year is a null-only point that draws no marker, but its refusal
-    # caption is anchored to the x-axis. On a category axis the numeric-string year lands
-    # at the linear coordinate 2024, off the category slots, dragging autorange out to it
-    # so the real markers crush to one edge and the caption strands at the other. A linear
-    # year axis with a pinned range puts caption and markers on one bounded scale.
-    fig = _performance_figure("Ada L", Series(cells=[
-        _performance_cell(2024, None, 1),
-        _performance_cell(2025, 0.4, 3),
-        _performance_cell(2026, 0.2, 5),
-    ]))
-
-    assert fig.layout.xaxis.type == "linear"
-    assert fig.layout.xaxis.range == (2023.5, 2026.5)  # bounded to the years, no blowup
-    # The refusal caption sits at its real year, inside the range, not flung past it.
-    thin = next(a for a in fig.layout.annotations if a.text == "1 ev, too thin")
-    assert thin.x == 2024
+    # Weighted mean score = (0.6*2 + 0.8*8) / 10 = 0.76, rounded to a whole percent.
+    assert figure == "76%"
 
 
 def test_every_range_control_is_one_plain_strip_with_no_instruction_and_no_tint():
@@ -1192,9 +1136,6 @@ def test_a_chart_title_is_a_page_heading_not_plotly_font_inside_the_image():
     assert "Pilot performance: Ada L" in heading
 
     figures = [
-        _performance_figure("Ada L", Series(cells=[
-            _performance_cell(2024, 0.4, 3),
-        ])),
         _trend_figure(_meta_series(("aggro", 2024, 0.3)), {"aggro"}),
         _adoption_figure([("Sol Ring", Series(cells=[
             AdoptionCell(year=2024, count=30, share=0.03, year_total=1000),
@@ -1220,10 +1161,7 @@ def test_chart_gridlines_and_axes_ride_the_design_tokens_not_a_stray_grey():
     # token, and the `#9ca3af` the theme-neutral era set the font to is gone. Read
     # off the figure the chart actually draws, so a regression to a hardcoded grey
     # trips this.
-    fig = _performance_figure("Ada L", Series(cells=[
-        _performance_cell(2024, 0.4, 3),
-        _performance_cell(2025, 0.2, 5),
-    ]))
+    fig = _trend_figure(_meta_series(("aggro", 2024, 0.3), ("aggro", 2025, 0.2)), {"aggro"})
 
     assert fig.layout.xaxis.gridcolor == theme.TOKENS["border"]
     assert fig.layout.yaxis.gridcolor == theme.TOKENS["border"]
@@ -1241,9 +1179,6 @@ def test_chart_chrome_is_set_in_the_app_face_not_plotly_default():
     # as part of the page. Asserted on every figure the app draws, since the styling
     # they share is the only place this can be set once.
     figures = [
-        _performance_figure("Ada L", Series(cells=[
-            _performance_cell(2024, 0.4, 3),
-        ])),
         _trend_figure(_meta_series(("aggro", 2024, 0.3)), {"aggro"}),
         _adoption_figure([("Sol Ring", Series(cells=[
             AdoptionCell(year=2024, count=30, share=0.03, year_total=1000),
@@ -1260,15 +1195,12 @@ def test_every_charts_hover_box_is_set_in_the_app_face_and_tokens():
     # the colour of the trace under it, outlines and letters it in whichever of dark
     # grey and white contrasts with that, and sets it in Arial whatever the figure's
     # own font is. The running page holds the drawn box for the chart Meta opens on
-    # (`tests/test_explorer_page.py`); this holds what all seven charts ask for.
+    # (`tests/test_explorer_page.py`); this holds what all six charts ask for.
     figures = [
         _trend_figure(_meta_series(("aggro", 2024, 0.3)), {"aggro"}),
         _adoption_figure([("Sol Ring", Series(cells=[
             AdoptionCell(year=2024, count=30, share=0.03, year_total=1000),
         ]))]),
-        _performance_figure("Ada L", Series(cells=[
-            _performance_cell(2024, 0.4, 3),
-        ])),
         _race_figure(*_race_figure_args()),
         _landscape_figure(_landscape_cells(("grixis", 30, 0.45), ("storm", 20, 0.4))),
         _head_to_head_figure("Ada L", "Bob C", Series(cells=[
@@ -1326,9 +1258,9 @@ def test_observation_markers_carry_a_surface_ring_over_a_thin_dashed_join():
     # points, hollow observation markers, and the markers gain a 2px surface ring
     # so two that overlap do not muddy into each other. The ring is the surface
     # colour filling the marker; the series colour is its 2px outline.
-    trace = _performance_figure("Ada L", Series(cells=[
-        _performance_cell(2024, 0.4, 3),
-    ])).data[0]
+    trace = _adoption_figure([("Sol Ring", Series(cells=[
+        AdoptionCell(year=2024, count=30, share=0.03, year_total=1000),
+    ]))]).data[0]
 
     assert trace.line.dash == "dash"  # joins points, asserts no trend (ADR 0013)
     assert trace.line.width == 1  # thin
@@ -1365,9 +1297,6 @@ def test_the_markers_that_sit_on_a_tinted_fill_drop_their_opaque_ring():
     assert marker_fills(_archetype_timeline_figure(
         "Storm", None, _timeline_points((1, 0.4, 1), (2, 0.6, 2)),
     )) == surface
-    assert marker_fills(_performance_figure("Ada L", Series(cells=[
-        _performance_cell(2024, 0.4, 3),
-    ]))) == surface
     assert marker_fills(_landscape_figure(_landscape_cells(
         ("grixis", 30, 0.45), ("storm", 20, 0.4),
     ))) == surface
@@ -1738,7 +1667,7 @@ def test_the_landscape_keeps_the_half_way_reference_line_in_frame():
 
 
 def test_every_chart_that_reads_finishes_against_the_middle_draws_one_neutral_line():
-    # The 0.5 line is the one thing three captions ask a reader to read a dot against,
+    # The 0.5 line is the one thing two captions ask a reader to read a dot against,
     # and drawn in the dimmest ink in the set it was the quietest mark on the chart. It
     # moves up the neutral ramp, off the token rather than a stray hex.
     #
@@ -1748,9 +1677,6 @@ def test_every_chart_that_reads_finishes_against_the_middle_draws_one_neutral_li
     # eight slots at once. §5-6 spends colour on entities and refuses a ninth hue, so a
     # line that names no entity stays neutral and gets visible by brightness instead.
     figures = [
-        _performance_figure("Ada L", Series(cells=[
-            _performance_cell(2024, 0.4, 3), _performance_cell(2025, 0.2, 5),
-        ])),
         _landscape_figure(_landscape_cells(
             ("storm", 30, 0.2), ("oracle", 20, 0.25), ("grixis", 10, 0.3),
         )),
@@ -3373,7 +3299,7 @@ def test_the_race_draws_a_line_per_pilot_in_its_own_hue_broken_where_a_window_is
     # that only connects observations, hollow markers whose size is the majors behind
     # each point, and a direct hue per pilot from the shared eight (§5). A window under
     # the floor is a gap, not a bridged point: the tool withheld the value, so the line
-    # breaks over it exactly as a refused year breaks the performance chart.
+    # breaks over it.
     series = _race_series(
         ("ace", 0.78, 12, [(None, 1), (0.70, 4), (0.72, 6), (0.75, 8), (0.76, 9)]),
         ("rival", 0.74, 9, [(0.66, 2), (0.68, 3), (0.71, 5), (0.70, 6), (0.72, 7)]),
@@ -3490,8 +3416,8 @@ def test_the_race_caption_states_the_cut_and_what_a_score_is_measured_on():
     # A headline and one qualifier (§14, #156): that it draws a few lines out of a much
     # larger field (so the eight are a cut, not the whole story), and what a score is
     # measured on, which is the chart's strongest assumption and invisible in the
-    # picture. Stated in the same field-standing form the landscape and performance
-    # captions use, the reading in the accent and the sample quiet behind it.
+    # picture. Stated in the same field-standing form the landscape's caption
+    # uses, the reading in the accent and the sample quiet behind it.
     #
     # The two clauses this used to trail are gone because the picture already carries
     # them: the faint layer is a named legend entry, and what a point counts is the
@@ -3560,13 +3486,14 @@ def test_the_bracket_only_rule_is_defined_once_and_pointed_at():
 
     finish = answers["faq-finish"]
     assert "top eight" in finish
-    for surface in ("landscape", "archetype timeline", "performance chart",
+    for surface in ("landscape", "archetype timeline", "average on a pilot's page",
                     "player leaderboard"):
         assert surface in finish, surface
-    # And the two that keep those events are named as keeping them, since "every chart"
-    # would be wrong: the head-to-head plots single placements and the gems compare
-    # within one event.
-    assert "head-to-head" in finish and "hidden gems" in finish
+    # And the three that keep those events are named as keeping them, since "every
+    # chart" would be wrong: a pilot's Finishes and the head-to-head plot single
+    # placements (the Finishes chart since #411) and the gems compare within one event.
+    assert "Three charts keep them" in finish
+    assert "Finishes chart" in finish and "head-to-head" in finish and "hidden gems" in finish
 
     for eid in ("faq-landscape", "faq-archetype-timeline", "faq-performance",
                 "faq-race"):
@@ -3581,11 +3508,11 @@ def test_the_faq_says_what_each_surfaces_interval_covers_and_what_it_leaves_unse
     # when it clears chance. Asserted on the claims, not on the phrasing around them.
     answers = {eid: a for eid, _, _, a in _FAQ_ENTRIES}
 
+    # The pilot page no longer draws a yearly mean or its bar (#411), so its entry
+    # says nothing of intervals or of a line's shape: there is no line to misread.
     performance = answers["faq-performance"]
-    assert "90%" in performance
-    # The permutation test is why the movement is not a reading the chart offers.
-    assert "shuffling" in performance.lower()
-    assert "slump" in performance
+    assert "90%" not in performance and "error bar" not in performance
+    assert "slump" not in performance
 
     # The landscape's "how settled is it" half is its own sibling entry (#142), the shape
     # `faq-race-certainty` and `faq-gems-certainty` already had, so `faq-landscape` is
@@ -3596,6 +3523,33 @@ def test_the_faq_says_what_each_surfaces_interval_covers_and_what_it_leaves_unse
 
     timeline = answers["faq-archetype-timeline"]
     assert "coin" in timeline
+
+
+def test_the_faq_says_how_a_pilots_average_is_worked_out_and_how_to_read_a_dot():
+    # Issue #411: the yearly chart, its bars and the warning about its line left the
+    # pilot page, so the entry is about what is on it: the subtitle's figure and a
+    # dot's height. Asserted on the claims, not on the phrasing around them.
+    entries = {eid: (q, a) for eid, _, q, a in _FAQ_ENTRIES}
+    question, answer = entries["faq-performance"]
+
+    assert "Performance over time" not in question and "Finishes" in question
+    # How the figure is worked out: over the scored years, weighted by events, from
+    # events that published full standings, behind the two floors of two.
+    assert "weighted by its events" in answer
+    assert "full standings" in answer
+    assert "at least two such events" in answer and "at least two such years" in answer
+    # How to read a dot: one event, as high as the share of the field it beat, a
+    # single placement, and never placed where no finish is on record.
+    assert "share of the field" in answer and "one real placement" in answer
+    assert "no finish on record" in answer
+    # What a diamond is: a major event, by the leaderboard's own bar.
+    assert f"A diamond is a major event, one with a field over {MAJOR_FIELD_SIZE}" in answer
+    # And that this is not the leaderboard's measure, with how far apart they land.
+    assert "player leaderboard" in answer and "{rank_gap} places apart" in answer
+    assert "{leaderboard_pilots} pilots" in answer
+    # The leaderboard's own answer points back at this one by what it is now called.
+    assert "see the Finishes question above" in dict(
+        (eid, a) for eid, _, _, a in _FAQ_ENTRIES)["faq-race"]
 
 
 def test_the_faq_states_the_gem_rule_the_luck_in_it_and_why_nothing_is_filtered():
@@ -4479,7 +4433,7 @@ def test_each_chart_is_headed_with_the_way_to_how_it_is_measured():
         "Metagame landscape": "faq-landscape",
         "Finishes over time": "faq-archetype-timeline",
         "Adoption over time": "faq-adoption",
-        "Performance over time": "faq-performance",
+        "Finishes": "faq-performance",
         "Head-to-head timeline": "faq-head-to-head",
         "Score over time": "faq-race",
     }

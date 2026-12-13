@@ -47,9 +47,9 @@ contrast pass and the findings further down are from the two-width run of #118.
 | `gems-drawn` | The whole format's gems, drawn on open |
 | `pilots-nothing-picked` | Pilots before a pick |
 | `pilots-running` | Mid-query: the progress feedback while a pick draws (a Draw, until #328) |
-| `pilots-overview` | A pilot's neighbourhood, archetype affinity and performance |
-| `pilots-node-details` | A deck node clicked: its facts in the panel beside the graph, and its Moxfield link |
-| `pilots-thin-history` | A pilot with too little history to average: the refusal |
+| `pilots-overview` | A pilot's finishes and archetype affinity (a neighbourhood, affinity and performance until #411) |
+| `pilots-node-details` | A deck node clicked: its facts in the panel beside the graph, and its Moxfield link (on the head-to-head since #411) |
+| `pilots-thin-history` | A pilot with too little history to average or to chart: the facts of each event (the refusal, until #411) |
 | `pilots-head-to-head` | A rivalry drawn |
 | `pilots-same-pilot` | The same pilot picked twice |
 | `pilots-never-met` | A pair who never met: the refusal |
