@@ -34,7 +34,7 @@ import plotly.graph_objects as pgo
 # Importing it fully at module load closes that window before launch, so the Trends
 # charts cannot lose the race on a cold start.
 
-from graph7ph import community, numfmt, palette, parts, theme
+from graph7ph import community, numfmt, palette, parts, prototype_395, theme  # PROTOTYPE #395
 from graph7ph.db import open_database
 from graph7ph.explore import RenderPlan, assess, dominant_kind
 from graph7ph.figures import figures_path
@@ -4880,7 +4880,10 @@ def build_app(artifact: Path) -> gr.Blocks:
                     # (`theme.FINISHES_JS`), so a selection asks the app nothing.
                     with gr.Group(elem_classes="insight-card"):
                         po_finishes_out = gr.HTML(padding=False, js_on_load=theme.FINISHES_JS)
-                    with gr.Group(elem_classes="insight-card"):
+                    # PROTOTYPE #395: the variants' own cards, and today's affinity
+                    # card on show under "today" alone.
+                    po_p395 = gr.HTML(padding=False)
+                    with gr.Group(elem_classes="insight-card p395g p395-today"):
                         po_af_out = gr.HTML(padding=True)
 
             # Head-to-head: two pilots, the second required, two plots (the pair's
@@ -4905,7 +4908,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                 # is the whole surface.
                 if not p:
                     hide = gr.update(visible=False)
-                    return hide, hide, gr.update(), gr.update()
+                    return hide, hide, gr.update(), gr.update(), gr.update()  # PROTOTYPE #395
                 conn = ladybug.Connection(db)
                 record = pilot_record(conn, p)
                 # A pilot short of two averageable years has no career figure, and
@@ -4916,12 +4919,16 @@ def build_app(artifact: Path) -> gr.Blocks:
                     career = None
                 return (
                     gr.update(
-                        value=parts.page_head(pilot_labels[p], _pilot_descriptor(record)),
+                        value=prototype_395.heads(  # PROTOTYPE #395
+                            conn, p, pilot_labels[p], _pilot_descriptor(record),
+                            record, pages),
                         visible=True,
                     ),
                     gr.update(visible=True),
-                    gr.update(value=_finishes_card(record, career, pages, majors)),
+                    gr.update(value=prototype_395.finishes(  # PROTOTYPE #395
+                        conn, p, record, pages, majors)),
                     gr.update(value=run_graph("pilot_affinity", {"pilot": p})),
+                    gr.update(value=prototype_395.cards(conn, p, record, pages)),  # PROTOTYPE #395
                 )
 
             def draw_head_to_head_view(a: str, b: str):
@@ -4949,7 +4956,8 @@ def build_app(artifact: Path) -> gr.Blocks:
                 return (subject, gr.update(visible=True), nb,
                         *draw_head_to_head(a, b), gr.update(visible=True))
 
-            po_outputs = [po_head, po_results, po_finishes_out, po_af_out]
+            po_outputs = [po_head, po_results, po_finishes_out, po_af_out,
+                          po_p395]  # PROTOTYPE #395
 
             def pilots_drawing(view, a, b):
                 # The step ahead of every draw, as on Cards: the running line (only
