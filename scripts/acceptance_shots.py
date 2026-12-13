@@ -305,10 +305,6 @@ def recipes() -> list[Shot]:
         pick(page, "Pilot", PILOT)
         drawn(page, settle=8000)
 
-    def pilots_node_details(page):
-        pilots_overview(page)
-        click_a_node(page)
-
     def pilots_thin_history(page):
         tab(page, "Pilots")
         pick(page, "Pilot", PILOT_THIN)
@@ -320,6 +316,10 @@ def recipes() -> list[Shot]:
         pick(page, "Pilot", PILOT_RIVAL)
         pick(page, "Second pilot (required)", PILOT_B)
         draw(page, settle=8000)
+
+    def pilots_node_details(page):
+        pilots_head_to_head(page)
+        click_a_node(page)
 
     def pilots_same_pilot(page):
         tab(page, "Pilots")
@@ -358,10 +358,10 @@ def recipes() -> list[Shot]:
         Shot("gems-drawn", "Hidden gems, the whole format's gems, drawn on open", gems),
         Shot("pilots-nothing-picked", "Pilots, nothing picked yet", pilots_nothing_picked),
         Shot("pilots-running", "Pilots, mid-query: progress while a pick draws", pilots_running),
-        Shot("pilots-overview", "Pilots, a pilot's neighbourhood, affinity and performance", pilots_overview),
-        Shot("pilots-node-details", "Pilots, a deck node clicked: its facts in the panel and its Moxfield link", pilots_node_details),
-        Shot("pilots-thin-history", "Pilots, a pilot with too little history to average (refusal)", pilots_thin_history),
+        Shot("pilots-overview", "Pilots, a pilot's finishes and affinity", pilots_overview),
+        Shot("pilots-thin-history", "Pilots, a pilot with too little history to average or to chart", pilots_thin_history),
         Shot("pilots-head-to-head", "Pilots, a rivalry drawn", pilots_head_to_head),
+        Shot("pilots-node-details", "Pilots, a deck node clicked: its facts in the panel and its Moxfield link", pilots_node_details),
         Shot("pilots-same-pilot", "Pilots, the same pilot picked twice", pilots_same_pilot),
         Shot("pilots-never-met", "Pilots, a pair who never met (refusal)", pilots_never_met),
         Shot("leaderboard", "Player leaderboard, the standings", leaderboard),
