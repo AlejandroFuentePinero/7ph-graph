@@ -565,6 +565,10 @@ _Amended 2026-12-14 (#422): Head-to-head is a head of three boxes over one card,
 "Finishes at shared events". The neighbourhood pair and the head-to-head timeline
 are no longer drawn. See "Two pilots' head-to-head (#422)"._
 
+_Amended 2026-12-15 (#433): a pair with three shared events or more also gets a
+second card under the Finishes card, "Running count at shared events". See "Two
+pilots' running count (#433)"._
+
 - **Two archetype tabs, two reader questions.** Meta and Archetypes (#145) are both
   about archetypes, so each states the question that is its own: Meta answers "who is
   played, over time", Archetypes answers "who wins". Each tab's lede carries its
@@ -2154,7 +2158,7 @@ a dated note of it.
 - **What is lost.** The picture of two pilots' events as one graph, every shared
   event's two finishes on screen at once as a table, and the timeline's range
   control. A simple timeline of whether the comparison turned is #398, built on this
-  page.
+  page. _Built 2026-12-15 (#433): see "Two pilots' running count (#433)"._
 
 ## A card's Usage card (#432)
 
@@ -2250,3 +2254,41 @@ on the side board). Eight earlier passages carry a dated note of it.
   no-regression baseline's cases and the bundle comparison script. The forced
   "too large" acceptance shot, taken on the usage graph, is taken on a card's
   co-occurrence with 25 cards beside it.
+
+## Two pilots' running count (#433)
+
+Picked from the #398 prototypes (kept at the tag `archive/prototype-398-running-count`)
+and built on #433. The maintainer looked at it on 2026-12-15 and it stands as built.
+Measured on the running app over the real record at 390, 1440 and 1920px, before (main
+at `d75f3ba`) and after, for a pair with a turn, one with a leader throughout, 3 and
+41 shared events, one with a missing finish, and a pair who never met.
+
+- **The middle box's count, one event at a time.** The box says how often the first
+  pilot finished ahead; it cannot say whether the lead changed hands. Under the
+  Finishes card a line over the same shared events, oldest first, starts at level and
+  steps once an event: up where the first pilot finished ahead, down where the second
+  did, flat where they were level or either has no finish. It ends at the box's two
+  counts less each other. From three shared events, as the Finishes card.
+- **Two fills and one line.** The first pilot's hue fills above level and the
+  second's below, at 35%, and the line is in the text ink. Each event is a step at the
+  middle of its column, and the year marks are the Finishes card's own, so a year
+  starts at the same place on both.
+- **A symmetric scale.** "+N" at the top and the foot, "Level" on a solid rule, with N
+  the furthest the count reaches either way and at least 1. "Events ahead" over the
+  plot, "Shared events, oldest to newest" at its foot.
+- **The names are in the corners, never on the line.** A band of 30px above and below
+  the data holds "<first> ahead" at the top right and "<second> ahead" at the bottom
+  right, each with its swatch. The card is the full width, 200px tall, 160px under
+  760px. It has no interaction; the Finishes card above it is the way into an event.
+- **The head is held apart.** Its three boxes are 16px apart at every width (12px on
+  main), and the head is 20px above the Finishes card, where on main it was 1px: its
+  margin was set on an element Gradio draws twice.
+- **What it does to the page.** The view grows by 396px at 1440px and 1920px (662 to
+  1,058px; 691 to 1,086px with a missing finish) and by 382px at 390px (1,240 to
+  1,622px). A pair who never met is unchanged. No page error and no sideways scroll
+  at any of the three widths for the six pairs.
+- **Weight.** The document as transferred is 265,323 bytes, from 264,329 (994 bytes
+  more). Uncompressed it is 1,404,648 bytes, from 1,400,586.
+- **Contrast.** The six pairs at three widths, branch against main: none below AA on
+  either. The card adds no new pair of ink on ground: its labels are the muted ink on
+  the card (4.57:1) and the names the text ink (15.02:1), both already counted on main.

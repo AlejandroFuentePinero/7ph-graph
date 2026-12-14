@@ -2584,9 +2584,11 @@ def test_a_drawn_head_to_head_is_its_subject_line_its_head_and_its_card(tmp_path
     # subject line, a head of boxes and one card.
     draw = _head_to_head_handler(tmp_path, snapshot_dir)
 
-    subject, stack, head, card = draw("AnnQPilotX", "BobRPilotX")
+    subject, stack, head, card, counted, count = draw("AnnQPilotX", "BobRPilotX")
 
     assert subject["visible"] and stack["visible"] and head["visible"]
+    # Under three shared events, no running count (#433).
+    assert not counted["visible"] and count["value"] == ""
     assert re.sub(r"<[^>]+>", "", subject["value"]) == "Head-to-head Ann Q vs Bob R"
     # Two shared events: each pilot's leaderboard box, no box between, and the two
     # events' facts, newest first. The one Bob has no finish at is there all the
@@ -2599,13 +2601,15 @@ def test_a_drawn_head_to_head_is_its_subject_line_its_head_and_its_card(tmp_path
     assert "No finish on record" in said
 
     # A pair who never met: the subject line and one sentence, no head.
-    subject, stack, head, card = draw("AnnQPilotX", "Jordan C")
+    subject, stack, head, card, counted, count = draw("AnnQPilotX", "Jordan C")
     assert subject["visible"] and stack["visible"] and not head["visible"]
+    assert not counted["visible"]
     assert re.sub(r"<[^>]+>", "", card["value"]) == "Ann Q and Jordan C have never met."
 
     # The same pilot twice: the one message, under no subject line.
-    subject, stack, head, card = draw("AnnQPilotX", "AnnQPilotX")
+    subject, stack, head, card, counted, count = draw("AnnQPilotX", "AnnQPilotX")
     assert not subject["visible"] and stack["visible"] and not head["visible"]
+    assert not counted["visible"]
     assert re.sub(r"<[^>]+>", "", card["value"]) == "Pick two different pilots to compare."
 
 
@@ -3833,7 +3837,9 @@ def test_the_head_to_head_answer_is_about_the_card_it_explains():
     ((question, answer),) = [(q, a) for eid, _, q, a in faq_entries(_FIGURES_2026_11_04)
                              if eid == "faq-head-to-head"]
 
-    assert question == 'On a "Head-to-head", how is "Finishes at shared events" built?'
+    # Issue #433 widens it to the running count's card.
+    assert question == ('On a "Head-to-head", how are "Finishes at shared events" and '
+                        '"Running count at shared events" built?')
     for kept in ("an event both pilots entered, whether or not either has a finish there",
                  "oldest first by the date each event's first deck was registered",
                  "evenly spaced",
@@ -3846,7 +3852,15 @@ def test_the_head_to_head_answer_is_about_the_card_it_explains():
                    "where the first pilot named finished ahead of the second",
                    "A level finish counts for neither",
                    '"No finish" row',
-                   "half a dot"):
+                   "half a dot",
+                   # The running count (#433): what moves it, where it ends, its
+                   # scale and its year marks.
+                   "up one where the first pilot named finished ahead of the second",
+                   "down one where the second finished ahead",
+                   "not at all where their finishes are level or either has no finish",
+                   "ends at the box's two counts less each other",
+                   "the furthest the count reaches from level",
+                   "the year its first deck was registered"):
         assert gained in answer, gained
     for lost in ("hover", "\u25bd", "breaks", "pairs", "two meetings", "▽"):
         assert lost not in answer, lost
@@ -4615,6 +4629,7 @@ def test_each_chart_is_headed_with_the_way_to_how_it_is_measured():
         "Adoption over time": "faq-adoption",
         "Finishes": "faq-pilot-page",
         "Finishes at shared events": "faq-head-to-head",
+        "Running count at shared events": "faq-head-to-head",
         # No chart, and the one table whose numbers take an entry to explain (#417).
         "Standings": "faq-race",
     }
