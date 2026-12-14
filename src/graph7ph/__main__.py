@@ -92,6 +92,20 @@ def _build(args: argparse.Namespace) -> None:
               f"  !! Each is pinned at its first-seen value until resolved: "
               f"{ingest_report_path(args.db)}\n"
               f"  {bar}")
+    if lost := report.points_lost:
+        # Points are a field the source may restate, so a fetch that ships every
+        # card at 0 passes the gate as an ordinary restatement, and no page reads
+        # points to show it (issue #420). Nothing checked in can repair it, so the
+        # build promotes, under a banner rather than a line a build log buries,
+        # and keeps printing it until a fetch ships points again.
+        bar = "!" * 74
+        print(f"  {bar}\n"
+              f"  !! POINTS MISSING: {lost.snapshot} ships {lost.cards} card(s), "
+              f"none above 0 points,\n"
+              f"  !! where {lost.last_pointed} shipped {lost.pointed} above 0.\n"
+              f"  !! No deck's point total in this graph can be trusted until a fetch "
+              f"brings them back.\n"
+              f"  {bar}")
 
     recon = json.loads(reconciliation_path(args.db).read_text())
     dupes, joined, curated, multi, splits, unexplained, held_names = (

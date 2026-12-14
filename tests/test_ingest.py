@@ -12,6 +12,7 @@ import pytest
 
 from graph7ph.ingest import (
     Flag,
+    PointsLost,
     SchemaError,
     gate,
     gate_sequence,
@@ -791,3 +792,85 @@ def test_the_previous_reconciliation_is_what_the_sequence_before_a_snapshot_yiel
 
     assert [sorted(c["pilots"]) for c in previous["ruled_pairs"]] == [["P1", "P2"]]
     assert previous_reconciliation(root, "20260101T000000Z", Curation.empty()) is None
+
+
+def _pointed_snapshot_dir(path, points):
+    """One deck over three cards, the last two carrying ``points``."""
+    lotus, walk = points
+    decks, _ = _snapshot_files(["d1"])
+    index = json.dumps({
+        "v": 2,
+        "cards": [
+            {"canon": canon, "name": canon.title(), "type": "Lands", "manaValue": 0.0,
+             "reserved": False, "points": value, "pointsCompanion": 0}
+            for canon, value in (("island", 0), ("black lotus", lotus), ("time walk", walk))
+        ],
+        "decks": {"d1": {"m": [0, 1, 2], "s": []}},
+    })
+    _write_snapshot_dir(path, decks=decks, cards_index=index)
+
+
+def test_a_snapshot_shipping_no_pointed_card_after_one_that_did_is_reported(tmp_path):
+    # The 2026-12-12 fetch shipped every card at 0 points and the build took it
+    # as an ordinary restatement, points being volatile (issue #420). The gate's
+    # report names the snapshot, what it ships, and the last one that held points.
+    root = tmp_path / "snapshots"
+    db = tmp_path / "graph"
+    _pointed_snapshot_dir(root / "20260101T000000Z", (4, 2))
+    _pointed_snapshot_dir(root / "20260201T000000Z", (0, 0))
+
+    report, _ = ingest(root, db)
+
+    assert report.points_lost == PointsLost(
+        snapshot="20260201T000000Z", cards=3,
+        last_pointed="20260101T000000Z", pointed=2)
+    assert json.loads(ingest_report_path(db).read_text())["points_lost"] == {
+        "snapshot": "20260201T000000Z", "cards": 3,
+        "last_pointed": "20260101T000000Z", "pointed": 2}
+
+
+def test_points_still_missing_a_fetch_later_are_reported_against_the_last_that_held_them(
+    tmp_path,
+):
+    # Had the source not restored its points by the next fetch, the newest
+    # snapshot and the one before it would both ship none. Comparing only that
+    # pair would go quiet on the second round, with the graph still unpointed.
+    # The count named is the last one held, not the first: a revision between
+    # the two earlier fetches took one card off the list.
+    root = tmp_path / "snapshots"
+    _pointed_snapshot_dir(root / "20260101T000000Z", (4, 2))
+    _pointed_snapshot_dir(root / "20260201T000000Z", (4, 0))
+    _pointed_snapshot_dir(root / "20260301T000000Z", (0, 0))
+    _pointed_snapshot_dir(root / "20260401T000000Z", (0, 0))
+
+    report, _ = ingest(root, tmp_path / "graph")
+
+    assert report.points_lost == PointsLost(
+        snapshot="20260401T000000Z", cards=3,
+        last_pointed="20260201T000000Z", pointed=1)
+
+
+def test_points_the_source_has_restored_are_no_longer_reported(tmp_path):
+    # Snapshots are never edited (issue #268), so the faulty fetch stays in the
+    # sequence for good. Once a later one ships points again the graph holds
+    # them, cards taking their latest value, and there is nothing left to say.
+    root = tmp_path / "snapshots"
+    db = tmp_path / "graph"
+    _pointed_snapshot_dir(root / "20260101T000000Z", (4, 2))
+    _pointed_snapshot_dir(root / "20260201T000000Z", (0, 0))
+    _pointed_snapshot_dir(root / "20260301T000000Z", (4, 2))
+
+    report, _ = ingest(root, db)
+
+    assert report.points_lost is None
+    assert json.loads(ingest_report_path(db).read_text())["points_lost"] is None
+
+
+def test_a_sequence_that_never_held_a_pointed_card_has_lost_none(tmp_path):
+    root = tmp_path / "snapshots"
+    _pointed_snapshot_dir(root / "20260101T000000Z", (0, 0))
+    _pointed_snapshot_dir(root / "20260201T000000Z", (0, 0))
+
+    report, _ = ingest(root, tmp_path / "graph")
+
+    assert report.points_lost is None

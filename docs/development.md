@@ -82,6 +82,16 @@ upstream's rewrite is right, a `[[hold_out]]` or `[[refile]]` where the record
 itself is wrong. A guard that aborts the build (two winners, a year straddle,
 registrations spread wider than one running) is resolved the same way.
 
+One fault takes a banner and has no resolution in the repo: a newest snapshot
+that ships no card above 0 points where an earlier one did, as the 2026-12-12
+fetch did (issue #420). Points are volatile, so the gate flags nothing; the
+build promotes, prints `POINTS MISSING` with both snapshots and both counts,
+writes the same to `data/graph/ingest.json` as `points_lost`, and repeats it on
+every build until a fetch ships points again. The snapshot stays as fetched.
+While the banner stands, `query.deck_points` reads a graph with no points, and
+`scripts/points_agreement.py` grades 0 against the source's own 0, so its
+agreement figure says nothing.
+
 The build also derives every corpus figure the FAQ quotes into
 `data/graph/figures.json` beside the graph (issue #264), by the chart functions'
 own definitions, and the app renders the answers from that file when it starts
