@@ -524,6 +524,10 @@ _Amended 2026-12-14 (#411): Pilot overview is the Finishes card and archetype
 affinity. The neighbourhood graph and the performance chart are no longer drawn
 there; the head-to-head row is unchanged. See "A pilot's Finishes card (#411)"._
 
+_Amended 2026-12-14 (#412): Pilot overview opens with a player card in the page
+head, over the Finishes card and archetype affinity. See "A pilot's player card
+(#412)"._
+
 - **Two archetype tabs, two reader questions.** Meta and Archetypes (#145) are both
   about archetypes, so each states the question that is its own: Meta answers "who is
   played, over time", Archetypes answers "who wins". Each tab's lede carries its
@@ -761,6 +765,8 @@ and its on-surface methodology blocks.
   keeps the subject line, since it names a pair. See "The pages (#329)"._
   _Amended 2026-12-14 (#411): a pilot's head is the name over its descriptor, with no
   tiles. A card's head keeps its four._
+  _Amended 2026-12-14 (#412): a pilot's head has tiles again: the leaderboard's box,
+  and four more for a pilot with three or more events._
 - **Empty-state guidance lives in the control, not a card.** Before a Draw there
   are no prompt cards: the results stack is hidden until drawn (§12), and the
   panel's own label and Draw button are the invitation. This supersedes #113's
@@ -945,7 +951,9 @@ head's caption (§12) and "subject once" (§14).
   descriptor, and four tiles. It was graphs first: a leading pilot's one headline
   sentence sat 2,641px down, and nothing on the page was a table. _Amended
   2026-12-14 (#411): a pilot's page has no tiles and opens with the Finishes card
-  under the name. See "A pilot's Finishes card (#411)"._
+  under the name. See "A pilot's Finishes card (#411)"._ _Amended 2026-12-14 (#412):
+  a pilot's page opens with its numbers again, as a player card. See "A pilot's
+  player card (#412)"._
 - **Tile.** A small card: what the figure is in the control-label role, the figure in
   the display face at 26px, a quiet note under it. Four across, two across at 640px
   and under. _Added 2026-11-16, after the maintainer's look:_ the tiles stand 24px
@@ -961,7 +969,9 @@ head's caption (§12) and "subject once" (§14).
   on record", so the count has a whole to be read against. _Amended 2026-12-14
   (#411): the four pilot tiles are gone with the graph they were read off. The event
   count is the Finishes card's first line, with the average the performance caption
-  stated._
+  stated._ _Amended 2026-12-14 (#412): four tiles are back, after the leaderboard's
+  box: events played, top 8s, best finish and the most-played archetype. Still no
+  tile averages a pilot's finishes, and now nothing on the page does._
 - **Card tiles.** Adoption in the record's latest year, the change from the year
   before (§4), the decks running it, the archetypes running it. _Amended 2026-11-18
   (#340), at the maintainer's look:_ the last two carry their share of the whole on
@@ -1004,7 +1014,9 @@ head's caption (§12) and "subject once" (§14).
   Co-occurrence draws no usage graph, so there the two usage tiles come from the same
   query run unfiltered: the figures Card overview shows on "Main or side".
   _Amended 2026-12-14 (#411): this holds for a card. A pilot's page has no tiles and
-  draws no neighbourhood graph._
+  draws no neighbourhood graph._ _Amended 2026-12-14 (#412): a pilot's tiles are
+  back and are counted off the record the Finishes card draws, with the first box
+  read off the leaderboard._
 - **The record.** A pilot's page closes with every deck they entered as a table:
   event, date, archetype, finish, decklist link. A new query feeds it
   (`query.pilot_record`), because no query on the page held a date or a deck's
@@ -1776,7 +1788,9 @@ record at 390, 1440 and 1920px, before (main at `71b13b9`) and after, for pilots
 - **The first line is the count and the average.** "33 events. Finishes ahead of 59%
   of the field on average.", the figure worked out as the performance caption worked
   it out (ADR 0021), or "2 events." for a pilot with no year to average. It states
-  no sample. #412 takes the average off the page.
+  no sample. #412 takes the average off the page. _Amended 2026-12-14 (#412): with
+  a chart the card states nothing under its title, since the event count is a box
+  in the head. With one or two events it still reads "2 events."._
 - **A dot an event.** Oldest at the left, evenly spaced, as high as the share of the
   field it finished ahead of, against lines named 1st, Mid field and Last. Years are
   marked as the pair timeline marks them (#335). A deck with no finish on record has
@@ -1804,3 +1818,50 @@ record at 390, 1440 and 1920px, before (main at `71b13b9`) and after, for pilots
 - **What is lost.** A pilot's neighbourhood graph on their own page (the head-to-head
   keeps its own), the tiles for archetypes played and the best finish, the yearly
   mean with its interval, and the whole record on screen at once.
+
+## A pilot's player card (#412)
+
+Picked 2026-12-13 from the #392 prototypes (variant C, kept at the tag
+`archive/prototype-392-pilot-standing`) and built on #412. Measured on the running
+app over the real record at 390, 1440 and 1920px, before (main at `399db08`) and
+after, for pilots with 1, 2, 4, 33 and 61 events. Six earlier passages carry a dated
+note of it.
+
+- **The head states where a pilot stands and what they did, and no average.** The
+  career figure #411 kept in the Finishes card's first line is gone, with its
+  arithmetic. The FAQ entry that explained it is replaced by one on the page as it
+  is now (`faq-pilot-page`), which "How this is measured" on the Finishes card opens.
+- **The leaderboard's box leads, for every pilot.** Ranked: the rank as an ordinal in
+  the display face, "of 169 ranked players", and the standings' own track from "1st"
+  to "169th" with the range as a bar and the rank as a tick. No sentence is under it
+  (the owner's word of 2026-12-13); the range in numbers and the major events it was
+  read off are the track's accessible name and hover text (ADR 0017). Not ranked:
+  "Not ranked yet", five pips filled for the major events held, and "3 of 5 major
+  events" beside them, or "1 of 2 in the last twelve months" with all five filled.
+- **Four boxes for a pilot with three or more events**, the floor the chart has.
+  Events played with its share of every event on record, "33 (19.41%)" over "of 170
+  on record". Top 8s with its share of the events played, "28 (46%)" over "of 61
+  events played", a whole percent with a half going up, over the whole record (ADR
+  0021). Best finish over "once" or "8 times", with the imputed mark. Most-played
+  archetype as the way to its page, the one figure in a tile in the accent, over "at
+  37 events", and ", level with 3 others" where others are, the first by name of
+  those so that it never moves between runs. With one or two events the
+  leaderboard's box stands alone, 34rem wide at most.
+- **Five across, the leaderboard's box wider** (1.7 to 1). At 1100px and under it
+  takes a row of its own over the four, and at 640px and under the four go two by
+  two. At 1440px the boxes are 348px and four of 205px.
+- **What it costs in height.** At 1440px the page is 88 to 103px taller for the five
+  sizes of record (1,863px to 1,957px for the longest). At 390px it is 99 and 100px
+  taller with one or two events and 270 to 303px taller with a chart (2,602px to
+  2,872px for the longest). The head is about 390px tall on a phone where it was
+  77px, so after a pick the Finishes card starts at 871px of an 844px window: on a
+  phone the chart is no longer on the first screen. At 1440px it still is.
+- **On a phone "Most-played archetype" takes two lines**, so its figure sits a line
+  under "Best finish" beside it.
+- **Contrast.** The 15 states, branch against main: none below AA on either, and no
+  new pair of ink on ground. The muted lines in the boxes are on the card at 4.57:1,
+  where the tile labels already were (§2).
+- **Three prototype choices built as they stood**, and merged so on 2026-12-14:
+  the four boxes are held back from a pilot with one or two events, events played
+  keeps two decimals beside a whole percent on top 8s, and the phrase beside an
+  unranked pilot's pips.

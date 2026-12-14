@@ -133,3 +133,11 @@ What stays, unchanged:
 What went with the chart, because each described it or leaned on it: the dot that marked a drawn pilot's row in their line's hue, the half of the tab's lede that read "and how long the record took to say so" (it reads "and how settled each rank is" now, which is the interval's claim), the last paragraph of the FAQ entry on how the leaderboard is scored, and the chart head's link to that entry.
 
 #393 redesigns the standings and may give the tab a picture of its own. Whether it does is that issue's decision; this note records only that the running score is not it.
+
+## Amended 2026-12-14 (#412): on a pilot's page the range is drawn beside the rank and not written
+
+A pilot's page now states their place on the leaderboard in the first box of its head: the rank, of how many, and under it the standings' own track on the same scale, every place from first to last, with the bar from `rank_low` to `rank_high` and the tick at `rank`. #336's amendment says the interval is "drawn as well as written". On this page it is drawn and not written, by the owner's word of 2026-12-13 on the sentence the prototype set under it ("it is too much and not needed"). The two numbers and the major events they were read off are the track's accessible name and its hover text ("Could sit anywhere from 3rd to 24th, read off 19 major events"), so a screen reader and a pointer get them and a touch screen does not. The rank is never shown without its bar, which is what this ADR asks for. On the current record the bar is wide for nearly everyone: its median reach is 76 of the 169 places, and 144 of the 169 bars cover more than a quarter of the track.
+
+The box reads the leaderboard the app works out once at startup, the same cells the standings are drawn from, so a rank on a pilot's page cannot differ from its row on the tab, and no resampling runs when a pilot is drawn.
+
+A pilot the leaderboard does not rank (1,262 of 1,431) is told what it asks and not where they would stand: five pips filled for the major events they hold, with "3 of 5 major events" beside them, or "1 of 2 in the last twelve months" for the 30 who hold five and are short of recent ones. `trends.majors_held` counts both, and `player_leaderboard` gates its contenders on the same counts.
