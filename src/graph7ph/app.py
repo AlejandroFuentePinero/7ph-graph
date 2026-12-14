@@ -37,7 +37,7 @@ import plotly.graph_objects as pgo
 # Importing it fully at module load closes that window before launch, so the Trends
 # charts cannot lose the race on a cold start.
 
-from graph7ph import community, numfmt, palette, parts, theme
+from graph7ph import community, numfmt, palette, parts, prototype_402, theme  # PROTOTYPE #402
 from graph7ph.db import open_database
 from graph7ph.explore import RenderPlan, assess, dominant_kind
 from graph7ph.figures import figures_path
@@ -5426,6 +5426,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                 cooc_top_n = gr.Radio(
                     choices=[5, 15, 25], value=15,
                     label="Cards to show", visible=cooc_default,
+                    elem_classes="p402-topn",  # PROTOTYPE #402
                 )
                 cooc_drop_lands = gr.Checkbox(
                     value=False, label="Filter out lands", visible=cooc_default,
@@ -5474,7 +5475,10 @@ def build_app(artifact: Path) -> gr.Blocks:
             ) as g_card_cooccurrence:
                 cooc_head = gr.HTML(visible=False, padding=False)
                 with gr.Group(visible=False, elem_classes="results-stack") as cooc_results:
-                    with gr.Group(elem_classes="insight-card"):
+                    # PROTOTYPE #402: the variants' own cards, and today's graph on
+                    # show under "today" alone.
+                    cooc_p402 = gr.HTML(padding=False, js_on_load=theme.STANDINGS_JS)
+                    with gr.Group(elem_classes="insight-card p402g p402-today"):
                         cooc_graph_out = gr.HTML(padding=True)
                     with gr.Group(elem_classes="insight-card"):
                         cooc_adopt_heading = gr.HTML(visible=False, padding=False)
@@ -5482,7 +5486,9 @@ def build_app(artifact: Path) -> gr.Blocks:
                         cooc_adopt_plot = gr.Plot(visible=False)
                     # The co-occurrence itself, year by year (#351). Two cards only:
                     # one card has no pair to state, so its card is taken down.
-                    with gr.Group(elem_classes="insight-card", visible=False) as cooc_years_card:
+                    # PROTOTYPE #402: the map's Together card holds this table.
+                    with gr.Group(elem_classes="insight-card p402g p402-today p402-a p402-c",
+                                  visible=False) as cooc_years_card:
                         cooc_years_out = gr.HTML(padding=False)
 
             def card_head(c: str, descriptor: str, usage: Subgraph, adoption: Series,
@@ -5532,7 +5538,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                 if not c:
                     hide = gr.update(visible=False)
                     return (hide, hide, gr.update(), *draw_adoption([]),
-                            hide, gr.update())
+                            hide, gr.update(), gr.update())  # PROTOTYPE #402
                 values = {
                     "card": c, "cooccur_card2": c2,
                     "cooccur_top_n": n, "cooccur_drop_lands": dl,
@@ -5545,13 +5551,16 @@ def build_app(artifact: Path) -> gr.Blocks:
                     # head is too, and the chart draws them as a third line, whose
                     # last point is the head's first tile.
                     together = run_series(conn, PairAdoptionOverTime(c, c2))
-                    head = gr.update(
-                        value=parts.page_head(
-                            f"{card_names[c]} and {card_names[c2]}",
+                    head = gr.update(  # PROTOTYPE #402: the head once a set of tiles
+                        value=prototype_402.pair_head(
+                            [card_names[c], card_names[c2]],
                             "Two cards, and what the decks running both also run.",
-                            _pair_tiles(together, series)),
+                            _pair_tiles(together, series), together, series),
                         visible=True,
                     )
+                    p402 = prototype_402.cards(  # PROTOTYPE #402
+                        conn, c, c2, int(n), dl, pages,
+                        [card_names[c], card_names[c2]], together, series)
                     years = (gr.update(visible=True),
                              gr.update(value=_pair_years_card(together, series)))
                     series = [*series, (_TOGETHER, together)]
@@ -5561,19 +5570,22 @@ def build_app(artifact: Path) -> gr.Blocks:
                         run_query(conn, CardUsage(c)), series[0][1],
                         card_classes(conn, c))
                     years = (gr.update(visible=False), gr.update())
+                    p402 = prototype_402.cards(  # PROTOTYPE #402
+                        conn, c, None, int(n), dl, pages, [card_names[c]])
                 return (
                     head,
                     gr.update(visible=True),
                     gr.update(value=graph_card("card_cooccurrence", values, cooccurrence)),
                     *draw_adoption(series),
                     *years,
+                    gr.update(value=p402),  # PROTOTYPE #402
                 )
 
             cov_outputs = [cov_head, cov_results, cov_usage_out,
                            cov_adopt_heading, cov_adopt_plot, cov_adopt_note]
             cooc_outputs = [cooc_head, cooc_results, cooc_graph_out,
                             cooc_adopt_heading, cooc_adopt_plot, cooc_adopt_note,
-                            cooc_years_card, cooc_years_out]
+                            cooc_years_card, cooc_years_out, cooc_p402]  # PROTOTYPE #402
 
             def cards_drawing(c):
                 # The step ahead of every draw: the running line where the results
@@ -5701,6 +5713,16 @@ def build_app(artifact: Path) -> gr.Blocks:
         demo.load(fn=None, js=theme.placeholders_js(placeholders))
         demo.load(fn=None, js=_LANDSCAPE_NAMES_JS)
         demo.load(fn=None, js=_FIT_EVENTS_JS)
+
+        # PROTOTYPE #402: one of the pill's examples. The click sets the cards and
+        # the view, and the pickers' own step draws. Outside the tabs, since a block
+        # in a tab that has not been opened is not in the page.
+        def p402_pick(event: gr.EventData):
+            return event.card, event.second or None, "card_cooccurrence"
+
+        gr.HTML("", visible="hidden", js_on_load=prototype_402.PICK_JS).click(
+            p402_pick, outputs=[card, cooc_card2, cards_view], show_progress="hidden",
+        )
 
         # The one block that answers a click on a link to another tab (#333): a
         # name, or a link to an FAQ entry. Hidden, and in the page all the same,
