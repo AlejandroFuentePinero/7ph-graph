@@ -51,7 +51,12 @@ Each variant gives the answer a different home:
                   the standing is a note under the name and asks five events, the
                   strip's tail past the eighth hue is one segment, a pilot with one
                   archetype gets no strip, and the head's "Most-played archetype"
-                  box is off the page wherever the card is on it
+                  box is off the page wherever the card is on it. After the owner's
+                  look at that: the strip names each segment that has the room and
+                  its share, a pointer over a segment or a row (or a tap) lights
+                  the other and that archetype's dots in the chart, every archetype
+                  has a row (no "Also played"), and the broad classes are a box of
+                  their own beside the strip and the table, with their own sentence
 
 Under b, c and d the Finishes key names its hues and counts nothing, since the card
 under it does. Under every variant a pilot with one or two events gets no card: the
@@ -538,6 +543,18 @@ def _mastery(conn, pilot: str, played: Played, pages) -> str:
 # --- e: d, reviewed --------------------------------------------------------------------
 
 
+def _ink(colour: str) -> str:
+    """The ink that reads better on a fill: the page's dark ground or white."""
+    def lum(code: str) -> float:
+        parts_ = [int(code[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in parts_)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    dark = "#14110f"
+    on_dark = (lum(colour) + 0.05) / (lum(dark) + 0.05)
+    on_white = 1.05 / (lum(colour) + 0.05)
+    return dark if on_dark >= on_white else "#ffffff"
+
+
 def _reviewed(conn, pilot: str, played: Played, pages) -> str:
     n = len(played.decks)
     top = played.ranked[0]
@@ -551,64 +568,57 @@ def _reviewed(conn, pilot: str, played: Played, pages) -> str:
         answer = parts.caption(f"{{}} events on {top}.", f"{most:,} of {n:,}")
     else:
         answer = parts.caption(f"Most played: {top}, at {{}} events.", f"{most:,} of {n:,}")
-    # The class is said where it is the one thing a pilot keeps to and no archetype is.
-    klass, held = max(played.classes.items(), key=lambda kv: (kv[1], kv[0]))
-    breadth = f"{played.width()}."
-    if held / n >= 0.5 and most / n < 0.5:
-        breadth += f" {held:,} of {n:,} events in {klass} decks."
-    answer += f"<div class='caption p395-breadth'>{html.escape(breadth)}</div>"
+    answer += f"<div class='caption p395-breadth'>{html.escape(played.width())}.</div>"
+
+    def seg(key: str, events: int, colour: str, name: str) -> str:
+        said = html.escape(f"{name}, {events:,} of {n:,} events", quote=True)
+        return (f"<span class='p395-seg' data-spec='{key}' title='{said}' "
+                f"style='--w:{events};--c:{colour};--ink:{_ink(colour)}'><b></b>"
+                f"<span>{html.escape(name)}</span><i>{round(events / n * 100)}%</i></span>")
 
     strip = ""
     if len(played.ranked) > 1:
-        hued = played.ranked[:WIDE_HUES]
+        segs = "".join(seg(str(at), played.counts[name], played.wide[name], name)
+                       for at, name in enumerate(played.ranked[:WIDE_HUES]))
         tail = played.ranked[WIDE_HUES:]
-        segs = "".join(
-            f"<span class='p395-seg' style='--w:{played.counts[name]};"
-            f"--c:{played.wide[name]}' title='"
-            + html.escape(f"{name}, {played.counts[name]:,} of {n:,} events", quote=True)
-            + "'></span>" for name in hued)
         if tail:
-            events = sum(played.counts[name] for name in tail)
-            segs += (f"<span class='p395-seg' style='--w:{events}' title='"
-                     f"{len(tail):,} others, {events:,} of {n:,} events'></span>")
+            segs += seg("tail", sum(played.counts[name] for name in tail), NEUTRAL,
+                        f"{len(tail):,} others")
         strip = f"<div class='p395-strip' role='img' aria-label='Events by archetype'>{segs}</div>"
 
-    def swatch(name: str) -> str:
-        return _swatch(played.wide[name]) if name in played.wide else ""
-
     rows_ = ""
-    deep = [name for name in played.ranked if played.counts[name] >= ROW_FLOOR]
-    for name in deep:
+    for at, name in enumerate(played.ranked):
         with_it = [deck for deck in played.decks if deck.archetype == name]
         cuts = sum(1 for deck in with_it if deck.placement is not None and deck.placement <= 8)
         events = len(with_it)
+        deep = events >= ROW_FLOOR
         standing = _standing(conn, pilot, name, floor=STANDING_EVENTS)
+        # A share of one or two events says nothing the count does not.
+        share = f" <i>({round(cuts / events * 100)}%)</i>" if deep else ""
         rows_ += (
-            "<div class='p395-mrow'>"
-            f"<span class='p395-mname'>{swatch(name)}<span>{pages.named('archetype', name)}"
+            f"<div class='p395-mrow{'' if deep else ' thin'}' data-spec='{at}'>"
+            f"<span class='p395-mname'>{_swatch(played.colour(name, wide=True))}"
+            f"<span>{pages.named('archetype', name)}"
             + (f"<em>{standing}</em>" if standing else "") + "</span></span>"
             f"<span>{events:,} <i>({round(events / n * 100)}%)</i></span>"
-            f"<span>{cuts:,} <i>({round(cuts / events * 100)}%)</i></span></div>")
-    rest = [name for name in played.ranked if name not in deep]
-    also = (
-        "<div class='p395-eyebrow'>Also played</div>"
-        "<div class='key-chips p395-under'>" + "".join(
-            f"<span class='key-chip'>{swatch(name)}<span>{pages.named('archetype', name)}"
-            f" ({played.counts[name]:,})</span></span>" for name in rest)
-        + "</div>") if rest else ""
+            f"<span>{cuts:,}{share}</span></div>")
+
     classes = sorted(played.classes, key=lambda k: (-played.classes[k], k))
+    lead = classes[0]
+    said = parts.caption(f"{{}} events in {lead} decks.", f"{played.classes[lead]:,} of {n:,}")
     bars = "".join(
         f"<span>{html.escape(k)}</span>"
         f"<span class='p395-cbar'><i style='--w:{played.classes[k] / n:.4f}'></i></span>"
-        f"<span>{played.classes[k]:,}</span>" for k in classes)
+        f"<span>{played.classes[k]:,} <i>({round(played.classes[k] / n * 100)}%)</i></span>"
+        for k in classes)
     return (
         "<div class='insight-card'>"
-        + parts.card_head("Specialisation", answer) + strip
-        + "<div class='p395-split'><div>"
-        "<div class='p395-mast'><div class='p395-mrow head'><span>Archetype</span>"
-        f"<span>Events</span><span>Top 8s</span></div>{rows_}</div>{also}</div>"
-        "<div><div class='p395-eyebrow'>Broad class</div>"
-        f"<div class='p395-cbars'>{bars}</div></div>"
+        + parts.card_head("Specialisation", answer)
+        + "<div class='p395-split'><div>" + strip
+        + "<div class='p395-mast'><div class='p395-mrow head'><span>Archetype</span>"
+        f"<span>Events</span><span>Top 8s</span></div>{rows_}</div></div>"
+        "<aside class='p395-classbox'><div class='p395-eyebrow'>By broad class</div>"
+        f"{said}<div class='p395-cbars'>{bars}</div></aside>"
         "</div></div>"
     )
 
@@ -827,7 +837,41 @@ html[data-p395="e"] .p395-head.has-card:has(.tile) {{
 }}
 .p395-e .caption .figure {{ font-size: 1.15em; }}
 .p395-e .caption.p395-breadth {{ color: var(--text-mute); font-size: 13px; margin-top: 0.1rem; }}
-.p395-e .p395-strip {{ margin-top: 1rem; }}
+.p395-e .p395-split {{ grid-template-columns: minmax(0, 1fr) 20rem; gap: 0 1.5rem; }}
+/* A segment names itself and its share where it has the room: the name and the share
+   are flex items after an empty first one, so each drops to a second line, which the
+   strip cuts off, when it no longer fits on the first. */
+.p395-e .p395-strip {{ height: 34px; margin-bottom: 1rem; }}
+.p395-e .p395-seg {{
+  display: flex; flex-wrap: wrap; align-content: flex-start; overflow: hidden;
+  min-width: 3px; cursor: default; transition: opacity 0.12s;
+}}
+.p395-e .p395-seg b {{ flex: 0 0 0; width: 0; height: 34px; }}
+.p395-e .p395-seg span, .p395-e .p395-seg i {{
+  height: 34px; line-height: 34px; white-space: nowrap; font-size: 12px; font-weight: 650;
+  font-style: normal; color: var(--ink);
+}}
+.p395-e .p395-seg span {{ margin-left: 0.55rem; }}
+.p395-e .p395-seg i {{ margin: 0 0.55rem 0 0.4rem; opacity: 0.8; }}
+/* A pointer over a segment or a row lights both, and the dots in the chart. */
+.p395-e .p395-seg.off {{ opacity: 0.25; }}
+.p395-e .p395-mrow[data-spec] {{ cursor: default; }}
+.p395-e .p395-mrow.on {{ background: var(--surface-2); box-shadow: -0.5rem 0 0 var(--surface-2), 0.5rem 0 0 var(--surface-2); }}
+.p395-e .p395-mrow.thin {{ padding: 0.3rem 0; font-size: 13px; }}
+.p395-e .p395-mrow.thin > span, .p395-e .p395-mrow.thin .p395-mname a {{ font-weight: 400; }}
+.p395-e .p395-mrow.thin > span:not(:first-child) {{ color: var(--text-dim); }}
+/* The broad classes: a box of their own, the same question asked one level up. */
+.p395-classbox {{
+  border: 1px solid var(--border); border-radius: 10px; padding: 0.85rem 1rem 1rem;
+}}
+.p395-classbox .p395-eyebrow {{ margin: 0 0 0.35rem; }}
+.p395-classbox .caption {{ font-size: 13px; margin-bottom: 0.85rem; }}
+.p395-classbox .p395-cbars > span i {{ font-style: normal; color: var(--text-mute); }}
+.p395-classbox .p395-cbars > span:last-child, .p395-classbox .p395-cbars > span:nth-child(3n) {{ text-align: right; }}
+.p395-classbox .p395-cbars > span:nth-child(3n + 2):nth-child(2) i {{ background: var(--text-dim); }}
+@media (max-width: 900px) {{
+  .p395-e .p395-split {{ grid-template-columns: minmax(0, 1fr); gap: 1.25rem 0; }}
+}}
 .p395-e .p395-mrow {{ grid-template-columns: minmax(0, 1fr) 6.5rem 6.5rem; }}
 .p395-e .p395-mrow > span:not(:first-child) {{ text-align: right; }}
 .p395-e .p395-mname {{ align-items: baseline; }}
@@ -909,6 +953,37 @@ _PAGE_JS = """
     light(card, card.dataset.p395Held);
   });
 
+  // e: a pointer over a segment of the strip or a row of the table lights both, and
+  // that archetype's dots in the chart above. A click holds it. "tail" is the one
+  // segment every archetype past the eighth shares.
+  const HUES = 8;
+  const same = (a, b) => a === b || (a === "tail" && Number(b) >= HUES)
+    || (b === "tail" && Number(a) >= HUES);
+  function spec(card, arch) {
+    card.querySelectorAll("[data-spec]").forEach((el) => {
+      el.classList.toggle("on", arch !== "" && same(arch, el.dataset.spec));
+      el.classList.toggle("off", arch !== "" && !same(arch, el.dataset.spec));
+    });
+    document.querySelectorAll("#pilot-overview .fin-dot").forEach((dot) =>
+      dot.classList.toggle("p395-dim", arch !== "" && !same(arch, dot.dataset.arch)));
+  }
+  const specAt = (event) => event.target.closest && event.target.closest(".p395-e [data-spec]");
+  document.addEventListener("mouseover", (event) => {
+    const el = specAt(event);
+    if (el) spec(el.closest(".insight-card"), el.dataset.spec);
+  });
+  document.addEventListener("mouseout", (event) => {
+    const el = specAt(event);
+    if (el) { const card = el.closest(".insight-card"); spec(card, card.dataset.p395Held || ""); }
+  });
+  document.addEventListener("click", (event) => {
+    const el = specAt(event);
+    if (!el || event.target.closest("a")) return;
+    const card = el.closest(".insight-card");
+    card.dataset.p395Held = card.dataset.p395Held === el.dataset.spec ? "" : el.dataset.spec;
+    spec(card, card.dataset.p395Held);
+  });
+
   function apply() {
     const [key, name] = VARIANTS[at];
     document.documentElement.dataset.p395 = key;
@@ -918,6 +993,9 @@ _PAGE_JS = """
     // A lit archetype belongs to a's key: no other variant keeps the dots dimmed.
     document.querySelectorAll(".finishes").forEach((card) => {
       card.dataset.p395Held = ""; light(card, "");
+    });
+    document.querySelectorAll(".p395-e .insight-card").forEach((card) => {
+      card.dataset.p395Held = ""; spec(card, "");
     });
     window.dispatchEvent(new Event("resize"));
   }
