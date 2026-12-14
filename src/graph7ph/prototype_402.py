@@ -244,17 +244,16 @@ def _cell(key, shown: str, classes: str = "", title: str = "") -> str:
 
 def _table(found: list[Partner], top_n: int, pair: bool, pages, names: list[str]) -> str:
     """The ranking: the cards furthest above their share of the other decks, one
-    number a column. Each side is named once over its two columns, with how many
-    decks it is ("336 decks with the pair", "6,469 decks without the pair"), and
-    under it the decks of it running the line's card and their share. The two
+    number a column. For each side, the decks of it running the line's card
+    ("Decks with the pair", "Decks without the pair") and their share. The two
     shares are drawn as two bars in the sides' colours."""
     _, _, with_short, without_short = _words(names, pair)
     listed = found[:top_n]
     first = listed[0]
-    # Short, since the sentence over the table names the cards: the owner did not
-    # want "a massive column name" (2026-12-15).
-    over_with = f"{first.decks:,} decks with {'the pair' if pair else 'it'}"
-    over_without = f"{first.others:,} decks without {'the pair' if pair else 'it'}"
+    # The owner's headings (2026-12-15): a count's column is named for its side,
+    # "Decks with the pair" and "Decks without the pair". How many decks each side
+    # is, the sentence over the table says.
+    whose = "the pair" if pair else "it"
 
     def row(at: int, p: Partner) -> str:
         return (
@@ -272,16 +271,15 @@ def _table(found: list[Partner], top_n: int, pair: bool, pages, names: list[str]
         return f"<span class='long'>Share</span><span class='short'>{short}</span>"
 
     table = (
-        "<table class='data-table usage-table p402-table'><thead>"
-        "<tr class='over'><th></th>"
-        f"<th colspan='2'><span class='p402-sw with'></span>{over_with}</th>"
-        f"<th colspan='2'><span class='p402-sw without'></span>{over_without}</th>"
-        "<th></th><th class='bar'></th></tr><tr>"
+        "<table class='data-table usage-table p402-table'><thead><tr>"
         + _heading("Card", "text")
-        + _heading("Run this card", "num", "num wide-only", "Decks of them running this card")
-        + _heading(share(with_short), "num", "num", "Run this card, of those decks")
-        + _heading("Run this card", "num", "num wide-only", "Decks of them running this card")
-        + _heading(share(without_short), "num", "num", "Run this card, of those decks")
+        + _heading(f"<span class='p402-sw with'></span>Decks with {whose}", "num",
+                   "num wide-only", f"Decks with {whose} that run this card")
+        + _heading(share(with_short), "num", "num", "Their share of the decks with " + whose)
+        + _heading(f"<span class='p402-sw without'></span>Decks without {whose}", "num",
+                   "num wide-only", f"Decks without {whose} that run this card")
+        + _heading(share(without_short), "num", "num",
+                   "Their share of the decks without " + whose)
         + _heading("Difference", "num", "num", "The first share less the second",
                    sorted_now=True)
         + "<th class='bar'><span class='p402-scale'><span>0%</span><span>50%</span>"
@@ -537,25 +535,19 @@ html[data-p402="b"] .p402-topn, html[data-p402="c"] .p402-topn {{ display: none 
 .p402 .short {{ display: none; }}
 .p402 .caption + .caption {{ margin-top: 0.15rem; }}
 
-/* a: the table. A side is named once over its two columns, with a rule under
-   the name as wide as the two. The last column is the two shares drawn, under
+/* a: the table. The last column is the two shares drawn, under
    its own scale. */
 .p402-table {{ margin-top: 0.7rem; table-layout: auto; }}
 .p402-table th.num {{ width: 5.2rem; }}
-.p402-table th.num.wide-only {{ width: 7.6rem; }}
-.p402-table .over th {{
-  text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 600;
-  color: var(--text); text-align: right; white-space: normal; vertical-align: bottom;
-  border-bottom: 0; padding-bottom: 0.15rem;
-}}
-.p402-table .over th[colspan] {{ box-shadow: inset 0 -1px 0 var(--border); }}
+.p402-table th.num.wide-only {{ width: 9.2rem; }}
+.p402-table th.wide-only button {{ white-space: normal; }}
 .p402-table .bar {{ width: 26%; padding-right: 0; vertical-align: middle; }}
 .p402-scale {{
   display: flex; justify-content: space-between; font-weight: 400; letter-spacing: 0;
   font-variant-numeric: tabular-nums;
 }}
 @media (max-width: 640px) {{
-  .p402-table .bar, .p402-table .over, .p402 .long {{ display: none; }}
+  .p402-table .bar, .p402 .long {{ display: none; }}
   .p402 .short {{ display: inline; }}
   .p402-table th.num, .p402-table th.num:nth-child(n) {{
     width: 4.3rem; letter-spacing: 0; white-space: normal;
