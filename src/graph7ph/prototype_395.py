@@ -42,6 +42,17 @@ Each variant gives the answer a different home:
                   the first three. Broad classes are labelled bars, where a bar's
                   length is the only thing its colour has to say
 
+  e      Reviewed  d after a review of it (2026-12-14, one pass by its builder and
+                  one by a reviewer who had not seen it built). The card opens on
+                  the answer as a sentence ("37 of 61 events on Storm."). It is
+                  there only for a pilot with an archetype played three times or
+                  more (383 of the 588 with a chart): the others keep main's key and
+                  get no card. The best finish column is gone (the head states it),
+                  the standing is a note under the name and asks five events, the
+                  strip's tail past the eighth hue is one segment, a pilot with one
+                  archetype gets no strip, and the head's "Most-played archetype"
+                  box is off the page wherever the card is on it
+
 Under b, c and d the Finishes key names its hues and counts nothing, since the card
 under it does. Under every variant a pilot with one or two events gets no card: the
 event blocks of the Finishes card already name each archetype.
@@ -72,7 +83,7 @@ from graph7ph import numfmt, palette, parts, theme, trends
 from graph7ph.db import open_for_reading, rows
 
 VARIANTS = [("today", "Today"), ("a", "Key"), ("b", "Strips"), ("c", "Lanes"),
-            ("d", "Specialisation")]
+            ("d", "Specialisation"), ("e", "Reviewed")]
 
 # The Finishes card's own two numbers (`app._FINISHES_CHART_FLOOR`, `_FINISHES_HUES`).
 CHART_FLOOR = 3
@@ -86,6 +97,8 @@ WIDE_HUES = len(palette.CATEGORICAL)
 ROW_FLOOR = 3
 STANDING_PILOTS = 10
 STANDING_TOP = 3
+# Variant e asks this many events with an archetype before it states a standing.
+STANDING_EVENTS = 5
 
 # Variant c gives every archetype a lane up to this many, and past it folds the
 # archetypes played once into one.
@@ -218,14 +231,20 @@ def _card_boxes(conn, record, pages) -> str:
     else:
         most = _box("Most-played archetype", html.escape(app._NOTHING),
                     "No archetype on record")
-    return played + top8 + finish + most
+    return played + top8 + finish + most.replace("class='tile'", "class='tile p395-most'", 1)
+
+
+def _has_card(record) -> bool:
+    """Whether e gives the pilot a card: some archetype played `ROW_FLOOR` times."""
+    counts = Counter(deck.archetype for deck in record if deck.archetype)
+    return max(counts.values(), default=0) >= ROW_FLOOR
 
 
 def heads(conn, pilot: str, name: str, descriptor: str, record, pages) -> str:
     """The page head as #412 is to build it, the same under every variant here."""
     bare = parts.page_head(name, descriptor)
-    card = (f"<div class='p395-head'>{_rank_strip(conn, pilot)}"
-            f"{_card_boxes(conn, record, pages)}</div>")
+    card = (f"<div class='p395-head{' has-card' if _has_card(record) else ''}'>"
+            f"{_rank_strip(conn, pilot)}{_card_boxes(conn, record, pages)}</div>")
     return bare[:-len("</div>")] + card + "</div>"
 
 
@@ -345,10 +364,12 @@ def finishes(conn, pilot: str, record, pages, majors) -> str:
             mark = f"data-deck='{html.escape(deck.deck_id, quote=True)}' title="
             before = before.replace(
                 mark, mark.replace(" title=", f" data-arch='{index[deck.archetype]}' title="))
-    keys = (_shown("today", f"{opened}{key}</div>")
+    carded = _has_card(record)
+    keys = (_shown("today" if carded else "today e", f"{opened}{key}</div>")
             + _shown("a", _key_full(played, pages, majors))
             + _shown("b c", _key_bare(played, majors))
-            + _shown("d", _key_bare(played, majors, wide=True)))
+            + _shown("d e" if carded else "d", _key_bare(played, majors, wide=True))
+            + ("<span class='p395-hascard' hidden></span>" if carded else ""))
     return (app._chart_heading("Finishes") + before + keys
             + "</div><aside class='fin-panel'>" + after)
 
@@ -437,14 +458,14 @@ def _lanes(played: Played, pages) -> str:
 # --- d: how far one archetype goes, and how it went ------------------------------------
 
 
-def _standing(conn, pilot: str, name: str) -> str:
+def _standing(conn, pilot: str, name: str, floor: int = 0) -> str:
     """Where the pilot stands among everyone on record with an archetype, by events
     with it: said only for the first few, of an archetype with enough pilots. A
     ranking never shows its foot."""
     with_it = _field(conn)["with_it"].get(name, Counter())
     mine = with_it[pilot]
     ahead = sum(1 for events in with_it.values() if events > mine)
-    if len(with_it) < STANDING_PILOTS or ahead >= STANDING_TOP:
+    if len(with_it) < STANDING_PILOTS or ahead >= STANDING_TOP or mine < floor:
         return ""
     level = sum(1 for events in with_it.values() if events == mine) > 1
     place = ("Level for most" if level else "Most") if not ahead else f"{_ordinal(ahead + 1)} most"
@@ -514,6 +535,84 @@ def _mastery(conn, pilot: str, played: Played, pages) -> str:
     )
 
 
+# --- e: d, reviewed --------------------------------------------------------------------
+
+
+def _reviewed(conn, pilot: str, played: Played, pages) -> str:
+    n = len(played.decks)
+    top = played.ranked[0]
+    most = played.counts[top]
+    level = sum(1 for events in played.counts.values() if events == most) > 1
+    if len(played.ranked) == 1:
+        answer = parts.caption(f"All {{}} on {top}.", f"{n:,} events")
+    elif level:
+        answer = parts.caption("No archetype at more than {} events.", f"{most:,} of {n:,}")
+    elif most / n >= 0.5:
+        answer = parts.caption(f"{{}} events on {top}.", f"{most:,} of {n:,}")
+    else:
+        answer = parts.caption(f"Most played: {top}, at {{}} events.", f"{most:,} of {n:,}")
+    # The class is said where it is the one thing a pilot keeps to and no archetype is.
+    klass, held = max(played.classes.items(), key=lambda kv: (kv[1], kv[0]))
+    breadth = f"{played.width()}."
+    if held / n >= 0.5 and most / n < 0.5:
+        breadth += f" {held:,} of {n:,} events in {klass} decks."
+    answer += f"<div class='caption p395-breadth'>{html.escape(breadth)}</div>"
+
+    strip = ""
+    if len(played.ranked) > 1:
+        hued = played.ranked[:WIDE_HUES]
+        tail = played.ranked[WIDE_HUES:]
+        segs = "".join(
+            f"<span class='p395-seg' style='--w:{played.counts[name]};"
+            f"--c:{played.wide[name]}' title='"
+            + html.escape(f"{name}, {played.counts[name]:,} of {n:,} events", quote=True)
+            + "'></span>" for name in hued)
+        if tail:
+            events = sum(played.counts[name] for name in tail)
+            segs += (f"<span class='p395-seg' style='--w:{events}' title='"
+                     f"{len(tail):,} others, {events:,} of {n:,} events'></span>")
+        strip = f"<div class='p395-strip' role='img' aria-label='Events by archetype'>{segs}</div>"
+
+    def swatch(name: str) -> str:
+        return _swatch(played.wide[name]) if name in played.wide else ""
+
+    rows_ = ""
+    deep = [name for name in played.ranked if played.counts[name] >= ROW_FLOOR]
+    for name in deep:
+        with_it = [deck for deck in played.decks if deck.archetype == name]
+        cuts = sum(1 for deck in with_it if deck.placement is not None and deck.placement <= 8)
+        events = len(with_it)
+        standing = _standing(conn, pilot, name, floor=STANDING_EVENTS)
+        rows_ += (
+            "<div class='p395-mrow'>"
+            f"<span class='p395-mname'>{swatch(name)}<span>{pages.named('archetype', name)}"
+            + (f"<em>{standing}</em>" if standing else "") + "</span></span>"
+            f"<span>{events:,} <i>({round(events / n * 100)}%)</i></span>"
+            f"<span>{cuts:,} <i>({round(cuts / events * 100)}%)</i></span></div>")
+    rest = [name for name in played.ranked if name not in deep]
+    also = (
+        "<div class='p395-eyebrow'>Also played</div>"
+        "<div class='key-chips p395-under'>" + "".join(
+            f"<span class='key-chip'>{swatch(name)}<span>{pages.named('archetype', name)}"
+            f" ({played.counts[name]:,})</span></span>" for name in rest)
+        + "</div>") if rest else ""
+    classes = sorted(played.classes, key=lambda k: (-played.classes[k], k))
+    bars = "".join(
+        f"<span>{html.escape(k)}</span>"
+        f"<span class='p395-cbar'><i style='--w:{played.classes[k] / n:.4f}'></i></span>"
+        f"<span>{played.classes[k]:,}</span>" for k in classes)
+    return (
+        "<div class='insight-card'>"
+        + parts.card_head("Specialisation", answer) + strip
+        + "<div class='p395-split'><div>"
+        "<div class='p395-mast'><div class='p395-mrow head'><span>Archetype</span>"
+        f"<span>Events</span><span>Top 8s</span></div>{rows_}</div>{also}</div>"
+        "<div><div class='p395-eyebrow'>Broad class</div>"
+        f"<div class='p395-cbars'>{bars}</div></div>"
+        "</div></div>"
+    )
+
+
 def cards(conn, pilot: str, record, pages) -> str:
     """The cards b and c put under the Finishes card, the stylesheet showing one. A
     pilot with one or two events gets none."""
@@ -522,7 +621,9 @@ def cards(conn, pilot: str, record, pages) -> str:
     played = _played(conn, pilot, record)
     return (_shown("b", _strips(played, pages), card=True)
             + _shown("c", _lanes(played, pages), card=True)
-            + _shown("d", _mastery(conn, pilot, played, pages), card=True))
+            + _shown("d", _mastery(conn, pilot, played, pages), card=True)
+            + (_shown("e", _reviewed(conn, pilot, played, pages), card=True)
+               if _has_card(record) else ""))
 
 
 # --- what is bolted onto the page -----------------------------------------------------
@@ -691,15 +792,51 @@ html[data-p395="d"] .fin-dot[data-arch="7"] {{ --c: #e66767 !important; }}
   .p395-split {{ grid-template-columns: minmax(0, 1fr); gap: 1.25rem 0; }}
 }}
 @media (max-width: 760px) {{
-  .p395-mrow.head {{ display: none; }}
-  .p395-mrow {{ grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 0.35rem; }}
-  .p395-mrow:nth-child(2) {{ border-top: 0; padding-top: 0; }}
-  .p395-mname, .p395-mrow span[data-l='Among its pilots'] {{ grid-column: 1 / -1; }}
-  .p395-mrow span[data-l]:empty {{ display: none; }}
-  .p395-mrow span[data-l]:not([data-l='Among its pilots'])::before {{
+  .p395-d .p395-mrow.head {{ display: none; }}
+  .p395-d .p395-mrow {{ grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 0.35rem; }}
+  .p395-d .p395-mrow:nth-child(2) {{ border-top: 0; padding-top: 0; }}
+  .p395-d .p395-mname, .p395-d .p395-mrow span[data-l='Among its pilots'] {{ grid-column: 1 / -1; }}
+  .p395-d .p395-mrow span[data-l]:empty {{ display: none; }}
+  .p395-d .p395-mrow span[data-l]:not([data-l='Among its pilots'])::before {{
     content: attr(data-l); display: block; font-size: 11px; font-weight: 600;
     letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-mute);
   }}
+}}
+
+/* e: d, reviewed. The dots take the eight hues only where the card is on the page. */
+html[data-p395="e"] .fin-chart:has(.p395-hascard) .fin-dot[data-arch="0"] {{ --c: #3987e5 !important; }}
+html[data-p395="e"] .fin-chart:has(.p395-hascard) .fin-dot[data-arch="1"] {{ --c: #d95926 !important; }}
+html[data-p395="e"] .fin-chart:has(.p395-hascard) .fin-dot[data-arch="2"] {{ --c: #199e70 !important; }}
+html[data-p395="e"] .fin-chart:has(.p395-hascard) .fin-dot[data-arch="3"] {{ --c: #c98500 !important; }}
+html[data-p395="e"] .fin-chart:has(.p395-hascard) .fin-dot[data-arch="4"] {{ --c: #d55181 !important; }}
+html[data-p395="e"] .fin-chart:has(.p395-hascard) .fin-dot[data-arch="5"] {{ --c: #008300 !important; }}
+html[data-p395="e"] .fin-chart:has(.p395-hascard) .fin-dot[data-arch="6"] {{ --c: #9085e9 !important; }}
+html[data-p395="e"] .fin-chart:has(.p395-hascard) .fin-dot[data-arch="7"] {{ --c: #e66767 !important; }}
+html[data-p395="e"] .p395-head.has-card .p395-most {{ display: none; }}
+/* Gradio serves a prefixed copy of every rule here, which outranks one keyed on the
+   html element, so these say !important. */
+html[data-p395="e"] .p395-head.has-card:has(.tile) {{
+  grid-template-columns: minmax(0, 1.7fr) repeat(3, minmax(0, 1fr)) !important;
+}}
+@media (max-width: 1100px) and (min-width: 761px) {{
+  html[data-p395="e"] .p395-head.has-card:has(.tile) {{ grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }}
+}}
+@media (max-width: 760px) {{
+  html[data-p395="e"] .p395-head.has-card:has(.tile) {{ grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }}
+  html[data-p395="e"] .p395-head.has-card .tile:nth-child(4) {{ grid-column: 1 / -1 !important; }}
+}}
+.p395-e .caption .figure {{ font-size: 1.15em; }}
+.p395-e .caption.p395-breadth {{ color: var(--text-mute); font-size: 13px; margin-top: 0.1rem; }}
+.p395-e .p395-strip {{ margin-top: 1rem; }}
+.p395-e .p395-mrow {{ grid-template-columns: minmax(0, 1fr) 6.5rem 6.5rem; }}
+.p395-e .p395-mrow > span:not(:first-child) {{ text-align: right; }}
+.p395-e .p395-mname {{ align-items: baseline; }}
+.p395-e .p395-mname em {{
+  display: block; font-style: normal; font-size: 12px; color: var(--text-dim);
+}}
+.p395-e .p395-mname em i {{ color: var(--text-mute); }}
+@media (max-width: 760px) {{
+  .p395-e .p395-mrow {{ grid-template-columns: minmax(0, 1fr) 4.8rem 4.8rem; column-gap: 0.5rem; }}
 }}
 
 /* The pill: not part of any design. */
