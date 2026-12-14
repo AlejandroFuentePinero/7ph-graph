@@ -49,13 +49,15 @@ Each variant gives the answer a different home:
                   more (383 of the 588 with a chart): the others keep main's key and
                   get no card. The best finish column is gone (the head states it),
                   the standing is a note under the name and asks five events, the
-                  strip's tail past the eighth hue is one segment, a pilot with one
+                  strip's tail past the last hue is one segment, a pilot with one
                   archetype gets no strip, and the head's "Most-played archetype"
                   box is off the page wherever the card is on it. After the owner's
                   look at that: the strip names each segment that has the room (the
                   name alone, by his second note), a pointer over a segment or a row (or a tap) lights
                   the other and that archetype's dots in the chart, every archetype
-                  has a row (no "Also played") with its top 8 share, and the broad classes are a box of
+                  has a row (no "Also played") with its top 8 share, the five most played
+                  keep main's five hues and the rest are "others" in grey, on the
+                  strip, the rows and the chart alike, and the broad classes are a box of
                   their own beside the strip and the table, with their own sentence
 
 Under b, c and d the Finishes key names its hues and counts nothing, since the card
@@ -372,9 +374,8 @@ def finishes(conn, pilot: str, record, pages, majors) -> str:
     carded = _has_card(record)
     keys = (_shown("today" if carded else "today e", f"{opened}{key}</div>")
             + _shown("a", _key_full(played, pages, majors))
-            + _shown("b c", _key_bare(played, majors))
-            + _shown("d e" if carded else "d", _key_bare(played, majors, wide=True))
-            + ("<span class='p395-hascard' hidden></span>" if carded else ""))
+            + _shown("b c e" if carded else "b c", _key_bare(played, majors))
+            + _shown("d", _key_bare(played, majors, wide=True)))
     return (app._chart_heading("Finishes") + before + keys
             + "</div><aside class='fin-panel'>" + after)
 
@@ -578,12 +579,12 @@ def _reviewed(conn, pilot: str, played: Played, pages) -> str:
 
     strip = ""
     if len(played.ranked) > 1:
-        segs = "".join(seg(str(at), played.counts[name], played.wide[name], name)
-                       for at, name in enumerate(played.ranked[:WIDE_HUES]))
-        tail = played.ranked[WIDE_HUES:]
+        segs = "".join(seg(str(at), played.counts[name], played.hue[name], name)
+                       for at, name in enumerate(played.ranked[:HUES]))
+        tail = played.ranked[HUES:]
         if tail:
             segs += seg("tail", sum(played.counts[name] for name in tail), NEUTRAL,
-                        f"{len(tail):,} others")
+                        _app()._counted(len(tail), "other"))
         strip = f"<div class='p395-strip' role='img' aria-label='Events by archetype'>{segs}</div>"
 
     rows_ = ""
@@ -598,7 +599,7 @@ def _reviewed(conn, pilot: str, played: Played, pages) -> str:
         share = f" <i>({round(cuts / events * 100)}%)</i>"
         rows_ += (
             f"<div class='p395-mrow{'' if deep else ' thin'}' data-spec='{at}'>"
-            f"<span class='p395-mname'>{_swatch(played.colour(name, wide=True))}"
+            f"<span class='p395-mname'>{_swatch(played.colour(name))}"
             f"<span>{pages.named('archetype', name)}"
             + (f"<em>{standing}</em>" if standing else "") + "</span></span>"
             f"<span>{events:,} <i>({round(events / n * 100)}%)</i></span>"
@@ -814,15 +815,8 @@ html[data-p395="d"] .fin-dot[data-arch="7"] {{ --c: #e66767 !important; }}
   }}
 }}
 
-/* e: d, reviewed. The dots take the eight hues only where the card is on the page. */
-html[data-p395="e"] .fin-chart:has(.p395-hascard) .fin-dot[data-arch="0"] {{ --c: #3987e5 !important; }}
-html[data-p395="e"] .fin-chart:has(.p395-hascard) .fin-dot[data-arch="1"] {{ --c: #d95926 !important; }}
-html[data-p395="e"] .fin-chart:has(.p395-hascard) .fin-dot[data-arch="2"] {{ --c: #199e70 !important; }}
-html[data-p395="e"] .fin-chart:has(.p395-hascard) .fin-dot[data-arch="3"] {{ --c: #c98500 !important; }}
-html[data-p395="e"] .fin-chart:has(.p395-hascard) .fin-dot[data-arch="4"] {{ --c: #d55181 !important; }}
-html[data-p395="e"] .fin-chart:has(.p395-hascard) .fin-dot[data-arch="5"] {{ --c: #008300 !important; }}
-html[data-p395="e"] .fin-chart:has(.p395-hascard) .fin-dot[data-arch="6"] {{ --c: #9085e9 !important; }}
-html[data-p395="e"] .fin-chart:has(.p395-hascard) .fin-dot[data-arch="7"] {{ --c: #e66767 !important; }}
+/* e: d, reviewed. The chart keeps main's five hues (the owner's note): the strip and
+   the rows take the same five, and every archetype past the fifth is "others". */
 html[data-p395="e"] .p395-head.has-card .p395-most {{ display: none; }}
 /* Gradio serves a prefixed copy of every rule here, which outranks one keyed on the
    html element, so these say !important. */
@@ -954,8 +948,8 @@ _PAGE_JS = """
 
   // e: a pointer over a segment of the strip or a row of the table lights both, and
   // that archetype's dots in the chart above. A click holds it. "tail" is the one
-  // segment every archetype past the eighth shares.
-  const HUES = 8;
+  // segment every archetype past the fifth shares.
+  const HUES = 5;
   const same = (a, b) => a === b || (a === "tail" && Number(b) >= HUES)
     || (b === "tail" && Number(a) >= HUES);
   function spec(card, arch) {
