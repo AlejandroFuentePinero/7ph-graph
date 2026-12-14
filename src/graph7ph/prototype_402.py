@@ -243,15 +243,17 @@ def _cell(key, shown: str, classes: str = "", title: str = "") -> str:
 def _table(found: list[Partner], top_n: int, pair: bool, pages, names: list[str]) -> str:
     """The ranking: the cards furthest above their share of the other decks, one
     number a column. Each side is named once over its two columns, with how many
-    decks it is ("The 336 decks with Snapcaster Mage and Lightning Bolt"), and
+    decks it is ("336 decks with the pair", "6,469 other decks"), and
     under it the decks of it running the line's card and their share. The two
     shares are drawn as two bars in the sides' colours."""
-    with_, _, with_short, without_short = _words(names, pair)
+    _, _, with_short, without_short = _words(names, pair)
     listed = found[:top_n]
     first = listed[0]
-    over_with = f"The {first.decks:,} decks {with_[0].lower() + with_[1:]}"
-    over_without = (f"The {first.others:,} other decks" if pair
-                    else f"The {first.others:,} decks without it")
+    # Short, since the sentence over the table names the cards: the owner did not
+    # want "a massive column name" (2026-12-15).
+    over_with = f"{first.decks:,} decks with {'the pair' if pair else 'it'}"
+    over_without = (f"{first.others:,} other decks" if pair
+                    else f"{first.others:,} decks without it")
 
     def row(at: int, p: Partner) -> str:
         return (
