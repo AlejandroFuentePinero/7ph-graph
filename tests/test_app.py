@@ -476,12 +476,13 @@ def test_the_gem_view_takes_no_archetype(tmp_path, snapshot_dir):
 def test_every_underlying_query_still_has_a_plot_heading():
     # The views collapse but the queries do not: one Draw now fans out to several
     # plots, each titled by the plot it draws rather than by the view it sits in.
-    # Every graph query the two-view shape still reaches (usage, co-occurrence,
-    # gems) must keep a heading label, so the "all queries preserved" AC cannot
-    # silently drop one. A pilot's archetypes are no graph since #419 (the
-    # Specialisation card states them), and two pilots' events none since #422.
+    # Every graph query the two-view shape still reaches (co-occurrence, gems)
+    # must keep a heading label, so the "all queries preserved" AC cannot silently
+    # drop one. A pilot's archetypes are no graph since #419 (the Specialisation
+    # card states them), two pilots' events none since #422, and a card's usage
+    # none since #432 (the Usage card states it).
     assert set(_PLOT_LABELS) == {
-        "card_usage", "card_cooccurrence",
+        "card_cooccurrence",
         "meta_gems",
     }
 
@@ -3750,6 +3751,24 @@ def test_the_quantities_with_no_description_anywhere_got_one():
     # point at it rather than half-stating the proxy twice.
     for eid in ("faq-archetype-timeline", "faq-head-to-head"):
         assert "see the year question above" in answers[eid], eid
+
+
+def test_the_usage_answer_reads_the_table_and_the_box_and_names_no_graph():
+    # Issue #432: a card's usage is a table beside a box, where it was a graph with
+    # a percentage on every link. The answer says what a row's three numbers are,
+    # which archetypes have a row (the three clauses, by their bounds), what a row's
+    # broad class is, and that the box counts each deck under its own class, so a
+    # class's rows need not add up to its bar.
+    question, answer = next((q, a) for eid, _, q, a in _FAQ_ENTRIES if eid == "faq-usage")
+
+    assert question == 'What do the numbers on a card\'s "Usage" card mean?'
+    assert "graph" not in answer and "link" not in answer
+    for named in ('"Running it"', '"Decks"', '"Share"', '"Broad class"', '"By broad class"',
+                  '"Archetypes running it"'):
+        assert named in answer, named
+    for bound in ("five or more", "a quarter or more", "a tenth or more"):
+        assert bound in answer, bound
+    assert "under its own class" in answer and "need not add up" in answer
 
 
 # The figures file of the 2026-11-04 bundle, as the build sealed it, copied here

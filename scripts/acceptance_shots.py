@@ -388,7 +388,7 @@ def recipes() -> list[Shot]:
         Shot("archetypes-head-to-head", "Archetypes, two archetypes compared on both charts", archetypes_head_to_head),
         Shot("archetypes-refused", "Archetypes, a pair placed together at fewer than two events (refusal)", archetypes_refused),
         Shot("cards-nothing-picked", "Cards, nothing picked yet: the examples to try", cards_nothing_picked),
-        Shot("cards-overview", "Cards, a card's usage graph and adoption trend", cards_overview),
+        Shot("cards-overview", "Cards, a card's usage table, its broad classes and adoption trend", cards_overview),
         Shot("cards-cooccurrence", "Cards, co-occurrence of a pair", cards_cooccurrence),
         Shot("gems-drawn", "Hidden gems, the whole format's gems, drawn on open", gems),
         Shot("gems-node-details", "Hidden gems, a deck node clicked: its facts in the panel and its Moxfield link", gems_node_details),
@@ -407,10 +407,13 @@ def recipes() -> list[Shot]:
 def forced_recipes() -> list[Shot]:
     """The one state the shipped corpus cannot reach from the controls."""
     def too_large(page):
-        # A card's usage graph, 42 nodes for this card: a pilot's own page draws no
-        # graph since #419, and theirs of 22 nodes was the one this was taken on.
+        # A card's co-occurrence at its largest, 26 nodes: the card and the 25 cards
+        # played with it most. A card's overview draws no graph since #432, and its
+        # usage graph of 42 nodes was the one this was taken on.
         tab(page, "Cards")
         pick(page, "Card", CARD)
+        chip(page, "View", "Co-occurrence")
+        chip(page, "Cards to show", "25")
         drawn(page, settle=3000)
 
     return [

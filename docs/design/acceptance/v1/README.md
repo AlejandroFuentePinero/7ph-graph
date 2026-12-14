@@ -42,7 +42,7 @@ contrast pass and the findings further down are from the two-width run of #118.
 | `archetypes-head-to-head` | Two archetypes compared on both charts |
 | `archetypes-refused` | A pair placed together at fewer than two events, chosen from the build (#408): the refusal, in the finishes card alone |
 | `cards-nothing-picked` | Cards before a pick: the controls over three cards to try (empty ground, until #328) |
-| `cards-overview` | A card's usage graph and its adoption trend |
+| `cards-overview` | A card's Usage card, a table of the archetypes running it beside a box of its broad classes, and its adoption trend (a usage graph, its list and a table of archetypes under the plots, until #432) |
 | `cards-cooccurrence` | A pair's co-occurrence graph and both adoption lines |
 | `gems-drawn` | The whole format's gems, drawn on open |
 | `gems-node-details` | A deck node clicked: its facts in the panel beside the graph, and its Moxfield link (`pilots-node-details` until #422, on the head-to-head's graph since #411) |
@@ -55,7 +55,7 @@ contrast pass and the findings further down are from the two-width run of #118.
 | `pilots-never-met` | A pair who never met: the refusal |
 | `leaderboard` | The player leaderboard: the standings (added by #324, reordered by #336; the chart under them was removed by #396) |
 | `faq` | The FAQ tab |
-| `forced-too-large` | Too large to draw, with the draw limit lowered to 20 nodes |
+| `forced-too-large` | Too large to draw, with the draw limit lowered to 20 nodes (taken on a card's co-occurrence with 25 cards beside it, 26 nodes, since #432: a card's overview, where it was taken before, draws no graph) |
 
 The provenance and credit surface is a page footer, so it sits at the foot of every
 shot rather than having one of its own.
@@ -63,7 +63,9 @@ shot rather than having one of its own.
 ### The forced state
 
 Nothing in the shipped corpus reaches the too-large refusal: the biggest subgraph
-any query draws is 172 nodes against a 250-node limit. It is a real code path with
+any query draws is 172 nodes against a 250-node limit (_since #432 it is 28 nodes,
+a pair's co-occurrence with 25 cards beside it: a card's usage graph and the
+pilots' graphs are no longer drawn_). It is a real code path with
 a real message, so `--forced` lowers that floor and captures it; the shot is named
 `forced-` to say that the threshold, not the corpus, produced it.
 

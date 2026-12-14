@@ -685,15 +685,16 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   }}
 }}
 /* A heading sorts its column: a button, so it is reached and pressed from the
-   keyboard, set as the heading it is. The sorted column's says which way. */
-.standings th button {{
+   keyboard, set as the heading it is. The sorted column's says which way. A card's
+   Usage table (#432, below) sorts the same way. */
+:is(.standings, .usage-table) th button {{
   margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit;
   letter-spacing: inherit; text-transform: inherit; text-align: inherit;
   white-space: nowrap; cursor: pointer;
 }}
-.standings th button:hover {{ color: var(--text); }}
-.standings th[aria-sort="ascending"] button::after {{ content: " ↑"; }}
-.standings th[aria-sort="descending"] button::after {{ content: " ↓"; }}
+:is(.standings, .usage-table) th button:hover {{ color: var(--text); }}
+:is(.standings, .usage-table) th[aria-sort="ascending"] button::after {{ content: " ↑"; }}
+:is(.standings, .usage-table) th[aria-sort="descending"] button::after {{ content: " ↓"; }}
 /* What the last four columns are counted over, said once over them, with a rule
    under it as wide as the four. */
 .standings tr.over > * {{ border-bottom: 0; padding-bottom: 0; }}
@@ -1197,6 +1198,26 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   .spec-table th.num:nth-child(3) {{ width: 3rem; }}
   .spec-table th.num:nth-child(5) {{ width: 2.8rem; }}
   .spec-table tr.thin td {{ font-size: 12px; }}
+}}
+
+/* A card's Usage card (#432): a table of the archetypes running the card beside
+   the box of broad classes, in the Specialisation card's own split, box, bars and
+   pie (above), so under 900px the box goes under the table. The table is the one
+   table's, each number's column a set width so the name takes the rest. On a
+   phone the class's column goes and the class is a line under the name (`.sub`),
+   and each number's column is as wide as its heading needs with the arrow of the
+   sorted one beside it (at 390px the three need 83, 58 and 52px and are given 90,
+   62 and 56), which leaves the name 124px.
+   Beside a bar its count is in the main ink, the figure the bar draws. */
+.usage-table {{ table-layout: fixed; }}
+.usage-table :is(th, td):first-child {{ padding-left: 0; }}
+.usage-table th.num {{ width: 6.4rem; }}
+.usage-table th.wide-only {{ width: 7.5rem; }}
+.usage .spec-bars > span:nth-child(3n) {{ color: var(--text); }}
+@media (max-width: 640px) {{
+  .usage-table th.num {{ width: 3.9rem; letter-spacing: 0.02em; }}
+  .usage-table th.num:nth-child(3) {{ width: 5.6rem; }}
+  .usage-table th.num:nth-child(5) {{ width: 3.5rem; }}
 }}
 
 /* The results stack wraps a view's insight cards and is toggled as a whole: hidden
@@ -2038,7 +2059,8 @@ element.addEventListener('click', (event) => {
 """
 
 
-# The standings table (issue #417), as the table's own script (`js_on_load`): a click
+# The standings table (issue #417), as the table's own script (`js_on_load`), and a
+# card's Usage table's (issue #432): a click
 # on a column's heading sorts the listed rows by that column, and a second click
 # turns the order round. Each heading says whether its column is a number or text
 # (`data-sort`) and which end a first click puts first (`data-first`), each cell what

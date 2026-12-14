@@ -28,3 +28,7 @@ Two changes to the desktop graph touch what this decision guards. The three regr
 - **A quantity is read at rest and on focus differently.** At rest an edge's quantity keeps vis.js's own size, scaled by the zoom, as the third regression holds. While a node is hovered or selected, the edges it reaches state their quantities at the size of a name, and the others are not drawn.
 
 The design doc has the measurements, under "The subject, and a node in focus (#331)".
+
+## Amended 2026-12-14 (#432): a card's overview draws no graph
+
+A card's usage graph is no longer drawn. #401 picked a table of archetypes beside a box of broad classes in its place and #432 built it, as #419 had done for a pilot's archetype affinity. So neither overview draws a graph, and on a phone both are read in full. With the pilots' head-to-head a chart since #422, the graphs that remain are a card's co-occurrence and the hidden gems, and this decision stands for them as written, but for one clause. Neither labels an edge, so the third regression (an edge's quantity solved up to the size of a name) and the #331 note on a quantity at rest and in focus apply to no graph, and the renderer no longer draws a quantity on an edge.

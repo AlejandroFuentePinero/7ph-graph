@@ -392,10 +392,7 @@ def card_usage_subgraph(
     macro_total = dict(rows(conn.execute(
         "MATCH (m:`Macro`)<-[:HAS_MACRO]-(d:Deck) RETURN m.name, count(DISTINCT d)"
     )))
-    macro_run = dict(rows(conn.execute(
-        f"""MATCH (m:`Macro`)<-[:HAS_MACRO]-(d:Deck)-[cont:CONTAINS]->(:Card {{canon: $canon}})
-            {where} RETURN m.name, count(DISTINCT d)""", params
-    )))
+    macro_run = card_classes(conn, canon, board)
     arch_total = {tag: (name, total) for tag, name, total in rows(conn.execute(
         "MATCH (a:Archetype)<-[:HAS_ARCHETYPE {isPrimary: true}]-(d:Deck) RETURN a.tag, a.name, count(DISTINCT d)"
     ))}
@@ -486,6 +483,31 @@ def card_usage_subgraph(
         )
 
     return Subgraph(nodes=nodes, edges=edges)
+
+
+def card_classes(
+    conn: ladybug.Connection, canon: str, board: str | None = None
+) -> dict[str, int]:
+    """The decks running a card, counted by broad class (issue #432).
+
+    What the box on a card's Usage card cuts the card's decks by. The class is the
+    deck's own, not its archetype's, and every deck running the card is in it,
+    whatever its archetype or with none. :func:`card_usage_subgraph` counts its
+    classes with this and keeps only some of them: it sets an archetype under the
+    one class most of its decks running the card sit in, and a class no archetype
+    is set under is not in its result (for 1,394 of the 5,610 cards on the 2026-12
+    record the classes it keeps hold fewer decks than run the card).
+
+    ``board`` scopes it as it scopes the usage query: ``None`` counts a deck
+    running the card in either board, once, and ``"Main"`` or ``"Side"`` only the
+    decks running it there. An unknown card has none.
+    """
+    where = "WHERE cont.board = $board" if board else ""
+    params = {"canon": canon, "board": board} if board else {"canon": canon}
+    return dict(rows(conn.execute(
+        f"""MATCH (m:`Macro`)<-[:HAS_MACRO]-(d:Deck)-[cont:CONTAINS]->(:Card {{canon: $canon}})
+            {where} RETURN m.name, count(DISTINCT d)""", params
+    )))
 
 
 # Lands run in nearly every deck, so they co-occur with everything and mostly
