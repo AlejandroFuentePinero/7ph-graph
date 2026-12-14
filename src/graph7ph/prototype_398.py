@@ -229,7 +229,7 @@ html[data-p398="c"] #pilot-head-to-head .fin-years:not(.p398-cyears) {{ display:
 .p398-yrs .h2h-split {{ width: calc(var(--w) * 100%); }}
 
 /* b: the lane under the chart, on its axis. */
-.p398-lane {{ margin: 0.9rem 0 0.6rem; }}
+.p398-lane {{ margin-top: 0.9rem; padding-bottom: 1.4rem; }}
 .p398-a .h2h-head .lb-rank {{ margin-top: 0; }}
 .p398-lane-plot {{
   position: relative; height: 84px; border-left: 1px solid var(--text-mute);
