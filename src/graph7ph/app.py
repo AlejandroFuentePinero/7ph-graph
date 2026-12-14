@@ -4928,7 +4928,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                     gr.update(value=prototype_395.finishes(  # PROTOTYPE #395
                         conn, p, record, pages, majors)),
                     gr.update(value=run_graph("pilot_affinity", {"pilot": p})),
-                    gr.update(value=prototype_395.cards(conn, p, record, pages, majors)),  # PROTOTYPE #395
+                    gr.update(value=prototype_395.cards(conn, p, record, pages)),  # PROTOTYPE #395
                 )
 
             def draw_head_to_head_view(a: str, b: str):
