@@ -1909,6 +1909,42 @@ def _lines_named(page) -> list[list[str]]:
     )
 
 
+def test_the_acceptance_scripts_refused_state_is_a_refusal_on_the_real_record(
+    chromium, record
+):
+    # Issue #408: the script named the pair it expected the app to refuse, a ruling
+    # grouped one of the two names under a family (#382), and the pass stopped at its
+    # sixth state with no such archetype to pick. The state is driven here as the
+    # script drives it. It ends on a pair the page names in its head, the sentence
+    # saying the two cannot be compared, and one chart, their share: the finishes
+    # card draws none.
+    refused = next(shot for shot in shots.recipes() if shot.name == "archetypes-refused")
+    page = _loaded(chromium, record, on=None)
+    try:
+        refused.steps(page)
+        head = page.locator(".page-name").locator("visible=true").inner_text()
+        said = page.locator("#archetype-page").get_by_text(
+            "so there is no run to compare").locator("visible=true").all_inner_texts()
+        charts = _lines_named(page)
+        finishes = _card_titled(page, "Finishes over time").count()
+    finally:
+        page.close()
+
+    first, second = head.split(" vs ")
+    assert len(said) == 1 and re.fullmatch(
+        re.escape(f"{first} and {second} ") + "were (never both placed at the same event"
+        "|both placed at only 1 event), so there is no run to compare.", said[0]), said
+    assert charts == [[first, second]] and finishes == 0
+
+
+def test_the_acceptance_script_says_when_a_build_has_no_pair_to_refuse(suite_bundle):
+    # The suite's snapshot has no archetype with a page, so no two for the page to
+    # refuse. The script stops on a line saying so, where it would otherwise go on to
+    # the picker with nothing to type.
+    with pytest.raises(SystemExit, match="no two archetypes .* refuses to compare"):
+        shots.refused_pair(suite_bundle)
+
+
 def test_metagame_draws_the_landscape_under_the_share_list_with_its_year_beside_it(
     chromium, record
 ):
