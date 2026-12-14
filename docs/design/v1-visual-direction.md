@@ -520,6 +520,10 @@ _Amended 2026-12-14 (#396): the Player leaderboard row is the standings alone, a
 its lede reads "Who the leading pilots are, and how settled each rank is." See the
 note of the same date under "The leaderboard (#336)"._
 
+_Amended 2026-12-14 (#417): the Player leaderboard tab has one control, a finder,
+and its lede reads "The leading players of the biggest events, and what each has
+done at them." See the #417 note under "The leaderboard (#336)"._
+
 _Amended 2026-12-14 (#411): Pilot overview is the Finishes card and archetype
 affinity. The neighbourhood graph and the performance chart are no longer drawn
 there; the head-to-head row is unchanged. See "A pilot's Finishes card (#411)"._
@@ -788,6 +792,9 @@ and its on-surface methodology blocks.
   averaged, what a shared-event restriction does) belongs in the FAQ, where this
   section already sent the methodology blocks. A qualifier the picture already
   carries (a legend entry, an axis title) is not load-bearing anywhere.
+  _Amended 2026-12-14 (#417): the Standings card carries two captions. The first
+  is the claim. The second, set back under it, says who is ranked at all and what
+  a major event is, which #396 left without a home on the tab._
 - **A control's scope is stated once** (#156), on whichever side reads more
   naturally, never from both. The Archetypes year says "Landscape only"; the
   timeline's caption says "every year in the data". Neither repeats the other.
@@ -1051,11 +1058,19 @@ head's caption (§12) and "subject once" (§14).
   record's date is under the event's name. The standings and the gems table are this
   table too. The gems table names each archetype once, on a line over its gems, where
   it was a column with every other archetype banded.
+  _Amended 2026-12-14 (#417): the standings are the one table wider than its card.
+  Eight columns do not fit a phone, so each row is one line, the table is as wide as
+  its columns need, and it scrolls sideways in a box of its own that ends at the
+  card's inside edge. The page never scrolls sideways. It is built apart from the
+  shared table, in its styles._
 - **Not built: a sticky header and sortable columns.** Neither came cheap. Measured
   with the header set sticky, it scrolled away with its table (400px above the window
   after a 400px scroll): ten of the wrappers Gradio puts round a card clip their
   overflow. Sorting needs script, and Gradio does not run script set inside an HTML
   block.
+  _Amended 2026-12-14 (#417): the standings sort. Script written into a block's
+  markup still does not run, but a block's own load script does, and it listens for
+  a press on a heading. The sticky header is still not built._
 - **One caption rule.** A caption is ordinary text in the text colour (`--text`). It
   is never in the accent, which is kept for what can be clicked: a decklist link is
   the one accent in a table. It sets apart at most one figure, in the
@@ -1498,6 +1513,55 @@ returns the running scores nothing draws. One statement left the tab with the
 chart's caption and has no other home on it: that a score rests on "26 events
 only, the ones with a field over 64 that published their standings". The FAQ's
 scoring entry still says it; whether the standings should is #393's to decide._
+
+_Amended 2026-12-14 (#417): **the standings are a sortable table of the top 100,
+with a finder over it.** Picked on #393 (variant D, kept at
+`archive/prototype-393-leaderboard-standings`) and built on #417. The maintainer
+looked at the running app on 2026-12-14 and it stands as built. Measured on the
+running app over the 2026-12-12 record at 390, 1440 and 1920px, on main and on the
+branch._
+
+- **The tab is its lede, the privacy line, the finder and one card.** The card is
+  headed "Standings" and its "How this is measured" opens the scoring entry, the
+  link #396 took off the tab with the chart.
+- **Eight columns.** Rank, player, score, "Could be", and under one heading across
+  them, "At major events": events, top 8s, best finish, most-played archetype. The
+  range's column is headed "Could be" where it was "Rank CI". A best finish reached
+  more than once carries "×N", and an archetype the count of events it was played
+  at, both set back beside the value they qualify.
+- **The score is at two decimals,** the form every other finish in the app takes
+  (§4). The standings alone wrote three. Its heading says "1 = first" once.
+- **The top 100, never the field.** A list that reaches the foot names the last
+  players. With fewer than 100 ranked the table holds them all and says "All N".
+- **A heading sorts its column, in the page.** Score, Events and Top 8s from the
+  highest; the rest from the lowest, or by name. A second press turns the order
+  round, and rows level on the column keep their standing order. The heading is a
+  button, so it is reached from the keyboard, and the sorted one carries an arrow
+  and `aria-sort`. No press asks the server for anything. A find draws the board
+  again in rank order.
+- **On a phone the table scrolls in its own box, with the rank and the name held.**
+  This replaces "On a phone the track sits over its numbers" above: the track is
+  96px there, beside its numbers, and a row is one line, 28px tall. Left to wrap,
+  78 of the 100 rows took two lines at 390px. The table overflows its card by
+  401px at 390 and by 21px at 900, and fits at 1000 and over. A held cell is
+  painted in its row's ground, or the columns passing under it would show through.
+- **The finder holds up to six of every pilot on record.** It opens empty and its
+  placeholder names nobody. A ranked player found is a row under "Found", over the
+  board, which is then headed "Top 100"; where the board lists them their row is
+  lit. They are shown alone. A pilot who is not ranked reads "Not ranked yet" with
+  the five pips and the wording of their own page's box (#412).
+- **Lit is the accent at 15% over the card, mixed to one solid colour** (`#3a251a`),
+  with a 3px bar in the accent at the row's left edge. Solid, because a held cell
+  must hide what passes under it, and because the contrast audit reads only solid
+  grounds. On it the text is 12.36, the set-back text 6.42 and a link 5.56. The
+  muted ink would be 3.76 there, so the set-back cells go up a step on a lit row.
+- **What it costs.** The tab is 3,704px long at 390, from 2,808px, and 3,585px at
+  1440, from 2,118px: fifty rows became a hundred. The page as transferred is
+  262,341 bytes, from 253,784 (1,391,926 uncompressed, from 1,244,444). Each ranked
+  pilot's record is read once as the app starts, 1.55 s for 169, beside 1.24 s for
+  the leaderboard itself. The contrast audit finds no text below AA in any of five
+  states (nobody found, one in the 100, one outside it, one not ranked, three at
+  once) at the three widths. No query changed and no build input was touched.
 
 ## The landscape's names (#337)
 
