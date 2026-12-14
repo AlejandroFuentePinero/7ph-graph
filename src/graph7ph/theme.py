@@ -558,14 +558,6 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   text-transform: none; color: var(--text);
 }}
 .data-table .group th, .data-table .group td {{ padding-top: 1.1rem; vertical-align: bottom; }}
-/* The standings' tie back to their chart (#135): a drawn contender's row is dotted in
-   the hue their line takes, and a row past the eighth keeps the same indent with no
-   dot, so the names stay in one column rather than stepping in and out of it. */
-.data-table .swatch {{
-  display: inline-block; width: 9px; height: 9px; border-radius: 999px;
-  margin-right: 0.6rem; vertical-align: middle;
-}}
-.data-table .swatch-hue {{ box-shadow: 0 0 0 3px var(--surface); }}
 /* The standings' rank range, drawn beside its numbers (#336). The track is every
    place in the field, first at its left edge and last at its right, and the bar
    covers the places from the row's low rank to its high one: a place is one
@@ -573,8 +565,8 @@ a[data-opens]:hover {{ text-decoration: underline; }}
    `--high` and `--rank` are set on each row's track, and `--places` once, on the
    element the table sits in, so every row is on the one scale. The numbers take a
    set width, or the tracks would start at a
-   different point in each row. Neutral, not a hue: colour in this table names a
-   drawn pilot. The track is as long as the window leaves room for, since a top
+   different point in each row. Neutral, not a hue: the one colour in this table
+   is a link's. The track is as long as the window leaves room for, since a top
    rank's range is a small part of it.
    What makes a bar readable: the header names the track's two ends (`.rank-ends`,
    as wide as a track and set where one is, so each end sits over the end it names),
@@ -1668,17 +1660,6 @@ def preview_tags() -> str:
         f'<meta name="twitter:title" content="{title}">',
         f'<meta name="twitter:description" content="{desc}">',
     ])
-
-
-# A plot drawn at build time inside a tab that is not the one the app opens on is laid
-# out while its container is display:none, so Plotly measures nothing and falls back to
-# its own default width: the chart comes up narrow against a wide card, and only
-# straightens out when something re-renders it. Plotly's responsive mode listens for
-# the window resize event, so a tab that shows such a plot fires one when it is opened.
-# The frame lets the newly shown tab lay out first, or the measurement is still zero.
-RESIZE_PLOTS_JS = """
-() => { requestAnimationFrame(() => window.dispatchEvent(new Event('resize'))); }
-"""
 
 
 # A pilot's Finishes card (issue #411), as the card's own script (`js_on_load`): a
