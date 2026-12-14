@@ -85,7 +85,6 @@ from graph7ph.trends import (
     MetaShareOverTime,
     NotEnoughHistory,
     PairAdoptionOverTime,
-    MAJOR_FIELD_SIZE,
     MIN_ARCHETYPE_EVENTS,
     MIN_CAREER_MAJORS,
     MIN_LISTED_SHARE,
@@ -642,7 +641,6 @@ _HOW_MEASURED = {
     "Adoption over time": "faq-adoption",
     "Finishes": "faq-pilot-page",
     "Head-to-head timeline": "faq-head-to-head",
-    "Score over time": "faq-race",
 }
 
 
@@ -2353,7 +2351,7 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         'How is the "Player leaderboard" scored?',
         "Only the biggest events count: fields over 64, about the top fifth of all "
         "events, so every pilot here is measured on the same kind of event. "
-        "This is the only chart here that drops events for being small, so a pilot's "
+        "This is the only view here that drops events for being small, so a pilot's "
         "standing here and their record elsewhere answer different questions and will "
         "not always agree (see the pilot's page question above). Top-eight-only events "
         "are dropped too (see the finish question above).\n\n"
@@ -2365,13 +2363,7 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "fifteen is scored mostly on their own. That stops one good weekend from "
         "outranking a long, strong record.\n\n"
         "To be on the leaderboard a pilot needs five of these events, two of them in "
-        "the last year, so the leaderboard is who is playing now.\n\n"
-        "Each point on a line is that pilot's score over everything they had played "
-        "by that date, and a date they reached with fewer than two of these events is "
-        "left blank, so a line can begin partway across the chart. A climbing line is "
-        "a record filling in, not a pilot improving, and the last point is the score "
-        "the standings rank them on. A recent-form version was tried and showed only "
-        "noise, so the chart shows the record building up instead.",
+        "the last year, so the leaderboard is who is playing now.",
     ),
     (
         "faq-race-winning",
@@ -2760,45 +2752,14 @@ def _landscape_top(series: Series, top_n: int) -> list[LandscapeCell]:
     return [cell for cell in ranked if cell.mean_norm is not None]
 
 
-# How many pilots the race draws as lines, and how many the leaderboard beside it
-# lists. Both are display cuts the tool never sees, the same division of labour as
-# `_LANDSCAPE_TOP_N`: `player_leaderboard` returns every contender's whole trajectory and
-# these pick what is drawn and what is tabled.
-#
-# Eight lines because eight is where the shared palette's *named* hues stop
-# (`palette.MAX_SLOTS`): past the eighth, the palette's own contract says a hue traces a
-# line but does not name it, which would leave this chart's legend decorative when the
-# legend is the only thing tying a line to a pilot. It claims no natural break in the
-# data, and where it lands is coincidence either way: on the current record the gap from
-# rank 8 to rank 9 is 0.00332, which happens to be the widest gap in the drawn set (six
-# times the gap from 3 to 4, and wider than the gap between the top two), where on an
-# earlier record it was 0.0007 and the cut fell mid-tier. Neither reading is the reason
-# for eight. The leaderboard is what makes the surrounding order visible, which is most
-# of why it is there.
-_RACE_LINES = palette.MAX_SLOTS
+# How many contenders the standings list. A display cut the tool never sees, the same
+# division of labour as `_LANDSCAPE_TOP_N`: `player_leaderboard` returns every contender
+# and this picks what is tabled.
 _LEADERBOARD_ROWS = 50
-# The decimals the standings are written to, in the table and in the chart's hover
-# alike. Three, not the charts' usual two, because the board is separated by
-# thousandths: at two, ranks 4, 5 and 6 all print 0.74 on the current record and 7 and
-# 8 both print 0.73. Named once and shared, because the running score makes the chart's
-# right edge the leaderboard exactly (ADR 0017), so the two read one quantity and a
-# drift between them would print it two ways.
+# The decimals the standings are written to. Three, not the charts' usual two, because
+# the board is separated by thousandths: at two, ranks 4, 5 and 6 all print 0.74 on the
+# current record and 7 and 8 both print 0.73.
 LEADERBOARD_SCORE_PLACES = 3
-
-
-def _race_trajectories(series: Series) -> list[list[RaceCell]]:
-    """Every contender's trajectory, best first, each one oldest window first.
-
-    A trajectory is one pilot's cells in window order, which is the shape a line trace
-    wants. The tool already returns the field in standing order with each career in
-    window order, so this groups rather than re-ranks: re-sorting here would let the
-    chart's order and the leaderboard's drift apart on a tie. The caller slices it into
-    the leading few it draws in hue and the rest, which one band behind them stands for.
-    """
-    trajectories: dict[str, list[RaceCell]] = {}
-    for cell in series.cells:
-        trajectories.setdefault(cell.pilot, []).append(cell)
-    return list(trajectories.values())
 
 
 def _rgba(hex_colour: str, alpha: float) -> str:
@@ -2820,27 +2781,6 @@ _SURFACE = theme.TOKENS["surface"]
 # neutral on purpose and not by omission: §5-6 spends colour on entities, and the
 # palette refuses a ninth hue, so chrome that names no entity stays off the wheel.
 _REFERENCE = theme.TOKENS["text-dim"]
-# The colour and opacity of the race's band, which stands for the contenders the cut
-# left out.
-#
-# The app's own accent (§2) rather than the neutral axis token it first drew in (the
-# maintainer's call): the layer is the field, which is a thing the chart is about, and
-# the neutral read as chrome. The bright accent rather than the base one, since that is
-# the token §2 already assigns to a chart mark, and a layer at this opacity needs the
-# lighter of the two to register on the surface at all. It stays clear of the entity
-# palette's own orange (slot 2, `#d95926`), which one of the eight drawn lines may be
-# carrying, though the two are the same family: what separates them is strength, the
-# drawn line at full and this at a tenth of it.
-_RACE_BAND_COLOUR = theme.TOKENS["accent-bright"]
-
-# A tenth, because this is a fill and not a line (issue #336):
-# the band covers most of the plot, and it has to stay ground under the eight lines
-# drawn over it. Settled by eye on the real record against 0.07 and 0.16. It also sets
-# how much a point's own fill shows where the point sits on the band: the points keep
-# the opaque fill that lets one cover another, since most of them overlap, and at
-# this value that fill is within 22 of the band on every channel.
-_RACE_BAND_ALPHA = 0.10
-
 # The glyph a bounded point takes, and the line under the plot that says what it means.
 # Not `numfmt.IMPUTED_MARK`: the asterisk means "a number this project worked out in
 # place of one the source did not record" (ADR 0016), and a bound is a different claim,
@@ -2953,11 +2893,6 @@ def _observation_marker(colour: str, *, over_fill: bool = False) -> dict:
     get a fully transparent fill, so the ring reads against what it covers; they lose
     nothing to the occlusion the opaque fill buys, which is worth zero there (0 of 8
     markers overlap on the pilot chart at 1440 and at 390).
-
-    The leaderboard's chart paints a band under some of its points and does not ask
-    for this (issue #336): there the occlusion is worth a great deal, since nearly
-    every point overlaps another, and the band is faint enough that the hole is slight
-    (:data:`_RACE_BAND_ALPHA`).
     """
     fill = "rgba(0,0,0,0)" if over_fill else _SURFACE
     return dict(size=12, symbol="circle", color=fill, line=dict(width=2, color=colour))
@@ -3103,7 +3038,7 @@ _LEGEND_TITLE_SIZE = 14
 _SCORE_DIRECTION = "1 = first, 0 = last"
 
 
-def _legend_below_plot(fig: pgo.Figure, title: str, **extra) -> None:
+def _legend_below_plot(fig: pgo.Figure, title: str) -> None:
     """Lay a figure's legend horizontally under the plot, with the height to fit it.
 
     Plotly's default puts the legend to the right *inside the figure's width*, so it
@@ -3131,7 +3066,6 @@ def _legend_below_plot(fig: pgo.Figure, title: str, **extra) -> None:
         # at the maintainer's call (2026-07-26), so do not add one back. The legend
         # sits directly on the chart ground, which is already the card's own surface.
         bgcolor="rgba(0,0,0,0)",
-        **extra,
     ))
     # Only reserve the room when a legend will actually be drawn. Plotly draws one for
     # two or more legend-carrying traces and suppresses it for one, so a single-card
@@ -3407,28 +3341,17 @@ def _adoption_figure(cards: list[tuple[str, Series]]) -> pgo.Figure:
     return fig
 
 
-def _race_hues(lines: list[list[RaceCell]]) -> dict[str, str]:
-    """The drawn contenders' hues, keyed by pilot (§5).
-
-    One assignment feeding both surfaces: the chart draws its lines in these and the
-    leaderboard marks its rows with them, so a pilot's hue is the same thing in both
-    places. Keyed by pilot rather than by rank, the ADR-0013 reversal, so a contender
-    keeps their colour rather than inheriting the previous occupant's place.
-    """
-    return palette.assign([line[0].pilot for line in lines])
 
 
 def _leaderboard_html(
-    series: Series, names: dict[str, str], hues: dict[str, str], rows: int,
-    pages: Pages = _NO_PAGES,
+    series: Series, names: dict[str, str], rows: int, pages: Pages = _NO_PAGES,
 ) -> str:
     """The standings as a table: rank, pilot, score, the majors it rests on, and its width.
 
-    The chart's companion, and the reason the eight-line cut can be honest about being
-    a palette constraint: the table carries the standings past the cut, so a reader sees
-    how close rank 9 was to rank 8 rather than taking the cut as a break in the field.
-    Each drawn pilot is marked in their line's hue, which is what ties a row to a line;
-    the rest are listed unmarked, since colour names eight and no more.
+    The table is the whole of the tab since #396. It sat over a chart of the leading
+    eight's running scores, and dotted those eight rows in their lines' hues; the
+    chart was removed (its movement was no finding, ADR 0017) and the dots with it,
+    since a hue with no line to find names nothing.
 
     Majors sits beside the score because it *is* the score's sample, so the two are on
     one span and a reader can see a high score resting on the fewest events allowed. The
@@ -3460,12 +3383,9 @@ def _leaderboard_html(
     way to its pilot's page (issue #333).
     """
     def row(cell: RaceCell) -> list[str]:
-        hue = hues.get(cell.pilot)
-        swatch = (f"<span class='swatch swatch-hue' style='background:{hue}'></span>"
-                  if hue else "<span class='swatch'></span>")
         return [
             str(cell.rank),
-            parts.Markup(swatch + pages.link("pilot", cell.pilot, names[cell.pilot])),
+            pages.link("pilot", cell.pilot, names[cell.pilot]),
             f"{cell.score:.{LEADERBOARD_SCORE_PLACES}f}",
             str(cell.majors),
             parts.Markup(
@@ -3493,38 +3413,6 @@ def _leaderboard_html(
     return f"<div class='standings' style='--places:{len(contenders)}'>{table}</div>"
 
 
-def _race_caption(series: Series, drawn: int) -> str:
-    """The race's caption: how much of the field is drawn, and what a score is measured on.
-
-    A headline and one qualifier, in the field-standing form
-    :func:`_landscape_caption` shares (§14). The cut
-    leads, because eight lines out of a field of a hundred and thirty-odd read as the
-    whole field unless the caption says otherwise, and because where the cut falls is a
-    palette constraint rather than a break in the data. Then what a score is measured
-    on, since scoring the biggest events only is the chart's strongest assumption and is
-    invisible in the picture.
-
-    Two clauses came off in #156, both because the chart already carries them. The band
-    behind the lines is a named legend entry ("All other contenders, lowest to
-    highest"), so a caption clause naming it again is the legend read aloud. And what a
-    point *is* is the x-axis title ("Every major event played up to this date"); the
-    reading that follows from it, that a rising line is a record filling in rather than
-    a pilot improving, is the first thing ``faq-race`` says. The eligibility gates were
-    never here, for the same reason.
-
-    All app-built numerics off named constants, no user free text, so it is returned as
-    trusted markup for :func:`_chart_heading`'s ``caption_html``.
-    """
-    contenders = len({cell.pilot for cell in series.cells})
-    return (
-        f"<div class='t-fieldstat'><span class='pct'>{drawn} of {contenders:,}</span> "
-        "contenders drawn, best first"
-        f"<span class='sample'> · scored on {series.cells[0].major_events:,} events "
-        f"only, the ones with a field over {MAJOR_FIELD_SIZE} that published their "
-        "standings</span></div>"
-    )
-
-
 def _standings_caption(series: Series, rows: int) -> str:
     """The standings table's caption: how much of the field it holds, and in what order.
 
@@ -3546,138 +3434,6 @@ def _standings_caption(series: Series, rows: int) -> str:
     return (f"{held}, best first · the tick is a pilot's rank, and the bar and the "
             "Rank CI beside it are where that rank landed in "
             f"{RACE_INTERVAL:.0%} of a thousand redraws of their own record")
-
-
-def _race_label(at: datetime) -> str:
-    """A sample date's tick label: the month it falls in, ``"Jul 2026"``."""
-    return f"{at:%b %Y}"
-
-
-def _as_of_label(cell: RaceCell) -> str:
-    """A sample date as the reading it is, for the hover: ``"by Jul 2026"``.
-
-    "By", not a span: the point counts the pilot's whole record up to that date, and the
-    predecessor's ``"Jan 2025 to Jul 2026"`` said the opposite of what the number now
-    means (ADR 0017).
-    """
-    return f"by {_race_label(cell.as_of)}"
-
-
-def _race_figure(
-    lines: list[list[RaceCell]],
-    context: list[list[RaceCell]],
-    names: dict[str, str],
-) -> pgo.Figure:
-    """The leaderboard's chart: the leading contenders traced by what their record said.
-
-    One line per contender in the trend-chart grammar the rest of the app draws in: a
-    thin dashed join that only connects observations and asserts nothing between them,
-    hollow rings whose area is the majors each point rests on, and a direct hue per
-    pilot from the shared eight (§5). A point the tool refused for want of evidence is a
-    gap rather than a bridged one.
-
-    The x axis is five discrete samples, not a continuous timeline, so it is a category
-    axis labelled by the month each sample falls in; a point is every major the pilot
-    had played by then and the hover says so (ADR 0017). The y axis is the score, left
-    to fit the data rather than pinned to the full 0-to-1 range: contenders live in a
-    narrow band near the top of the scale, and the field drawn behind them is what gives
-    the height its meaning, where on an axis pinned to the full range the range does that job.
-
-    What the shape means, and it is not what a rolling chart would have meant: a line
-    climbing is a record thickening under a pilot who was always this good, not a pilot
-    improving, because a thin record is held near the field average until there is
-    enough of it to say otherwise. The right edge is the leaderboard exactly, since a
-    pilot's record by the newest event is their whole record.
-    """
-    fig = pgo.Figure()
-    labels = [_race_label(cell.as_of) for cell in lines[0]]
-    # The band first, so every drawn line sits over it. It stands for every other
-    # contender at once: at each date it runs from the lowest of their scores to the
-    # highest, drawn as one closed outline (the highs left to right, then the lows
-    # back).
-    #
-    # It replaces a dashed line per contender (issue #336): 176 of them on the real
-    # record merged into a hatch that shimmered behind the drawn lines. The reach of
-    # the field is what that layer showed and the band keeps it, outliers included,
-    # where a band of the middle of the field would have cut them off. It also keeps
-    # the layer's own reading: the band's upper edge starts among the drawn lines and
-    # ends under all of them, which is the chart saying how long the record took to
-    # be sure (ADR 0017).
-    reach = [
-        (label, min(scores), max(scores))
-        for label, scores in zip(labels, (
-            [cell.as_of_score for cell in cells if cell.as_of_score is not None]
-            for cells in zip(*context)
-        ))
-    ]
-    # A field small enough to draw whole has no "other" contender, so the band is
-    # dropped rather than added empty: an empty trace still claims its legend entry, and
-    # the chart would advertise a set with nothing in it.
-    if reach:
-        fig.add_trace(pgo.Scatter(
-            x=[label for label, _, _ in reach] + [label for label, _, _ in reversed(reach)],
-            y=[high for _, _, high in reach] + [low for _, low, _ in reversed(reach)],
-            mode="lines", fill="toself", line=dict(width=0),
-            # The accent, not a ninth hue from the entity palette: it names nobody.
-            fillcolor=_rgba(_RACE_BAND_COLOUR, _RACE_BAND_ALPHA),
-            # The legend is where the band says what it is. "Contenders" and not "the
-            # field", which on this tab already means an event's field size ("a field
-            # over 64" in the caption above the chart).
-            name="All other contenders, lowest to highest", hoverinfo="skip",
-            # Sorted past the pilots, so the legend reads as the standings with the
-            # ground they are drawn on named at the end.
-            legendrank=_RACE_LINES + 1,
-        ))
-    hues = _race_hues(lines)
-    for rank, cells in enumerate(lines, start=1):
-        pilot = names[cells[0].pilot]
-        colour = hues[cells[0].pilot]
-        fig.add_trace(pgo.Scatter(
-            x=labels,
-            y=[c.as_of_score for c in cells],
-            customdata=[
-                [_as_of_label(c),
-                 # Three decimals, the leaderboard's precision rather than the charts':
-                 # the right edge of this chart is the leaderboard by construction, so
-                 # the two state one quantity and cannot state it two ways.
-                 numfmt.score(c.as_of_score, LEADERBOARD_SCORE_PLACES)
-                 if c.as_of_score is not None else "",
-                 f"{c.as_of_rank} of {c.as_of_contenders}", c.as_of_majors]
-                for c in cells
-            ],
-            name=pilot,
-            mode="lines+markers",
-            line=dict(width=1, dash="dash", color=colour),
-            marker={**_observation_marker(colour),
-                    "size": [_confidence_size(c.as_of_majors) for c in cells]},
-            legendrank=rank,
-            hovertemplate=(
-                f"{pilot} · %{{customdata[0]}} · %{{customdata[1]}} · "
-                # The rank's denominator is the contenders who had a record *by then*,
-                # which is not the whole field the caption counts, so it is stated
-                # rather than left to be assumed.
-                "#%{customdata[2]} then · %{customdata[3]} major events so far"
-                "<extra></extra>"
-            ),
-        ))
-    _style_trend_chart(fig, f"Score ({_SCORE_DIRECTION})")
-    # A bounded 0-1 score, so a plain decimal axis, overriding the shared styler's
-    # percent format; and left to fit the data, overriding its zero-anchored range,
-    # because the whole field lives in a narrow band near the top of the scale and
-    # anchoring at zero would flatten the race into a strip. What keeps a height
-    # readable is the field drawn behind it rather than the axis reaching the floor.
-    fig.update_yaxes(tickformat=numfmt.SCORE_TICKFORMAT, rangemode="normal")
-    # The samples in time order. The shared styler sorts categories alphabetically,
-    # which on month labels puts "Jan 2025" before "Jul 2024".
-    fig.update_xaxes(
-        title="Every major event played up to this date",
-        categoryorder="array", categoryarray=labels,
-    )
-    # The legend is a key, not a control: this is a race, and a reader must not be able
-    # to tick a pilot out of the field. Both handlers are pinned off, so a click on an
-    # entry does nothing at all.
-    _legend_below_plot(fig, "Standings", itemclick=False, itemdoubleclick=False)
-    return fig
 
 
 def _landscape_caption(
@@ -4828,12 +4584,12 @@ def build_app(artifact: Path) -> gr.Blocks:
         )
 
     # The race is field-wide and carries no control at all, so it is computed once here
-    # rather than behind a callback: one query at startup, and the tab below is the four
-    # values it produced. Exactly one of the figure and the note is ever set.
+    # rather than behind a callback: one query at startup, and the tab below is the
+    # three values it produced. Exactly one of the table and the note is ever set.
     try:
         race = run_series(catalogue, PlayerLeaderboard())
     except NotEnoughHistory as e:
-        race_heading = race_fig = race_table = race_standings = None
+        race_table = race_standings = None
         race_standing = {}
         # One short line in the app's voice (#114, §14), phrased from the count the
         # refusal carries, so a graph one contender short reads differently from one
@@ -4844,15 +4600,7 @@ def build_app(artifact: Path) -> gr.Blocks:
             else f"Only {e.found} pilots have"
         ) + " enough major events to rank here yet."
     else:
-        trajectories = _race_trajectories(race)
-        drawn = trajectories[:_RACE_LINES]
-        race_heading = _chart_heading(
-            "Score over time", caption_html=_race_caption(race, drawn=len(drawn)),
-        )
-        race_fig = _race_figure(drawn, trajectories[_RACE_LINES:], pilot_labels)
-        race_table = _leaderboard_html(
-            race, pilot_labels, _race_hues(drawn), _LEADERBOARD_ROWS, pages,
-        )
+        race_table = _leaderboard_html(race, pilot_labels, _LEADERBOARD_ROWS, pages)
         race_standings = _standings_caption(race, _LEADERBOARD_ROWS)
         race_note = None
         # Each contender's own cell, by pilot: what a pilot's head states their rank
@@ -5124,40 +4872,35 @@ def build_app(artifact: Path) -> gr.Blocks:
             ).then(fn=None, js=theme.into_view_js("pilot-head-to-head"))
 
         # The race sits after Pilots and asks the question that tab cannot: not how one
-        # pilot did, but who the leading pilots were and when (#135). It is field-wide, so
-        # it takes the Metagame tab's shape rather than the Pilots one: no subject
-        # picker, no Draw, and nothing to click on the chart. Everything on it is fixed
-        # at build time, so unlike the landscape it needs no callbacks at all.
-        with gr.Tab("Player leaderboard") as race_tab:
+        # pilot did, but who the leading pilots are (#135). It is field-wide, so it
+        # takes the Metagame tab's shape rather than the Pilots one: no subject picker
+        # and no Draw. Everything on it is fixed at build time, so unlike the landscape
+        # it needs no callbacks at all.
+        with gr.Tab("Player leaderboard"):
             # Held inside the 62ch reading measure (`theme.MEASURE_CH`) so it sits on
-            # one row: the longer first draft wrapped, and the measure is repo-wide.
-            # It used to promise "how they rose and fell", which the chart could not
-            # deliver: that movement measured as noise (ADR 0017).
+            # one row: the measure is repo-wide.
+            # It used to promise "how they rose and fell", and then "how long the
+            # record took to say so": both described the "Score over time" chart, whose
+            # movement measured as noise (ADR 0017) and which is gone (#396). The
+            # second half now names what the table does carry, the Rank CI column.
             gr.Markdown(
-                "Who the leading pilots are, and how long the record took to say so.",
+                "Who the leading pilots are, and how settled each rank is.",
                 elem_classes="t-lede",
             )
-            # Above the standings and the chart both, since this is the one surface that
-            # ranks named people against each other, and the reader it is written for is
-            # whoever finds themselves on it.
+            # Above the standings, since this is the one surface that ranks named
+            # people against each other, and the reader it is written for is whoever
+            # finds themselves on it.
             _privacy_line()
-            # The standings first (issue #336): they are what the tab is opened for, and
-            # under the chart they started 985px down at 1440. In their own card, and only
-            # when there is a race to stand in: a refused race leaves no empty bordered
-            # table behind it (§12, the timeline card's precedent).
+            # The standings are the tab (#396 took out the chart that sat under them).
+            # In their own card, and only when there is a race to stand in: a refused
+            # race leaves no empty bordered table behind it (§12, the timeline card's
+            # precedent), only the line that says so, in a card of its own.
             with gr.Group(elem_classes="insight-card", visible=race_table is not None):
                 gr.HTML(value=_chart_heading("Standings", race_standings),
                         padding=False)
                 gr.HTML(value=race_table, padding=False)
-            with gr.Group(elem_classes="insight-card"):
-                gr.HTML(value=race_heading, visible=race_heading is not None,
-                        padding=False)
-                gr.Markdown(value=race_note, visible=race_note is not None)
-                gr.Plot(value=race_fig, visible=race_fig is not None)
-            # Drawn before its tab is ever shown, so it comes up at Plotly's fallback
-            # width until the tab is opened and it is measured against the card it
-            # actually sits in (theme.RESIZE_PLOTS_JS).
-            race_tab.select(fn=None, js=theme.RESIZE_PLOTS_JS)
+            with gr.Group(elem_classes="insight-card", visible=race_note is not None):
+                gr.Markdown(value=race_note)
 
         # Metagame is the whole field (#332): who is played, then the metagame
         # landscape. It was "Meta" and held the share chart alone, with the landscape
