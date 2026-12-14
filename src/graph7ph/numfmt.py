@@ -6,6 +6,8 @@ string functions: no Plotly, no HTML, so the convention is tested on its output
 and the renderers only interpolate what these return.
 """
 
+from decimal import ROUND_HALF_UP, Decimal
+
 
 # The one mark for an imputed value (CONTEXT.md's term, v1 visual direction §4),
 # appended to the number the project decided rather than the source supplying it. A
@@ -16,34 +18,55 @@ and the renderers only interpolate what these return.
 IMPUTED_MARK = "*"
 
 
-def share(fraction: float) -> str:
-    """A share as a trimmed two-decimal percent: ``0.0673`` -> ``"6.73%"``.
+def percent(fraction: float) -> Decimal:
+    """The percent a share is written as: whole, except within a point of either
+    end, where two decimals keep it from reading as all or nothing.
 
-    The d3 ``.2~%`` the chart axes carry, in Python: two decimals so a sub-1%
-    share reads its real value (``0.12%``) rather than a rounded ``0%`` or a ``<1%``
-    that erases the ratio, with insignificant trailing zeros trimmed (``6.7%``,
-    ``10%``).
+    Rounded half up, as a reader rounds (one deck of eight is 13%). The float is
+    cut to nine places first so its binary noise cannot push a half below the line.
+    Public so an order can key on a share at the resolution it is written.
     """
-    pct = f"{fraction * 100:.2f}".rstrip("0").rstrip(".")
-    return f"{pct}%"
+    pct = Decimal(f"{fraction * 100:.9f}")
+    step = Decimal("1") if 1 <= pct <= 99 else Decimal("0.01")
+    return pct.quantize(step, rounding=ROUND_HALF_UP)
+
+
+def _written(pct: Decimal) -> str:
+    """A percent with insignificant trailing zeros trimmed: ``6.70`` -> ``"6.7%"``."""
+    text = f"{pct:f}"
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return f"{text}%"
+
+
+def share(fraction: float) -> str:
+    """A share as a whole percent: ``0.1941`` -> ``"19%"``.
+
+    A count of a few hundred cannot carry two decimals (issue #399), so a share is
+    written to the whole percent. Within a point of either end it keeps two
+    decimals, trimmed: a sub-1% share reads its real value (``0.12%``) rather than a
+    rounded ``0%`` or a ``<1%`` that erases the ratio, and 1,814 of 1,818 reads
+    ``99.78%`` rather than a ``100%`` that claims every one.
+    """
+    return _written(percent(fraction))
 
 
 def share_change(now: float, before: float) -> str:
     """How far a share moved, signed, in the form the shares take:
-    ``share_change(0.3412, 0.3181)`` -> ``"+2.31%"``.
+    ``share_change(0.3412, 0.3181)`` -> ``"+2%"``.
 
     The difference of the two shares as :func:`share` writes them, not of the
-    fractions behind them, so the three numbers a reader sees add up: 31.82% and
-    +2.3% make 34.12%, where the unrounded gap would print +2.31%. Read beside the
-    share it started from, so it reads as the points between two shares and not as a
-    rate of growth. No movement at that precision is ``"0%"`` with no sign, since a
-    signed nothing claims a direction.
+    fractions behind them, so the three numbers a reader sees add up: 32% and +2%
+    make 34%, where the unrounded gap would print +3%. Written exactly, not rounded
+    again, so a change from a share that keeps its decimals keeps them too: 0.59%
+    and +1.41% make 2%. Read beside the share it started from, so it reads as the
+    points between two shares and not as a rate of growth. No movement at that
+    precision is ``"0%"`` with no sign, since a signed nothing claims a direction.
     """
-    moved = round(now * 100, 2) - round(before * 100, 2)
-    written = share(abs(moved) / 100)
-    if written == share(0):
-        return written
-    return ("+" if moved > 0 else "\u2212") + written
+    moved = percent(now) - percent(before)
+    if moved == 0:
+        return "0%"
+    return ("+" if moved > 0 else "\u2212") + _written(abs(moved))
 
 
 def count_of(
@@ -105,7 +128,9 @@ def score(value: float, places: int = 2, sense: bool = True, imputed: bool = Fal
 # The chart axes generate their own ticks client-side, so they carry the same
 # conventions as the functions above in d3's format language, kept here beside them
 # so an axis and a readout can never state the same quantity two ways.
-# A share axis: two decimals with trailing zeros trimmed, the tick form of share().
+# A share axis: two decimals with trailing zeros trimmed. Not share()'s whole
+# percent: a tick is an exact round value, and a 2.5% gridline labelled "3%" would
+# misplace every point read against it.
 SHARE_TICKFORMAT = ".2~%"
 # A 0-1 score axis: two fixed decimals for a tabular tick column (unlike the
 # trimmed readout); score() carries the sense on the hover.

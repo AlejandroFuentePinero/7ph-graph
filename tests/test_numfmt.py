@@ -4,8 +4,13 @@ from graph7ph import numfmt
 from graph7ph.numfmt import count_of, score, share
 
 
-def test_share_is_a_trimmed_two_decimal_percent():
-    assert share(0.0673) == "6.73%"
+def test_share_is_written_to_the_whole_percent():
+    # Issue #399's examples from the 2026-12-12 build: two decimals on counts this
+    # size claim a precision the count cannot carry.
+    assert share(33 / 170) == "19%"  # a pilot's events
+    assert share(48 / 87) == "55%"  # an archetype pair's lead
+    assert share(17 / 24) == "71%"  # a card pair table cell
+    assert share(35 / 97) == "36%"  # a card's archetypes
 
 
 def test_share_keeps_two_decimals_below_one_percent():
@@ -13,10 +18,23 @@ def test_share_keeps_two_decimals_below_one_percent():
     # 2000-deck year sits under 1%, and a whole-percent rounding would floor it to
     # "0%" or a "<1%" that erases the ratio.
     assert share(0.0012) == "0.12%"
+    assert share(1 / 170) == "0.59%"  # a one-event pilot
+
+
+def test_share_keeps_two_decimals_above_ninety_nine_percent():
+    # The same at the other end (ruled 2026-12-14, #399): 1,814 of Baleful Strix's
+    # 1,818 decks run Polluted Delta, and a whole "100%" beside "1,814 / 1,818"
+    # claims every one of them.
+    assert share(1814 / 1818) == "99.78%"
+
+
+def test_share_rounds_a_half_up():
+    # One deck of eight reads as a reader rounds it, not to the even neighbour.
+    assert share(1 / 8) == "13%"
 
 
 def test_share_trims_insignificant_trailing_zeros():
-    assert share(0.067) == "6.7%"
+    assert share(0.005) == "0.5%"
     assert share(0.1) == "10%"
     assert share(1.0) == "100%"
     assert share(0.0) == "0%"
@@ -71,14 +89,22 @@ def test_score_drops_the_sense_where_the_reader_is_already_told_it():
 
 def test_a_change_in_a_share_is_signed_and_written_as_the_share_is():
     # Issue #329: a card's adoption against last year's. The difference of two
-    # shares, in the form the shares themselves take, so 31.81% up to 34.12% reads
-    # +2.31%. The sign is always there, since the direction is the figure.
-    assert numfmt.share_change(0.3412, 0.3181) == "+2.31%"
-    assert numfmt.share_change(0.05, 0.054) == "\u22120.4%"
+    # shares, in the form the shares themselves take, so 32% up to 34% reads +2%.
+    # The sign is always there, since the direction is the figure.
+    assert numfmt.share_change(0.3412, 0.3181) == "+2%"
+    assert numfmt.share_change(0.05, 0.062) == "\u22121%"
     assert numfmt.share_change(0.2, 0.2) == "0%"
     # Too small to write is no change, not a signed nothing.
     assert numfmt.share_change(0.20001, 0.2) == "0%"
-    # The difference of the two shares as they are written: 34.1249% and 31.8151%
-    # read 34.12% and 31.82%, which are 2.30 apart, where the fractions are 2.3098
-    # apart and would print +2.31% beside two numbers a reader can subtract.
-    assert numfmt.share_change(0.341249, 0.318151) == "+2.3%"
+    # The difference of the two shares as they are written: 34.49% and 31.51% read
+    # 34% and 32%, which are 2 apart, where the fractions are 2.98 apart and would
+    # print +3% beside two numbers a reader can subtract.
+    assert numfmt.share_change(0.3449, 0.3151) == "+2%"
+
+
+def test_a_change_keeps_the_decimals_of_the_shares_it_sits_between():
+    # Issue #399: a share under 1% or over 99% keeps two decimals, so a change from
+    # or to one is written exactly, or it stops adding up: 0.59% and +1.41% make 2%,
+    # where a whole "+1%" would not.
+    assert numfmt.share_change(0.02, 1 / 170) == "+1.41%"
+    assert numfmt.share_change(1814 / 1818, 0.995) == "+0.28%"
