@@ -12,3 +12,7 @@ Ingestion is a full rebuild, but our store is the system of record, not a mirror
 ## Amended 2026-08-16: createdAt is an immutable fact
 
 The immutable projection now also holds `createdAt`. It was classed volatile until an upstream event merge restamped a whole event's dates in silence and reached the deployed graph (the S&CWADJune incident); ADR 0025 records the incident and the second guard it added.
+
+## Amended 2026-12-14: a snapshot with no points at all is announced
+
+Points stay volatile and are still taken latest. The 2026-12-12 fetch shipped every card at 0 points, which that rule absorbed in silence and left every deck total at 0 (issue #420). The build now announces a newest snapshot that ships no pointed card where an earlier one did, under a banner, and promotes regardless (`ingest.points_lost`).

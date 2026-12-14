@@ -55,9 +55,24 @@ class Flag:
 
 
 @dataclass
+class PointsLost:
+    """The newest snapshot ships no pointed card, and an earlier one did.
+
+    Not a flag: no record is pinned and nothing checked in resolves it, so it
+    sits beside the flags in the report and takes a banner of its own.
+    """
+
+    snapshot: str  # the newest snapshot's directory name
+    cards: int  # how many cards it ships, every one at 0 points
+    last_pointed: str  # the newest snapshot before it to ship a pointed card
+    pointed: int  # how many cards that one ships above 0 points
+
+
+@dataclass
 class GateReport:
     status: GateStatus  # promote = clean superset; flag = needs review
     flags: list[Flag] = field(default_factory=list)
+    points_lost: PointsLost | None = None
 
 
 @dataclass
@@ -319,6 +334,39 @@ def _deck_history(
     return history
 
 
+def _pointed_cards(snapshot: Snapshot) -> int:
+    return sum(card.points > 0 for card in snapshot.cards)
+
+
+def points_lost(dirs: list[Path], snapshots: list[Snapshot]) -> PointsLost | None:
+    """Whether the newest snapshot ships no pointed card where an earlier one did.
+
+    Points are volatile (ADR 0003): a points revision restates them by design,
+    so the gate hashes none of them and the union takes the newest value in
+    silence. That silence also covered the 2026-12-12 fetch, which shipped all
+    5,610 cards at 0 where each of the eleven fetches before it shipped between
+    84 and 88 above 0, and left every deck total in the graph at 0 with nothing
+    said (issue #420). A revision moves some cards; it never unpoints the
+    format, so a snapshot with no pointed card at all is read as a fault in the
+    source, not a restatement.
+
+    Compared against the newest earlier snapshot that held points rather than
+    the one directly before, so the finding repeats on every build while the
+    fault lasts and ends on its own with the first fetch that ships points
+    again: snapshots are never edited (issue #268), so the faulty one stays in
+    the sequence for good.
+    """
+    if _pointed_cards(snapshots[-1]):
+        return None
+    for path, snapshot in zip(reversed(dirs[:-1]), reversed(snapshots[:-1])):
+        if pointed := _pointed_cards(snapshot):
+            return PointsLost(
+                snapshot=dirs[-1].name, cards=len(snapshots[-1].cards),
+                last_pointed=path.name, pointed=pointed,
+            )
+    return None
+
+
 def previous_reconciliation(
     snapshots_root: Path, snapshot: str, curation: Curation
 ) -> dict | None:
@@ -377,6 +425,9 @@ def ingest(snapshots_root: Path, artifact: Path) -> tuple[GateReport, BuildCount
             applied.setdefault(deck, []).append((d.name, source_held[deck]))
 
     result = gate_sequence(snapshots)
+    # The points guard names the snapshots it compares, so it is read here,
+    # where each still stands beside its directory (issue #420).
+    result.report.points_lost = points_lost(dirs, snapshots)
 
     # Build the database and both reports inside one incoming bundle, then promote
     # the whole bundle with a single rename. Because the reports live inside the

@@ -256,6 +256,36 @@ as_of = "20260101T000000Z"
     assert "1 of them upstream has moved under since the ruling (read source_repairs.moved in the report)" in out
 
 
+def _point(snapshot, points):
+    """Restate the points of the one card a ``_snapshot`` ships."""
+    index = json.loads((snapshot / "cards_index.json").read_text())
+    index["cards"][0]["points"] = points
+    (snapshot / "cards_index.json").write_text(json.dumps(index))
+
+
+def test_a_build_announces_a_snapshot_that_ships_no_pointed_card(tmp_path, capsys):
+    # The 2026-12-12 fetch shipped every card at 0 points and the build promoted
+    # it without a word, points being a field the source may restate (issue
+    # #420). Nothing in the repo can repair it, so the build still promotes, but
+    # under a banner naming both counts: a line in a report is not an alarm.
+    snapshots = tmp_path / "snapshots"
+    args = argparse.Namespace(snapshots=snapshots, db=tmp_path / "graph")
+    _snapshot(snapshots / "20260101T000000Z", [("d1", "2026-01-01T00:00:00+00:00")])
+    _point(snapshots / "20260101T000000Z", 4)
+
+    _build(args)
+
+    assert "POINTS MISSING" not in capsys.readouterr().out
+
+    _snapshot(snapshots / "20260201T000000Z", [("d1", "2026-01-01T00:00:00+00:00")])
+
+    _build(args)
+
+    out = capsys.readouterr().out
+    assert "!! POINTS MISSING: 20260201T000000Z ships 1 card(s), none above 0 points" in out
+    assert "!! where 20260101T000000Z shipped 1 above 0." in out
+
+
 def test_a_build_announces_an_archetype_ruling_upstream_has_moved_under(
     tmp_path, capsys, monkeypatch
 ):
