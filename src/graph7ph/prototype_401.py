@@ -29,6 +29,14 @@ Each variant leads with a different reading of the question:
   "Archetypes running it" become the card's opening lines, so the head keeps the
   two adoption tiles.
 
+- ``d`` Filtered: the owner's shaping of 2026-12-14, after a look at the three.
+  The shape of ``c`` with the four tiles of ``a``: no strip, no swatches, and no
+  opening lines, since the tiles hold those counts. The table lists an archetype
+  with 5 decks running the card or more, or with a quarter of its decks or more
+  running it. The tile still counts every archetype. A card none of whose
+  archetypes passes has them all listed: that is 3,287 of the 5,610 cards on
+  record (59%), most of them in a deck or two, and the table would be empty.
+
 Held in all three: an archetype's share is of its own decks, with both counts; a
 deck counts under its primary archetype (ADR 0023); the board control scopes every
 figure; a share is ordered unrounded; an archetype's name is the way to its page;
@@ -48,7 +56,12 @@ from pathlib import Path
 from graph7ph import numfmt, palette, parts, theme
 from graph7ph.db import open_for_reading, rows
 
-VARIANTS = [("today", "Today"), ("a", "Table"), ("b", "Dots"), ("c", "Strip")]
+VARIANTS = [("today", "Today"), ("a", "Table"), ("b", "Dots"), ("c", "Strip"),
+            ("d", "Filtered")]
+
+# What ``d`` lists an archetype for: this many decks running the card, or this
+# share of its decks running it.
+FLOOR, QUARTER = 5, 0.25
 
 # How many archetypes take a hue and a name, as on a pilot's page (#419).
 HUES = 5
@@ -57,7 +70,8 @@ CLASS_HUE = palette.CLASS_STEPS[0]
 BAR_HUE = palette.CATEGORICAL[0]
 
 # The example cards of the pill: what each is shown for, and its name on record.
-EXAMPLES = ["Goblin Lackey", "Time Walk", "Snapcaster Mage", "Thoughtseize"]
+EXAMPLES = ["Goblin Lackey", "Time Walk", "Kaldra Compleat", "Snapcaster Mage",
+            "Thoughtseize"]
 
 
 def _app():
@@ -291,6 +305,13 @@ def _strip(classes: list[Slice], archetypes: list[Slice], card, pages) -> str:
         "<th class='num' data-sort='num' title='Running it, of its decks'>Share</th>"
         f"</tr></thead><tbody>{''.join(row(s) for s in most)}</tbody></table>")
 
+    return _card(f"<div class='specialisation p401-spec'>{head}<div class='spec-split'>"
+                 f"<div>{strip}{table}</div>{_class_box(classes)}</div></div>")
+
+
+def _class_box(classes: list[Slice]) -> str:
+    """The broad classes in a box: the largest share as a sentence, then a bar a
+    class, as long as the share of its decks running the card."""
     bars = "".join(
         f"<span>{html.escape(klass.name)}</span>{_bar(klass.share, CLASS_HUE)}"
         f"<span>{numfmt.share(klass.share)} "
@@ -299,10 +320,41 @@ def _strip(classes: list[Slice], archetypes: list[Slice], card, pages) -> str:
     lead = classes[0]
     said = parts.caption(f"{{}} {lead.name.lower()} decks run it.",
                          f"{lead.run:,} of {lead.total:,}")
-    box = ("<aside class='spec-classes'><div class='panel-eyebrow'>By broad class</div>"
-           f"{said}<div class='spec-bars p401-classes'>{bars}</div></aside>")
-    return _card(f"<div class='specialisation p401-spec'>{head}<div class='spec-split'>"
-                 f"<div>{strip}{table}</div>{box}</div></div>")
+    return ("<aside class='spec-classes'><div class='panel-eyebrow'>By broad class</div>"
+            f"{said}<div class='spec-bars p401-classes'>{bars}</div></aside>")
+
+
+# --- d: the filtered table --------------------------------------------------------------
+
+
+def _filtered(classes: list[Slice], archetypes: list[Slice], pages) -> str:
+    """``c`` without its strip, its swatches and its opening lines: the table of the
+    archetypes worth a row (:data:`FLOOR`, :data:`QUARTER`), most decks running the
+    card first, beside the box of broad classes. Every archetype, where none is."""
+    most = sorted(archetypes, key=lambda s: (-s.run, -s.share, s.name, s.key))
+    listed = [s for s in most if s.run >= FLOOR or s.share >= QUARTER] or most
+
+    def row(s: Slice) -> str:
+        return (
+            f"<tr><td data-v='{html.escape(s.name, quote=True)}'>{_link(pages, s)}"
+            f"<span class='sub'>{html.escape(s.klass)}</span></td>"
+            f"<td class='wide-only quiet' data-v='{html.escape(s.klass, quote=True)}'>"
+            f"{html.escape(s.klass)}</td>"
+            f"<td class='num' data-v='{s.run}'>{s.run:,}</td>"
+            f"<td class='num quiet' data-v='{s.total}'>{s.total:,}</td>"
+            f"<td class='num' data-v='{s.share:.6f}'>{numfmt.share(s.share)}</td></tr>")
+
+    table = (
+        "<table class='data-table spec-table p401-sort'><thead><tr>"
+        "<th data-sort='text'>Archetype</th>"
+        "<th class='wide-only' data-sort='text'>Broad class</th>"
+        "<th class='num' data-sort='num' aria-sort='descending' "
+        "title='Decks of it running the card'>Running it</th>"
+        "<th class='num' data-sort='num' title='Decks of it on record'>Decks</th>"
+        "<th class='num' data-sort='num' title='Running it, of its decks'>Share</th>"
+        f"</tr></thead><tbody>{''.join(row(s) for s in listed)}</tbody></table>")
+    return _card(f"<div class='specialisation p401-spec'>{_title()}<div class='spec-split'>"
+                 f"<div>{table}</div>{_class_box(classes)}</div></div>")
 
 
 # --- what the page is handed ------------------------------------------------------------
@@ -311,7 +363,7 @@ def _strip(classes: list[Slice], archetypes: list[Slice], card, pages) -> str:
 def heads(name: str, descriptor: str, tiles: list) -> str:
     """The page head, once for each set of tiles: all four, or under ``c`` the two
     adoption tiles, since that variant's card opens on the other two."""
-    return (_shown("today a b", parts.page_head(name, descriptor, tiles))
+    return (_shown("today a b d", parts.page_head(name, descriptor, tiles))
             + _shown("c", parts.page_head(name, descriptor, tiles[:2])))
 
 
@@ -319,11 +371,12 @@ def cards(usage, pages) -> str:
     """The card overview's variants for one usage graph, each under its own key."""
     classes, archetypes = _slices(usage)
     if not archetypes:
-        return _shown("a b c", _card(_title() + _app()._state_message(
+        return _shown("a b c d", _card(_title() + _app()._state_message(
             "No archetype runs it under these filters.")))
     return (_shown("a", _table(classes, archetypes, pages))
             + _shown("b", _dots(classes, archetypes, pages))
-            + _shown("c", _strip(classes, archetypes, usage.nodes[0], pages)))
+            + _shown("c", _strip(classes, archetypes, usage.nodes[0], pages))
+            + _shown("d", _filtered(classes, archetypes, pages)))
 
 
 # The hidden block that answers a click on one of the pill's example cards: it hands
@@ -485,7 +538,7 @@ _PAGE_JS = """
   const HUES = __HUES__;
   const url = new URL(location.href);
   let at = VARIANTS.findIndex((v) => v[0] === url.searchParams.get("variant"));
-  if (at < 0) at = 1;
+  if (at < 0) at = VARIANTS.length - 1;
   const bar = document.createElement("div");
   bar.id = "proto-bar";
   const prev = document.createElement("button"); prev.textContent = "\\u2190";
