@@ -223,7 +223,7 @@ def test_faq_tab_is_last_with_linked_boxes_for_each_headline_metric(tmp_path, sn
     for metric in ("Meta share", "Metagame landscape", "Finishes",
                    "Head-to-head", "Adoption over time", "Hidden gem",
                    "Player leaderboard", "Finishes over time", "Usage", "Co-occurrence",
-                   "Archetype affinity"):
+                   "Specialisation"):
         assert metric in body, metric
 
 
@@ -480,11 +480,12 @@ def test_the_gem_view_takes_no_archetype(tmp_path, snapshot_dir):
 def test_every_underlying_query_still_has_a_plot_heading():
     # The views collapse but the queries do not: one Draw now fans out to several
     # plots, each titled by the plot it draws rather than by the view it sits in.
-    # Every graph query the two-view shape still reaches (neighbourhood, affinity,
-    # usage, co-occurrence, gems) must keep a heading label, so the "all queries
-    # preserved" AC cannot silently drop one.
+    # Every graph query the two-view shape still reaches (neighbourhood, usage,
+    # co-occurrence, gems) must keep a heading label, so the "all queries
+    # preserved" AC cannot silently drop one. A pilot's archetypes are no graph
+    # since #419: the Specialisation card states them.
     assert set(_PLOT_LABELS) == {
-        "pilot_neighbourhood", "pilot_affinity",
+        "pilot_neighbourhood",
         "card_usage", "card_cooccurrence",
         "meta_gems",
     }
@@ -503,15 +504,12 @@ def test_cooccurrence_adoption_plots_both_cards_or_the_subject_alone():
 
 def test_a_graph_caption_counts_what_the_picture_holds_and_reduces_to_the_singular():
     # "How much came back" is said in the reader's terms since #329, the events or
-    # the archetypes or the cards drawn, not as a count of nodes. One of them is
-    # singular.
+    # the cards drawn, not as a count of nodes. One of them is singular.
     def said(view, values, *nodes):
         (caption,) = _graph_captions(view, values, Subgraph(nodes=list(nodes), edges=[]))
         return re.sub(r"<[^>]+>", "", caption)
 
-    alone, pair = {"pilot": "p", "pilot2": None}, {"pilot": "p", "pilot2": "q"}
-    assert said("pilot_affinity", alone, Node("arch:a", "A", "Archetype")).startswith(
-        "1 archetype, ")
+    pair = {"pilot": "p", "pilot2": "q"}
     # A head-to-head draws only the events both played, and says so.
     assert said("pilot_neighbourhood", pair, Node("event:a", "A", "Event")) == (
         "1 event both pilots played, with each pilot's deck and finish.")
@@ -784,7 +782,7 @@ def _pilot_page(demo, pilot: str) -> tuple[str, str]:
     """A pilot's head and Finishes card, as the app's own draw hands them over."""
     draw = next(dep.fn for dep in demo.fns.values()
                 if getattr(dep.fn, "__name__", "") == "draw_pilots")
-    head, _, finishes, _ = draw("pilot_overview", pilot)
+    head, _, finishes, _, _ = draw("pilot_overview", pilot)
     return head["value"], finishes["value"]
 
 
@@ -848,7 +846,41 @@ def test_a_pilot_who_is_not_ranked_reads_what_they_hold_of_what_the_leaderboard_
         "Player leaderboard Not ranked yet 1 of 2 in the last twelve months", 5)
 
 
-def test_a_pilots_four_boxes_count_the_whole_record_top_cut_only_events_included(
+def test_a_pilot_with_an_archetype_at_three_events_has_the_specialisation_card_and_no_graph(
+    tmp_path, snapshot_dir
+):
+    # Issue #419: a pilot's page is the head, the Finishes card and, for a pilot
+    # with some archetype at three events or more, the Specialisation card, which
+    # replaces the Archetype affinity graph. The fixture's pilot here has seven
+    # events, all on Grixis and all in tempo decks. Another has one event, and
+    # gets no card and nothing in its place.
+    demo = _built_demo(tmp_path / "app", _leaderboard_snapshot(tmp_path, snapshot_dir))
+    draw = next(dep.fn for dep in demo.fns.values()
+                if getattr(dep.fn, "__name__", "") == "draw_pilots")
+
+    head, _, finishes, shown, card = draw("pilot_overview", "Jordan C")
+
+    assert shown["visible"] is True
+    said = _shown(card["value"])
+    assert said.startswith(
+        "Specialisation How this is measured All 7 events on Grixis. "
+        "1 archetype in 1 broad class. Archetype Events Share Top 8s Wins "
+        "Grixis 7 100% 2 0 By broad class 7 of 7 events in tempo decks.")
+    # The head leaves the most-played archetype to the card, and the chart's key
+    # counts nothing, since the table does.
+    assert [label for label, _, _ in _boxes(head["value"])] == [
+        "Events played", "Top 8s", "Best finish"]
+    assert ">Grixis</span>" in finishes["value"] and "Grixis (7)" not in finishes["value"]
+    # Nothing on the page draws a graph.
+    drawn = head["value"] + finishes["value"] + card["value"]
+    assert "<iframe" not in drawn and "Archetype affinity" not in drawn
+
+    head, _, finishes, shown, card = draw("pilot_overview", "AmberTealViper")
+    assert shown["visible"] is False and card["value"] == ""
+    assert "<iframe" not in head["value"] + finishes["value"]
+
+
+def test_a_pilots_boxes_count_the_whole_record_top_cut_only_events_included(
     tmp_path, snapshot_dir
 ):
     # Issue #412, the owner's ruling of 2026-12-13. Seven events of the twelve on
@@ -864,11 +896,12 @@ def test_a_pilots_four_boxes_count_the_whole_record_top_cut_only_events_included
 
     head, finishes = _pilot_page(demo, "Jordan C")
 
+    # All seven on Grixis, so the Specialisation card is under the chart and the
+    # head has no most-played box (issue #419).
     assert _boxes(head) == [
         ("Events played", "7 (58%)", "of 12 on record"),
         ("Top 8s", "2 (29%)", "of 7 events played"),
         ("Best finish", "3rd", "once"),
-        ("Most-played archetype", "Grixis", "at 7 events"),
     ]
     assert head.index("tile lead") < head.index("Events played")
     # The card under it is the chart, with nothing under its title, and no average
@@ -972,8 +1005,9 @@ def test_a_drawn_pilot_page_carries_the_decided_mark_and_its_legend(
     demo = _built_demo(tmp_path / "app", tmp_path / "snapshot")
     draw = next(dep.fn for dep in demo.fns.values()
                 if getattr(dep.fn, "__name__", "") == "draw_pilots")
-    # A pilot pick draws the head, the Finishes card and the affinity graph (#411);
-    # the card is the third value back (head, results stack, finishes, affinity).
+    # A pilot pick draws the head and the Finishes card (#411), then the
+    # Specialisation card where the pilot has one (#419); the Finishes card is the
+    # third value back (head, results stack, finishes, and the other card's two).
     card = draw("pilot_overview", "Jordan C")[2]["value"]
 
     assert "<div class='t-result-title'>Finishes</div>" in card
@@ -3859,6 +3893,53 @@ def test_the_faq_says_how_a_pilots_boxes_are_counted_and_how_to_read_the_rank_an
         (eid, a) for eid, _, _, a in _FAQ_ENTRIES)["faq-race"]
     order = [eid for eid, *_ in _FAQ_ENTRIES]
     assert order.index("faq-finish") < order.index("faq-pilot-page") < order.index("faq-race")
+
+
+def test_the_app_names_archetype_affinity_nowhere(tmp_path, snapshot_dir):
+    # Issue #419: the card and its graph are gone, so nothing a visit is sent names
+    # them: no heading, no FAQ line, no view a request could ask for. Read off the
+    # whole page as it is served, every component's value and the stylesheet.
+    demo = _built_demo(tmp_path, snapshot_dir)
+    served = json.dumps(demo.get_config_file(), default=str) + theme.build_css()
+
+    assert "Specialisation" in served
+    assert "archetype affinity" not in served.lower()
+    assert "affinity graph" not in served.lower() and "pilot_affinity" not in served
+
+
+def test_the_faq_says_what_the_specialisation_card_counts_and_its_title_opens_it():
+    # Issue #419: the entry that explained the affinity graph's dot sizes is about
+    # the card that replaced it, under the same id, and the card's title opens it.
+    category, question, answer = next(
+        (cat, q, a) for eid, cat, q, a in _FAQ_ENTRIES if eid == "faq-affinity")
+
+    assert _HOW_MEASURED["Specialisation"] == "faq-affinity"
+    assert category == "Pilots" and '"Specialisation"' in question
+    assert "dot" not in question and "affinity" not in (question + answer).lower()
+    # Who gets the card.
+    assert "three or more events" in answer
+    # What is kept of the old entry: events and not decks, a deck under its main
+    # archetype alone, with the entry's own example and figures.
+    assert "separate events rather than decks" in answer
+    assert "({decks_multi_archetype} of {decks})" in answer
+    assert "a deck counts only under its main one" in answer
+    assert "a Grixis deck with a little Storm in it" in answer
+    assert "decks there, events here" in answer
+    # What each column counts.
+    for column in ('"Events"', '"Share"', '"Top 8s"', '"Wins"'):
+        assert column in answer, column
+    assert "out of all the pilot's events" in answer and "8th or better" in answer
+    # A broad class is the deck's, so one archetype can sit in two. Never "Macro".
+    assert "A broad class belongs to the deck, not to the archetype" in answer
+    assert "one archetype can sit in two classes" in answer
+    assert "macro" not in answer.lower()
+    # The strip, the rows and the chart answer each other.
+    assert 'The strip, the table and the "Finishes" chart above answer each other' in answer
+    assert "A click or a tap holds it" in answer
+    # The pilot's page entry says where the head's fourth box went.
+    boxes = next(a for eid, _, _, a in _FAQ_ENTRIES if eid == "faq-pilot-page")
+    assert ('It is left out where the "Specialisation" card is on the page' in boxes
+            and "These four boxes" not in boxes)
 
 
 def test_the_faq_states_the_gem_rule_the_luck_in_it_and_why_nothing_is_filtered():

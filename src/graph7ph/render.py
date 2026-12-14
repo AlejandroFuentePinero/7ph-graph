@@ -247,12 +247,8 @@ def render_subgraph(subgraph: Subgraph, subjects: Collection[str] = ()) -> str:
     group_by_id = {n.id: n.group for n in subgraph.nodes}
     heavy = _tied(subgraph, subjects)
     for node in subgraph.nodes:
-        # A weighted node is sized by its value; vis.js scales the values in the
-        # graph between a min and max radius, so bigger weight reads as a bigger
-        # node. Unweighted nodes render at the default size.
-        weighted = {"value": node.weight} if node.weight is not None else {}
         # A shape override (e.g. "circle") draws the label inside the node; vis.js
-        # then sizes it to the text, so a shaped node ignores any weight.
+        # then sizes it to the text.
         shaped = {"shape": node.shape} if node.shape is not None else {}
         # A pinned node holds a fixed position with physics off, so a deterministic
         # layout stays put instead of being pulled into a hairball.
@@ -270,7 +266,6 @@ def render_subgraph(subgraph: Subgraph, subjects: Collection[str] = ()) -> str:
             title=f"{kind_name(node.kind)}: {node.label}",
             # A grouped node takes its player colour; a plain node the kind colour.
             color=colours[node.id],
-            **weighted,
             **shaped,
             **pinned,
             **marked,

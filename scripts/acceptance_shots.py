@@ -392,7 +392,7 @@ def recipes() -> list[Shot]:
         Shot("gems-drawn", "Hidden gems, the whole format's gems, drawn on open", gems),
         Shot("pilots-nothing-picked", "Pilots, nothing picked yet", pilots_nothing_picked),
         Shot("pilots-running", "Pilots, mid-query: progress while a pick draws", pilots_running),
-        Shot("pilots-overview", "Pilots, a pilot's player card, finishes and affinity", pilots_overview),
+        Shot("pilots-overview", "Pilots, a pilot's player card, finishes and specialisation", pilots_overview),
         Shot("pilots-thin-history", "Pilots, a pilot with too little history to chart", pilots_thin_history),
         Shot("pilots-head-to-head", "Pilots, a rivalry drawn", pilots_head_to_head),
         Shot("pilots-node-details", "Pilots, a deck node clicked: its facts in the panel and its Moxfield link", pilots_node_details),
@@ -406,8 +406,10 @@ def recipes() -> list[Shot]:
 def forced_recipes() -> list[Shot]:
     """The one state the shipped corpus cannot reach from the controls."""
     def too_large(page):
-        tab(page, "Pilots")
-        pick(page, "Pilot", PILOT)
+        # A card's usage graph, 42 nodes for this card: a pilot's own page draws no
+        # graph since #419, and theirs of 22 nodes was the one this was taken on.
+        tab(page, "Cards")
+        pick(page, "Card", CARD)
         drawn(page, settle=3000)
 
     return [

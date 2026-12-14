@@ -60,3 +60,25 @@ def test_every_hue_clears_the_contrast_floor_on_the_surface():
     surface = theme.TOKENS["surface"]
     for hue in palette.CATEGORICAL:
         assert theme.contrast_ratio(hue, surface) >= 3.0, hue
+
+
+def test_the_broad_class_steps_are_steps_of_the_violet_that_clear_the_floor_on_the_card():
+    # Issue #419: the broad classes of a pilot's Specialisation card take three steps
+    # of one hue, on bars and slices that are graphics, so each is held to the 3:1
+    # floor on the card it is drawn on (the deepest is the tightest, at 3.2:1). The
+    # fullest is the palette's violet itself, and each later step is 17% further to
+    # the card's surface, channel by channel.
+    surface = theme.TOKENS["surface"]
+    violet = palette.CATEGORICAL[6]
+
+    assert palette.CLASS_STEPS[0] == violet and len(palette.CLASS_STEPS) == 3
+    for at, step in enumerate(palette.CLASS_STEPS):
+        assert theme.contrast_ratio(step, surface) >= 3.0, step
+        toward = [round(int(violet[i:i + 2], 16)
+                        + (int(surface[i:i + 2], 16) - int(violet[i:i + 2], 16)) * 0.17 * at)
+                  for i in (1, 3, 5)]
+        assert step == "#{:02x}{:02x}{:02x}".format(*toward), step
+    ratios = [theme.contrast_ratio(step, surface) for step in palette.CLASS_STEPS]
+    assert ratios == sorted(ratios, reverse=True) and round(ratios[-1], 1) == 3.2
+    # No archetype on the card is a class's colour: they take the first five slots.
+    assert not set(palette.CLASS_STEPS) & set(palette.CATEGORICAL[:5])

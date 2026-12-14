@@ -30,6 +30,7 @@ from graph7ph.query import (
     hidden_gems_subgraph,
     land_cards,
     pilot_affinity_subgraph,
+    pilot_classes,
     pilot_record,
     pilot_subgraph,
     run_query,
@@ -1918,6 +1919,28 @@ def test_a_result_is_dated_by_its_events_first_registration(tmp_path, snapshot_d
 
 def test_an_unknown_pilot_has_no_record(tmp_path, snapshot_dir, built_graph):
     assert pilot_record(built_graph(tmp_path, snapshot_dir), "nobody") == []
+
+
+def test_a_pilots_decks_are_each_read_with_their_own_broad_class(tmp_path, built_graph):
+    # Issue #419: the Specialisation card counts a pilot's events by broad class, and
+    # a class is the deck's and not the archetype's. Rakdos entered as aggro at one
+    # event and as midrange at another is one archetype under two classes, so the
+    # read is by deck. Another pilot's deck is not in it.
+    _write_snapshot(
+        tmp_path,
+        [
+            {"id": "d1", "tag": "rakdos", "norm": 0.0, "macro": "aggro", "event": "E1", "m": ["a"]},
+            {"id": "d2", "tag": "rakdos", "norm": 0.0, "macro": "midrange", "event": "E2", "m": ["a"]},
+            {"id": "d3", "tag": None, "norm": 0.0, "macro": "aggro", "event": "E3", "m": ["a"]},
+            {"id": "d4", "tag": "boros", "norm": 0.0, "macro": "combo", "event": "E3", "m": ["a"],
+             "pilot": "q"},
+        ],
+        ["a"],
+    )
+    conn = built_graph(tmp_path, tmp_path)
+
+    assert pilot_classes(conn, "p") == {"d1": "aggro", "d2": "midrange", "d3": "aggro"}
+    assert pilot_classes(conn, "nobody") == {}
 
 
 def test_a_drawn_deck_is_read_with_its_pilot_event_finish_and_date(

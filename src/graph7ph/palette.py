@@ -62,6 +62,15 @@ def first_played(years: int) -> list[str]:
     return colours
 
 
+# The broad classes of a pilot's Specialisation card (issue #419): three steps of the
+# violet (slot 7), the largest class the fullest, each a further 17% of the way to
+# the card's surface (``#1c1917``). Violet, since no archetype on the card has it:
+# they take the first five slots. Steps of one hue and not three hues, as
+# :data:`FIRST_PLAYED` is: they are only ever drawn touching, in share order, on the
+# bars and in the pie. The deepest is 3.2:1 on the card (``test_palette``).
+CLASS_STEPS: tuple[str, ...] = (CATEGORICAL[6], "#7c73c5", "#6960a2")
+
+
 # §5: colour tops out at eight distinguishable series; past this there is no hue to
 # give, never a ninth and never a cycle back to slot 1.
 MAX_SLOTS = len(CATEGORICAL)
