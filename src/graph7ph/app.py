@@ -5084,9 +5084,10 @@ def build_app(artifact: Path) -> gr.Blocks:
             # The second pilot draws nothing by being picked: it takes down a rivalry
             # drawn for another pair, and opens or closes the Draw.
             h2h_pilot_b.change(pilots_drawing, **pilots_drawing_io)
+            h2h_outputs = [h2h_subject, h2h_results, h2h_head, h2h_out]  # PROTOTYPE #398
             _draw_with_progress(
                 h2h_go, draw_head_to_head_view, inputs=[pilot, h2h_pilot_b],
-                outputs=[h2h_subject, h2h_results, h2h_head, h2h_out],
+                outputs=h2h_outputs,
             ).then(fn=None, js=theme.into_view_js("pilot-head-to-head"))
 
         # The race sits after Pilots and asks the question that tab cannot: not how one
@@ -5589,6 +5590,22 @@ def build_app(artifact: Path) -> gr.Blocks:
             outputs=[pilot, pilots_view, card, cards_view, timeline_a, timeline_b],
             show_progress="hidden",
         )
+
+        # PROTOTYPE #398: one of the pill's example pairs. The click sets both pilots
+        # and the view, waits for the pickers' own steps to settle, then draws.
+        from graph7ph import prototype_398  # PROTOTYPE #398
+        p398_pair = gr.State(("", ""))
+
+        def p398_pick(event: gr.EventData):
+            return event.a, "pilot_head_to_head", event.b, (event.a, event.b)
+
+        gr.HTML("", visible="hidden", js_on_load=prototype_398.PICK_JS).click(
+            p398_pick, outputs=[pilot, pilots_view, h2h_pilot_b, p398_pair],
+            show_progress="hidden",
+        ).then(fn=None, js=prototype_398.SETTLE_JS).then(
+            lambda pair: draw_head_to_head_view(*pair), inputs=p398_pair,
+            outputs=h2h_outputs,
+        ).then(fn=None, js=theme.into_view_js("pilot-head-to-head"))
 
     # The page is not told it runs on a Space. Gradio reads the Space's name from the
     # environment, and a page handed one asks huggingface.co about it so it can draw
