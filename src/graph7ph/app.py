@@ -766,8 +766,7 @@ def _pilot_tiles(
     the better of the pilot's places there, an event with no finish on record counts
     as played and not as a top 8, and the events that published only a top cut are
     counted like any other, which ADR 0021 does not allow a level and he ruled this
-    is not one. A whole percent, a half going up: a share of a few dozen events
-    does not carry decimals.
+    is not one. Written as every share is (:func:`numfmt.share`).
 
     The best finish keeps its imputed mark only where every finish at that place is
     one the project decided. The most-played archetype is by events, named as the
@@ -810,7 +809,7 @@ def _pilot_tiles(
         parts.Tile("Events played",
                    f"{events:,} ({numfmt.share(events / events_on_record)})",
                    f"of {events_on_record:,} on record"),
-        parts.Tile("Top 8s", f"{cuts:,} ({(200 * cuts + events) // (2 * events)}%)",
+        parts.Tile("Top 8s", f"{cuts:,} ({numfmt.share(cuts / events)})",
                    f"of {_counted(events, 'event')} played"),
         best,
         most,
@@ -1309,7 +1308,7 @@ def _archetype_pair_tiles(
 
 def _edge_share(edge) -> str:
     """The share an edge states, in the app's one form for a share (§4), off the two
-    numbers the edge carries rather than off its whole-percent label."""
+    numbers the edge carries rather than parsed off its label."""
     return numfmt.share(edge.decks / edge.total_decks)
 
 
@@ -1326,13 +1325,13 @@ def _archetype_card(usage: Subgraph, pages: Pages = _NO_PAGES) -> str:
     The graph's two tiers as rows: each broad class heads the archetypes drawn under
     it with its own share under the same columns, and each archetype states the
     share of its decks that run the card. Every number is an edge's own pair of
-    counts, so the table and the picture cannot disagree; the share is written to
-    the app's two decimals (§4) where the edge's label rounds it to a whole percent.
+    counts, so the table and the picture cannot disagree; the share is written in
+    the app's one form (§4), as the edge's label is.
 
     Listed by that share, largest first, then the larger slice, then by name. Sorted
-    here and not taken in the graph's order, which ranks on the rounded percent and
-    so can put 16.9% ahead of 17.2%: nothing in the picture shows that, and a column
-    of two-decimal shares would.
+    here and not taken in the graph's order, which ranks on the share as written and
+    so can put 16.9% ahead of 17.2% when both are written 17%: the table keys on
+    the exact share instead.
     """
     card = usage.nodes[0]
     names = {node.id: node.label for node in usage.nodes}

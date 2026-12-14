@@ -163,15 +163,15 @@ def test_a_part_of_a_bar_carries_its_pilots_and_its_share_of_the_year_for_the_ho
 
 
 def test_a_share_is_written_as_every_share_in_the_app_is():
-    # §4's one form for a share, a trimmed two-decimal percent: 1 of 8 is 12.5%,
-    # not a rounded 12% or 13%.
+    # §4's one form for a share, a whole percent rounded half up: 1 of 8 is 13%,
+    # not 12.5% or the even neighbour's 12% (issue #399).
     record = RECORD | {"pilots_by_year": [
         {"year": 2024, "pilots": 8, "first_played": {"2024": 8}},
         {"year": 2025, "pilots": 8, "first_played": {"2024": 1, "2025": 7}},
         {"year": 2026, "pilots": 10, "first_played": {"2024": 2, "2025": 1, "2026": 7}},
     ]}
 
-    assert "first played in 2024 · 12.5% of 2025" in html.unescape(community.page(record))
+    assert "first played in 2024 · 13% of 2025" in html.unescape(community.page(record))
 
 
 def _parts(record: dict) -> list[tuple[str, str]]:

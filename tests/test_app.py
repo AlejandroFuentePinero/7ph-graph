@@ -730,7 +730,7 @@ def test_a_pilots_four_boxes_count_the_whole_record_top_cut_only_events_included
     head, finishes = _pilot_page(demo, "Jordan C")
 
     assert _boxes(head) == [
-        ("Events played", "7 (58.33%)", "of 12 on record"),
+        ("Events played", "7 (58%)", "of 12 on record"),
         ("Top 8s", "2 (29%)", "of 7 events played"),
         ("Best finish", "3rd", "once"),
         ("Most-played archetype", "Grixis", "at 7 events"),
@@ -1256,7 +1256,7 @@ def test_share_chart_ticks_and_hovers_speak_the_one_numeric_convention():
 
     assert fig.layout.yaxis.tickformat == numfmt.SHARE_TICKFORMAT
     # The hover carries the share and the count/sample-size, both via numfmt.
-    assert trace.customdata[0][0] == numfmt.share(0.0673) == "6.73%"
+    assert trace.customdata[0][0] == numfmt.share(0.0673) == "7%"
     assert trace.customdata[0][1] == numfmt.count_of(67, 1000, "decks")
 
 
@@ -3126,7 +3126,7 @@ def test_picking_an_archetype_draws_its_page(tmp_path, snapshot_dir):
     assert (markup.index("page-name") < markup.index("Grixis")
             < markup.index("Archetype, on record in 2025.") < markup.index("tile-label"))
     assert _tiles_of(markup) == [
-        ("Share in 2025", "4.65%"), ("Rank in 2025", "1st"),
+        ("Share in 2025", "5%"), ("Rank in 2025", "1st"),
         ("Mean finish in 2025", "0.71"), ("Events played in 2025", "2 (50%)"),
     ]
     assert re.findall(r"<div class='tile-note'>(.*?)</div>", markup) == [

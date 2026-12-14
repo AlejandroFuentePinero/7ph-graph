@@ -199,10 +199,11 @@ def test_a_pilots_four_boxes_are_events_top_8s_best_finish_and_most_played_arche
 
 
 def test_events_played_is_the_count_and_its_share_of_every_event_on_record():
-    # Four events of 170 are 2.35% of them: two decks at one event are one event.
+    # Four events of 170 are 2.35% of them, written 2%: two decks at one event are
+    # one event.
     events = _pilot_tiles(_FOUR_EVENTS, 170)[0]
 
-    assert _facts([events]) == [("Events played", "4 (2.35%)", "of 170 on record")]
+    assert _facts([events]) == [("Events played", "4 (2%)", "of 170 on record")]
 
 
 def test_top_8s_is_the_events_that_ended_in_one_and_their_share_of_the_events_played():
@@ -733,9 +734,9 @@ def test_a_cards_tiles_are_its_adoption_its_change_its_decks_and_its_archetypes(
                         card_adoption_over_time(conn, "daze"), archetypes_on_record(conn))
 
     assert _facts(tiles) == [
-        ("Adoption in 2025", "66.67%", "2 / 3 decks"),
+        ("Adoption in 2025", "67%", "2 / 3 decks"),
         ("Change from last year", "n/a", "No earlier year on record"),
-        ("Decks", "2 (66.67%)", "of 3 on record"),
+        ("Decks", "2 (67%)", "of 3 on record"),
         ("Archetypes running it", "1 (50%)", "of 2 on record, in 1 broad class"),
     ]
 
@@ -754,8 +755,8 @@ def test_a_cards_change_is_the_latest_years_share_less_the_year_befores():
                                            (2026, 3412, 10000)), 40)
 
     assert _facts(tiles)[:2] == [
-        ("Adoption in 2026", "34.12%", "3,412 / 10,000 decks"),
-        ("Change from 2025", "+2.31%", "from 31.81%"),
+        ("Adoption in 2026", "34%", "3,412 / 10,000 decks"),
+        ("Change from 2025", "+2%", "from 32%"),
     ]
 
 
@@ -785,8 +786,8 @@ def test_a_cards_archetypes_are_listed_by_share_under_their_broad_class(
 
 def test_an_archetype_row_is_the_usage_graphs_own_edge_written_as_a_share():
     # The two numbers an edge carries, and their share in the app's one form for a
-    # share (§4): 9 of 120 is 7.5%, where the edge's label rounds it to 8%, and 1 of
-    # 380 is 0.26%, where the label gives up and says "<1%".
+    # share (§4), worked off the counts and not read off the label: 9 of 120 is 7.5%,
+    # written 8%, and 1 of 380 is 0.26%, kept to two decimals under 1%.
     usage = Subgraph(
         nodes=[Node("card:x", "X (1% of meta)", "Card", decks=10, total_decks=1000),
                Node("macro:tempo", "tempo", "Macro"),
@@ -799,16 +800,15 @@ def test_an_archetype_row_is_the_usage_graphs_own_edge_written_as_a_share():
 
     assert _table_rows(_archetype_card(usage)) == [
         ["Tempo", "10 / 500", "2%"],
-        ["Grixis", "9 / 120", "7.5%"],
+        ["Grixis", "9 / 120", "8%"],
         ["Delver &lt;UR&gt;", "1 / 380", "0.26%"],
     ]
 
 
 def test_archetypes_are_listed_by_their_exact_share_not_the_graphs_rounded_order():
-    # The usage graph orders on the whole percent and then on the larger archetype,
-    # so it holds 16.9% (a 1,000-deck archetype) ahead of 17.2% (a 250-deck one):
-    # both round to 17. Nothing in the picture shows that. A column of exact shares
-    # would, so the table sorts on the share it prints.
+    # The usage graph orders on the share as written and then on the larger
+    # archetype, so it holds 16.9% (a 1,000-deck archetype) ahead of 17.2% (a 250-deck
+    # one): both are written 17%. The table sorts on the exact share.
     usage = Subgraph(
         nodes=[Node("card:x", "X", "Card", decks=212, total_decks=5000),
                Node("macro:tempo", "tempo", "Macro"),
@@ -820,7 +820,7 @@ def test_archetypes_are_listed_by_their_exact_share_not_the_graphs_rounded_order
     )
 
     assert [row[0] + " " + row[2] for row in _table_rows(_archetype_card(usage))[1:]] == [
-        "Small 17.2%", "Big 16.9%"]
+        "Small 17%", "Big 17%"]
 
 
 def test_a_card_no_archetype_runs_gets_a_line_not_an_empty_table():
@@ -869,8 +869,8 @@ def test_the_cards_a_card_is_played_with_are_ranked_with_the_rates_the_edges_car
     assert header == ["Card", "Decks together", "Rate"]
     rows = _table_rows(card)
     assert len(rows) == 12
-    assert rows[:2] == [["Card 0", "1,500 / 1,560", "96.15%"],
-                        ["Card 1", "1,400 / 1,560", "89.74%"]]
+    assert rows[:2] == [["Card 0", "1,500 / 1,560", "96%"],
+                        ["Card 1", "1,400 / 1,560", "90%"]]
     # Each row names the node it stands for, so a click on it selects that card.
     assert _named_rows(card)[:2] == ["card:Card 0", "card:Card 1"]
     # What a rate is a share of, said once over the table.
@@ -895,7 +895,7 @@ def test_two_cards_are_listed_with_what_the_decks_running_both_also_run():
 
     card = _played_with(both)
 
-    assert _table_rows(card) == [["C", "281 / 312", "90.06%"]]
+    assert _table_rows(card) == [["C", "281 / 312", "90%"]]
     assert "the <span class='figure'>312</span> decks running both A and B" in card
 
 
@@ -1365,14 +1365,14 @@ def test_an_archetypes_tiles_are_its_latest_years_share_rank_finish_and_events()
         ("Share in 2024", "6%", "12 / 200 decks"),
         ("Rank in 2024", "2nd", "of 4 archetypes by share, level with 1 other"),
         ("Mean finish in 2024", "0.70", "90% range 0.55 to 0.80, 1 = first"),
-        ("Events played in 2024", "3 (33.33%)", "of 9 events"),
+        ("Events played in 2024", "3 (33%)", "of 9 events"),
     ]
     # Played that year and scored nowhere: a share, a rank and the events it was at,
     # and no finish.
     assert _facts(_archetype_tiles("zoo", _shares(*_SHARES), landscape, 1, 9))[1:] == [
         ("Rank in 2024", "4th", "of 4 archetypes by share"),
         ("Mean finish in 2024", "n/a", "No scored deck in 2024"),
-        ("Events played in 2024", "1 (11.11%)", "of 9 events"),
+        ("Events played in 2024", "1 (11%)", "of 9 events"),
     ]
 
 
@@ -1505,7 +1505,7 @@ def test_two_archetypes_tiles_say_what_one_side_or_the_pair_has_no_figure_for():
     with_zoo = _archetype_pair_tiles([("grixis", "Grixis"), ("zoo", "Zoo")],
                                      shares, landscape, played, None, met=1)
     assert _facts(with_zoo) == [
-        ("Share in 2024", "6% vs 1.5%", None),
+        ("Share in 2024", "6% vs 2%", None),
         ("Mean finish in 2024", "0.70 vs n/a", "First place = 1"),
         ("Events played in 2024", "3 vs 1", None),
         ("Finished better", "n/a", "Both placed at only 1 event"),
@@ -1513,7 +1513,7 @@ def test_two_archetypes_tiles_say_what_one_side_or_the_pair_has_no_figure_for():
     neither = _archetype_pair_tiles([("zoo", "Zoo"), ("jund", "Jund")],
                                     shares, landscape, played, None)
     assert _facts(neither) == [
-        ("Share in 2024", "1.5% vs 0%", None),
+        ("Share in 2024", "2% vs 0%", None),
         ("Mean finish in 2024", "n/a vs n/a", "No scored deck in 2024"),
         ("Events played in 2024", "1 vs 0", None),
         ("Finished better", "n/a", "Never both placed at one event"),
@@ -1735,7 +1735,7 @@ def test_a_drawn_card_page_opens_with_its_head_and_lists_its_archetypes(demo):
     # board of 2 of the 3 decks of 2025, both of the one archetype in the table,
     # which is 1 of the record's 2 archetypes.
     assert re.findall(r"<div class='tile-value'>(.*?)</div>", head) == [
-        "66.67%", "n/a", "2 (66.67%)", "1 (50%)"]
+        "67%", "n/a", "2 (67%)", "1 (50%)"]
 
 
 def test_a_cards_played_with_list_is_on_the_view_that_draws_those_cards(demo):
@@ -1787,7 +1787,7 @@ def test_two_cards_get_a_head_about_the_pair_not_about_the_first_card(demo):
     assert _tile_labels(head) == [
         "Together in 2025", "Change from last year",
         "Of Brainstorm's decks", "Of Daze's decks"]
-    assert _tile_values(head) == ["66.67%", "n/a", "66.67%", "100%"]
+    assert _tile_values(head) == ["67%", "n/a", "67%", "100%"]
     assert _tile_notes(head)[2:] == ["2 / 3 run both", "2 / 2 run both"]
     # The decks running both are the hub the graph hangs its cards off, and the base
     # the played-with list's rates are a share of.
@@ -1858,7 +1858,7 @@ def test_two_cards_get_their_co_occurrence_year_by_year_under_the_chart(demo):
     assert _table_headers(by_year) == ["Year", "Of Brainstorm's decks", "Of Daze's decks"]
     assert _table_rows(by_year) == [[
         "2025",
-        "66.67% <span class='base'>(2 / 3)</span>",
+        "67% <span class='base'>(2 / 3)</span>",
         "100% <span class='base'>(2 / 2)</span>",
     ]]
 
@@ -1891,10 +1891,10 @@ def test_a_year_a_card_has_no_deck_in_states_no_share_and_says_so():
 
     assert _table_rows(table) == [
         ["2023", "0% <span class='base'>(0 / 40)</span>", "No decks"],
-        ["2024", "19.35% <span class='base'>(48 / 248)</span>",
-         "82.76% <span class='base'>(48 / 58)</span>"],
-        ["2026", "70.53% <span class='base'>(146 / 207)</span>",
-         "40.9% <span class='base'>(146 / 357)</span>"],
+        ["2024", "19% <span class='base'>(48 / 248)</span>",
+         "83% <span class='base'>(48 / 58)</span>"],
+        ["2026", "71% <span class='base'>(146 / 207)</span>",
+         "41% <span class='base'>(146 / 357)</span>"],
     ]
 
 
@@ -2236,12 +2236,13 @@ def _listed(markup: str) -> list[dict]:
 
 def test_the_list_states_each_archetypes_share_its_change_and_its_years():
     # Worked by hand off the rows above. 2024 is the latest year, of 200 decks: Storm
-    # 30 (15%), Grixis and Lands 12 each (6%), Zoo 3 (1.5%), Jund none. In 2023, of 50
-    # decks, Grixis had 5 (10%) and the other three listed had none. So Storm is up 15
-    # from nothing and Grixis is down 4 from 10. Jund is not listed: it has no deck
-    # in 2024, whatever it had before. Grixis and Lands are level on 12 decks, so both
-    # are 2nd, in tag order, and Zoo after them is 4th: the rank an archetype's own
-    # page states (#332), which never places one of several equals ahead.
+    # 30 (15%), Grixis and Lands 12 each (6%), Zoo 3 (1.5%, written 2%), Jund none.
+    # In 2023, of 50 decks, Grixis had 5 (10%) and the other three listed had none.
+    # So Storm is up 15 from nothing and Grixis is down 4 from 10. Jund is not
+    # listed: it has no deck in 2024, whatever it had before. Grixis and Lands are
+    # level on 12 decks, so both are 2nd, in tag order, and Zoo after them is 4th:
+    # the rank an archetype's own page states (#332), which never places one of
+    # several equals ahead.
     markup = _share_list(_shares(*_SHARES), Pages(archetypes={"grixis": "Grixis"}))
 
     assert [(row["rank"], row["name"], row["share"], row["decks"], row["change"],
@@ -2249,7 +2250,7 @@ def test_the_list_states_each_archetypes_share_its_change_and_its_years():
         ("1", "Storm", "15%", "30 / 200", "+15%", "from 0%"),
         ("2", "Grixis", "6%", "12 / 200", "\u22124%", "from 10%"),
         ("2", "Lands", "6%", "12 / 200", "+6%", "from 0%"),
-        ("4", "Zoo", "1.5%", "3 / 200", "+1.5%", "from 0%"),
+        ("4", "Zoo", "2%", "3 / 200", "+2%", "from 0%"),
     ]
     # Every year on record, each with the decks it rests on.
     assert _listed(markup)[1]["years"] == ["2023: 10%, 5 / 50 decks",

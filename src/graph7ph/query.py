@@ -16,6 +16,7 @@ a shared string.
 import math
 import statistics
 from dataclasses import dataclass
+from decimal import Decimal
 from datetime import datetime
 from functools import lru_cache
 from typing import Literal
@@ -176,9 +177,8 @@ class Edge:
     # a card at this tier), the base that count is a share of, and a pilot's
     # event count. Named as on ``Node``, so ``decks`` is the count and
     # ``total_decks`` the base wherever it appears. A label like ``"75%"`` is a
-    # rounded rendering of the first pair, and ``"<1%"`` erases the ratio
-    # entirely; a consumer that wants the value reads it here rather than
-    # parsing display text (issue #12).
+    # rounded rendering of the first pair; a consumer that wants the value reads
+    # it here rather than parsing display text (issue #12).
     decks: int | None = None
     total_decks: int | None = None
     events: int | None = None
@@ -415,8 +415,8 @@ def card_usage_subgraph(
         if cur is None or n > cur[0] or (n == cur[0] and macro < cur[1]):
             dominant[tag] = (n, macro)
 
-    def pct(run: int, total: int) -> int:
-        return round(100 * run / total) if total else 0
+    def pct(run: int, total: int) -> Decimal:
+        return numfmt.percent(run / total) if total else Decimal(0)
 
     # Play-rate over decks directly, not summed per-macro, so it holds even if a
     # deck ever carried more than one macro.
@@ -435,15 +435,15 @@ def card_usage_subgraph(
     ]
     edges: list[Edge] = []
 
-    # Every archetype the card appears in, strongest adoption first at whole-percent
-    # resolution, then the larger archetype, then name. Only at whole-percent
-    # resolution because pct() rounds to an int before it is used as a sort key, so
-    # two adoption rates that round to the same percent fall through to the size and
-    # name tie-break and the weaker one can be drawn first. That is invisible rather
-    # than misleading: 9169 of 9169 pairs drawn weaker-first carry identical drawn
-    # labels, and no surface renders this order as a rank. Sorting on the unrounded
-    # rate was costed at 16,703 archetype positions moved across 2398 of 4995 cards
-    # for 0 changed labels, so it was not taken. An archetype without a grouping
+    # Every archetype the card appears in, strongest adoption first at the
+    # resolution its label is written (numfmt.percent), then the larger archetype,
+    # then name. Two rates that write the same fall through to the size and name
+    # tie-break and the weaker one can be drawn first, which is invisible rather
+    # than misleading: the two labels read alike, and no surface renders this order
+    # as a rank. Sorting on the unrounded rate was costed at 16,703 archetype
+    # positions moved across 2398 of 4995 cards for 0 changed labels, so it was not
+    # taken (issue #399 moved the key to the label's own resolution, which a whole
+    # percent no longer was under 1% and over 99%). An archetype without a grouping
     # macro (a card-running deck missing a macro) is skipped, so the edge target
     # below is always a macro node that exists.
     kept = sorted(
@@ -462,9 +462,9 @@ def card_usage_subgraph(
     # adoption percent rides the edge that reaches it. Dots keep every node a
     # uniform size with its name beside it, where a circle would stretch to fit
     # the text and read as a bigger node for no analytic reason.
-    # Strongest adoption first at whole-percent resolution, then name, as for the
-    # archetypes below: this sort carries the same rounded pct(), so two macros
-    # whose adoption rates round to the same percent are separated only by the name
+    # Strongest adoption first at the label's resolution, then name, as for the
+    # archetypes below: this sort carries the same pct(), so two macros whose
+    # adoption rates are written the same are separated only by the name
     # tie-break, and without it their order falls out of an unordered set, so the
     # same query on the same graph answers differently between runs.
     shown_macros = {dominant[tag][1] for _, _, tag, _ in kept}
@@ -535,10 +535,8 @@ def _card_and_deck_count(
 
 
 def _pct_label(shared: int, total: int) -> str:
-    """A co-occurrence rate as a label; a present-but-tiny share reads ``<1%``,
-    not the misleading ``0%`` that rounding would give."""
-    share = 100 * shared / total if total else 0
-    return "<1%" if 0 < share < 0.5 else f"{round(share)}%"
+    """A co-occurrence rate as a label, written as every share is (issue #399)."""
+    return numfmt.share(shared / total if total else 0)
 
 
 def _rate_edge(
