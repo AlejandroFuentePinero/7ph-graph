@@ -33,9 +33,10 @@ Each variant leads with a different reading of the question:
   The shape of ``c`` with the four tiles of ``a``: no strip, no swatches, and no
   opening lines, since the tiles hold those counts. The table lists an archetype
   with 5 decks running the card or more, or with a quarter of its decks or more
-  running it. The tile still counts every archetype. A card none of whose
-  archetypes passes has them all listed: that is 3,287 of the 5,610 cards on
-  record (59%), most of them in a deck or two, and the table would be empty.
+  running it, or holding a tenth or more of the card's decks. The tile still
+  counts every archetype. The third clause is what a card in few decks is listed
+  by: without it 3,287 of the 5,610 cards on record (59%) had an empty table,
+  and with it none has.
 
 Held in all three: an archetype's share is of its own decks, with both counts; a
 deck counts under its primary archetype (ADR 0023); the board control scopes every
@@ -60,8 +61,8 @@ VARIANTS = [("today", "Today"), ("a", "Table"), ("b", "Dots"), ("c", "Strip"),
             ("d", "Filtered")]
 
 # What ``d`` lists an archetype for: this many decks running the card, or this
-# share of its decks running it.
-FLOOR, QUARTER = 5, 0.25
+# share of its decks running it, or this share of the card's decks.
+FLOOR, QUARTER, TENTH = 5, 0.25, 0.10
 
 # How many archetypes take a hue and a name, as on a pilot's page (#419).
 HUES = 5
@@ -327,12 +328,13 @@ def _class_box(classes: list[Slice]) -> str:
 # --- d: the filtered table --------------------------------------------------------------
 
 
-def _filtered(classes: list[Slice], archetypes: list[Slice], pages) -> str:
+def _filtered(classes: list[Slice], archetypes: list[Slice], card, pages) -> str:
     """``c`` without its strip, its swatches and its opening lines: the table of the
-    archetypes worth a row (:data:`FLOOR`, :data:`QUARTER`), most decks running the
-    card first, beside the box of broad classes. Every archetype, where none is."""
+    archetypes worth a row (:data:`FLOOR`, :data:`QUARTER`, :data:`TENTH`), most
+    decks running the card first, beside the box of broad classes."""
     most = sorted(archetypes, key=lambda s: (-s.run, -s.share, s.name, s.key))
-    listed = [s for s in most if s.run >= FLOOR or s.share >= QUARTER] or most
+    listed = [s for s in most if s.run >= FLOOR or s.share >= QUARTER
+              or s.run >= TENTH * card.decks]
 
     def row(s: Slice) -> str:
         return (
@@ -376,7 +378,7 @@ def cards(usage, pages) -> str:
     return (_shown("a", _table(classes, archetypes, pages))
             + _shown("b", _dots(classes, archetypes, pages))
             + _shown("c", _strip(classes, archetypes, usage.nodes[0], pages))
-            + _shown("d", _filtered(classes, archetypes, pages)))
+            + _shown("d", _filtered(classes, archetypes, usage.nodes[0], pages)))
 
 
 # The hidden block that answers a click on one of the pill's example cards: it hands
