@@ -22,10 +22,9 @@ Each variant leads with a different part of the question:
   Under three shared events it is the facts alone, as on a pilot's page. The
   timeline goes: this is the same finishes on the same scale.
   After the owner's looks of 2026-12-14: a head over the card in two rows. First
-  each pilot's player leaderboard box, as on a pilot's page. Then one thin strip
-  for the shared events: how often the first pilot finished ahead of the second,
-  between what each did there (best finish, most-played archetype). Always the
-  first pilot against the second.
+  each pilot's player leaderboard box, as on a pilot's page. Then one thin strip:
+  how often the first pilot finished ahead of the second. Always the first pilot
+  against the second.
   A strip of the gap at each event stood under the chart for one round and went:
   whether the comparison flips over time is #398's question, and each bar restated
   the two dots over it (the commit before this one has it).
@@ -288,56 +287,17 @@ def _chart(meetings: list[Meeting], names: tuple[str, str], labels: tuple[str, s
     )
 
 
-def _here(colour: str, label: str, decks: list[PilotDeck], pages) -> str:
-    """What one pilot did at the shared events, at their end of the head's strip: their
-    best finish there and how often, and the archetype they played most there.
-    Both are a pilot's own boxes (`app._pilot_tiles`), read off these events alone.
-
-    Measured over the 29,065 pairs with a chart on 2026-12-14: a best finish is
-    there to state for every pilot with a finish, and one archetype is clearly the
-    most played for 74% of pilots. Top 8s were left out: for 48% of pairs neither
-    pilot has one at a shared event, and the best finish already says so.
-    """
-    app = _app()
-    placed = [deck for deck in decks if deck.placement is not None]
-    note = ""
-    if placed:
-        lowest = min(deck.placement for deck in placed)
-        at_best = [deck for deck in placed if deck.placement == lowest]
-        ours = all(deck.placement_imputed is not None for deck in at_best)
-        best = (app._ordinal(lowest) + (numfmt.IMPUTED_MARK if ours else "")
-                + " <span class='base'>"
-                + ("once" if len(at_best) == 1 else f"{len(at_best)} times") + "</span>")
-        if ours:
-            note = f"<div class='facts-note'>{html.escape(app._IMPUTED_LEGEND)}.</div>"
-    else:
-        best = html.escape(app._NOTHING)
-    counts = Counter(deck.archetype for deck in decks if deck.archetype)
-    if counts:
-        name = min(counts, key=lambda name: (-counts[name], name))
-        level = sum(n == counts[name] for n in counts.values()) - 1
-        most = (f"{pages.named('archetype', name)} <span class='base'>"
-                f"at {app._counted(counts[name], 'event')}"
-                + (f", level with {app._counted(level, 'other')}" if level else "")
-                + "</span>")
-    else:
-        most = html.escape(app._NOTHING)
-    return (f"<div class='side'><div class='tile-label'>{_swatch(colour)}"
-            f"{html.escape(label)}</div><dl class='facts'>"
-            f"<dt>Best finish</dt><dd>{best}</dd>"
-            f"<dt>Most played</dt><dd>{most}</dd></dl>{note}</div>")
-
-
 def _head(meetings: list[Meeting], names: tuple[str, str], labels: tuple[str, str],
           boxes, pages) -> str:
     """Over the card, in two rows (the owner's look of 2026-12-14: one row of three
     left the middle box far taller than what it held).
 
     First each pilot's player leaderboard box, as their own page leads with, under
-    their name in their hue. Then, with a chart, one thin strip for the shared
-    events: how often the first pilot finished ahead of the second, in the owner's
-    words, beside a bar split between the two, and at each end what that pilot
-    did at those events."""
+    their name in their hue. Then, with a chart, one thin strip: how often the
+    first pilot finished ahead of the second, in the owner's words, beside a bar
+    split between the two. Each pilot's best finish and most-played archetype at
+    the shared events stood at its ends for one round and went, at his word:
+    beside the leaderboard boxes it was not plain which were of the shared events."""
     def pilot(colour: str, name: str, lead) -> str:
         return (f"<div class='tile lead'><div class='p397-who'>{_swatch(colour)}{name}</div>"
                 f"<div class='tile-label'>{html.escape(lead.label)}</div>{lead.body}</div>")
@@ -346,8 +306,9 @@ def _head(meetings: list[Meeting], names: tuple[str, str], labels: tuple[str, st
            f"{pilot(HUE_B, names[1], boxes[1])}</div>")
     if len(meetings) < CHART_FLOOR:
         return top
-    mid = ""
     both = [m for m in meetings if m.a.placement is not None and m.b.placement is not None]
+    if not both:
+        return top
     if both:
         app = _app()
         ahead = sum(m.a.placement < m.b.placement for m in both)
@@ -359,7 +320,6 @@ def _head(meetings: list[Meeting], names: tuple[str, str], labels: tuple[str, st
             + (f", level at {len(both) - ahead - behind:,}" if ahead + behind < len(both)
                else ""), quote=True)
         mid = (
-            "<div class='mid'>"
             f"<div class='tile-label'>{html.escape(labels[0])} finished ahead of "
             f"{html.escape(labels[1])}</div>"
             "<div class='figure'>"
@@ -368,10 +328,8 @@ def _head(meetings: list[Meeting], names: tuple[str, str], labels: tuple[str, st
             f"<span class='p397-split' role='img' aria-label='{said}' "
             f"style='--a:{ahead};--b:{behind};--n:{len(both)}'><i></i><i></i></span>"
             f"<span>{behind:,}</span></div></div>"
-            f"<div class='tile-note'>{ahead:,} of {of}</div></div>")
-    return (f"{top}<div class='tile p397-shared'>"
-            f"{_here(HUE_A, labels[0], [m.a for m in meetings], pages)}{mid}"
-            f"{_here(HUE_B, labels[1], [m.b for m in meetings], pages)}</div>")
+            f"<div class='tile-note'>{ahead:,} of {of}</div>")
+    return f"{top}<div class='tile p397-shared'>{mid}</div>"
 
 
 def _finishes(meetings: list[Meeting], names: tuple[str, str], labels: tuple[str, str],
@@ -567,21 +525,11 @@ def _page_css() -> str:
   background: var(--surface-2); border-left: 1px solid var(--border);
   border-right: 1px solid var(--border); box-sizing: border-box;
 }}
-/* The head, in two rows: each pilot's leaderboard box, then one thin strip for
-   the shared events, the share the first finished ahead of the second between
-   what each pilot did there. */
+/* The head, in two rows: each pilot's leaderboard box, then one thin strip, the
+   share the first finished ahead of the second. */
 .p397-head {{ grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 0.75rem; }}
 .p397-head .p397-who {{ margin: 0 0 0.45rem; font-size: 16px; }}
-.p397-shared {{
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr);
-  gap: 0.75rem 2rem; align-items: start; margin-bottom: 1.25rem;
-}}
-.p397-shared .side:last-child {{ grid-column: 3; }}
-.p397-shared .tile-label {{ display: flex; align-items: center; gap: 0.4rem; }}
-.p397-shared .tile-label .key-dot {{ width: 8px; height: 8px; }}
-.p397-shared .facts {{ margin-top: 0.3rem; }}
-.p397-shared .facts .base {{ color: var(--text-mute); }}
-.p397-shared .facts a {{ color: var(--accent-bright); text-decoration: none; }}
+.p397-shared {{ margin-bottom: 1.25rem; }}
 .p397-shared .figure {{ display: flex; align-items: center; gap: 1rem; margin-top: 0.1rem; }}
 .p397-shared .figure .tile-value {{ margin: 0; }}
 /* The bar beside the share: the first pilot's events at its left in their hue, the
@@ -595,9 +543,7 @@ def _page_css() -> str:
 .p397-split i:first-child {{ width: calc(var(--a) / var(--n) * 100%); background: {HUE_A}; }}
 .p397-split i:last-child {{ width: calc(var(--b) / var(--n) * 100%); background: {HUE_B}; }}
 @media (max-width: {stack}px) {{
-  .p397-head, .p397-shared {{ grid-template-columns: minmax(0, 1fr); }}
-  .p397-shared .mid {{ order: -1; }}
-  .p397-shared .side:last-child {{ grid-column: auto; }}
+  .p397-head {{ grid-template-columns: minmax(0, 1fr); }}
 }}
 .p397-when {{ margin: -0.4rem 0 0.6rem; font-size: 12px; color: var(--text-mute); }}
 .p397-who {{
