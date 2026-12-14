@@ -1,7 +1,6 @@
 """The corpus figures the FAQ quotes, derived from a built graph (issue #264)."""
 
 import json
-import statistics
 from collections import Counter
 from itertools import accumulate, combinations
 from pathlib import Path
@@ -22,7 +21,6 @@ from graph7ph.trends import (
     beats_a_coin,
     comparable_points,
     major_events,
-    pilot_performance_over_time,
     player_leaderboard,
 )
 
@@ -193,38 +191,13 @@ def _community(conn: ladybug.Connection) -> dict:
 
 
 def _leaderboard(conn: ladybug.Connection) -> dict:
-    """The leaderboard's size, and how far it sits from the performance headline.
-
-    The performance answer says the two measures "typically put a pilot about a
-    dozen places apart": each leaderboard pilot's career headline (their yearly
-    averages weighted by events, as the chart's headline computes it) ranks
-    them among the leaderboard pilots who have one, and the gap is the distance
-    between that rank and their leaderboard rank. A leaderboard pilot without
-    two charted years has no headline and is left out of the gap.
-    """
+    """How many pilots the leaderboard ranks: what the pilot page's answer sets
+    beside every pilot on record, since most are not ranked (issue #412)."""
     try:
-        career = {cell.pilot: cell.rank for cell in player_leaderboard(conn).cells}
+        ranked = {cell.pilot for cell in player_leaderboard(conn).cells}
     except NotEnoughHistory:
-        career = {}
-    headline = {}
-    for pilot in career:
-        try:
-            cells = [c for c in pilot_performance_over_time(conn, pilot).cells
-                     if c.mean_norm is not None]
-        except NotEnoughHistory:
-            continue
-        events = sum(c.events for c in cells)
-        if events:
-            headline[pilot] = sum(c.mean_norm * c.events for c in cells) / events
-    by_headline = {
-        pilot: rank for rank, pilot in enumerate(sorted(headline, key=headline.get), 1)
-    }
-    gaps = [abs(by_headline[pilot] - career[pilot]) for pilot in headline]
-    return {
-        "leaderboard_pilots": len(career),
-        "rank_gap_median": statistics.median(gaps) if gaps else None,
-        "rank_gap_pilots": len(gaps),
-    }
+        ranked = set()
+    return {"leaderboard_pilots": len(ranked)}
 
 
 def _gems(conn: ladybug.Connection) -> dict:

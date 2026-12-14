@@ -23,6 +23,7 @@ from graph7ph.app import (
     _archetype_timeline_figure,
     _landscape_figure,
     _landscape_top,
+    _leaderboard_box,
     _card_tiles,
     _drawn_card,
     _finishes_card,
@@ -31,6 +32,7 @@ from graph7ph.app import (
     _pair_tiles,
     _pair_years_card,
     _pilot_descriptor,
+    _pilot_tiles,
     _share_list,
     _trend_figure,
     build_app,
@@ -58,6 +60,7 @@ from graph7ph.trends import (
     ArchetypeTimelinePoint,
     LandscapeCell,
     NotEnoughHistory,
+    RaceCell,
     Series,
     SeriesCell,
     archetype_events_played,
@@ -66,9 +69,12 @@ from graph7ph.trends import (
     archetypes_with_history,
     card_adoption_over_time,
     latest_deck_year,
+    major_events,
+    majors_held,
     meta_share_over_time,
     most_played,
     pair_adoption_over_time,
+    player_leaderboard,
 )
 
 
@@ -95,6 +101,277 @@ def test_a_pilots_descriptor_says_the_years_they_are_on_record():
     assert _pilot_descriptor(
         [_deck(date=datetime(2026, 1, 9)), _deck(date=datetime(2023, 5, 1))]
     ) == "Pilot, on record from 2023 to 2026."
+
+
+# --- The player card in a pilot's head (issue #412) ---
+
+
+def _ranked(rank: int, low: int, high: int, majors: int) -> RaceCell:
+    return RaceCell(pilot="p", rank=rank, score=0.6, majors=majors, major_events=25,
+                    rank_low=low, rank_high=high, as_of=datetime(2026, 12, 1),
+                    as_of_score=0.6, as_of_majors=majors, as_of_rank=rank,
+                    as_of_contenders=169)
+
+
+def _said(markup: str) -> str:
+    """What a reader is shown of some markup: its text, each element's on its own."""
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", markup)).split())
+
+
+def test_a_ranked_pilots_box_is_their_rank_of_the_field_and_the_leaderboards_track():
+    box = _leaderboard_box(_ranked(94, 29, 151, majors=19), places=169, held=(19, 4))
+
+    assert box.label == "Player leaderboard"
+    # The rank as an ordinal in the display face, of how many, and the track's two
+    # ends. No sentence: the owner took it off ("it is too much and not needed").
+    assert "<span class='tile-value'>94th</span> of 169 ranked players" in box.body
+    assert _said(box.body) == "94th of 169 ranked players 1st 169th"
+    # The standings table's own track, on its scale: every place of the field, the
+    # bar from the low end of the range to the high, the tick at the rank.
+    (scale,) = re.findall(r"style='(--places:[^']*)'", box.body)
+    assert scale == "--places:169"
+    (track,) = re.findall(r"<span class='rank-track'[^>]*>", box.body)
+    assert _stated(track) == {"--low": "29", "--high": "151", "--rank": "94"}
+    assert "<span class='rank-bar'></span><span class='rank-mark'></span>" in box.body
+    # The range in numbers and what it was read off are the track's name, for a
+    # screen reader, and its hover text, for a pointer.
+    said = "Could sit anywhere from 29th to 151st, read off 19 major events"
+    assert _attributes(track)["aria-label"] == said and _attributes(track)["role"] == "img"
+    assert f"title='{said}'" in box.body
+
+
+def _pips(box) -> list[bool]:
+    return ["on" in classes.split()
+            for classes in re.findall(r"<span class='(pip[^']*)'>", box.body)]
+
+
+def test_a_pilot_who_is_not_ranked_reads_the_major_events_they_hold_of_the_five():
+    # 1,262 of the record's 1,431 pilots. Five pips, one filled for each major event
+    # held, and the count beside them. Nothing else: no rank, no track, no sentence.
+    none, some, one = (_leaderboard_box(None, places=169, held=held)
+                       for held in ((0, 0), (3, 1), (1, 1)))
+
+    assert _said(none.body) == "Not ranked yet 0 of 5 major events"
+    assert _pips(none) == [False] * 5
+    assert _said(some.body) == "Not ranked yet 3 of 5 major events"
+    assert _pips(some) == [True, True, True, False, False]
+    assert _said(one.body) == "Not ranked yet 1 of 5 major events"
+    for box in (none, some, one):
+        assert box.label == "Player leaderboard"
+        assert "rank-track" not in box.body and "ranked players" not in box.body
+
+
+def test_a_pilot_with_the_five_but_short_on_recent_ones_reads_how_many_of_the_two():
+    # 30 pilots: the first gate is cleared, so the pips are full and what is said
+    # is the gate they are short of.
+    box = _leaderboard_box(None, places=169, held=(7, 1))
+
+    assert _said(box.body) == "Not ranked yet 1 of 2 in the last twelve months"
+    assert _pips(box) == [True] * 5
+    assert _said(_leaderboard_box(None, places=169, held=(5, 0)).body) == (
+        "Not ranked yet 0 of 2 in the last twelve months")
+
+
+def _played(*events: tuple[str, int | None, str | None], **changed) -> list[PilotDeck]:
+    """A record of one deck per ``(event, place, archetype)``, a week apart."""
+    return [
+        _deck(event=event, deck_id=f"d{i}", placement=place, archetype=archetype,
+              field_size=30, date=datetime(2024, 1, 1) + timedelta(weeks=i), **changed)
+        for i, (event, place, archetype) in enumerate(events)
+    ]
+
+
+# Five decks at four events. 8th is a top 8 and 9th is not. The third event holds
+# no finish. At the fourth the pilot entered two decks, 12th and 2nd.
+_FOUR_EVENTS = _played(
+    ("E0", 8, "Storm"), ("E1", 9, "Grixis"), ("E2", None, "Storm"),
+    ("E3", 12, "Grixis"), ("E3", 2, "Grixis"))
+# The same record with the fourth event's two decks the other way round: which
+# deck is listed first changes no box.
+_FOUR_EVENTS_TURNED = _played(
+    ("E0", 8, "Storm"), ("E1", 9, "Grixis"), ("E2", None, "Storm"),
+    ("E3", 2, "Grixis"), ("E3", 12, "Grixis"))
+
+
+def test_a_pilots_four_boxes_are_events_top_8s_best_finish_and_most_played_archetype():
+    assert [tile.label for tile in _pilot_tiles(_FOUR_EVENTS, 170)] == [
+        "Events played", "Top 8s", "Best finish", "Most-played archetype"]
+
+
+def test_events_played_is_the_count_and_its_share_of_every_event_on_record():
+    # Four events of 170 are 2.35% of them: two decks at one event are one event.
+    events = _pilot_tiles(_FOUR_EVENTS, 170)[0]
+
+    assert _facts([events]) == [("Events played", "4 (2.35%)", "of 170 on record")]
+
+
+def test_top_8s_is_the_events_that_ended_in_one_and_their_share_of_the_events_played():
+    # The owner's ruling of 2026-12-13: "the % of the event played that ended in top
+    # 8, so if it played 61 how many of those ended top 8". E0 ended in one (8th) and
+    # so did E3, at the better of its two places (2nd). E1 (9th) did not, and E2,
+    # with no finish on record, counts as played and not as a top 8. Two of four.
+    assert _facts([_pilot_tiles(_FOUR_EVENTS, 170)[1]]) == [
+        ("Top 8s", "2 (50%)", "of 4 events played")]
+    # Whichever of E3's two decks is listed first.
+    assert _facts(_pilot_tiles(_FOUR_EVENTS_TURNED, 170)) == _facts(
+        _pilot_tiles(_FOUR_EVENTS, 170))
+    # A whole percent, a half going up: one of eight is 12.5%.
+    eight = _played(("E0", 1, None), *((f"E{i}", 20, None) for i in range(1, 8)))
+    assert _pilot_tiles(eight, 170)[1].value == "1 (13%)"
+    # No top 8 is a count of none, of the events played all the same.
+    assert _facts([_pilot_tiles(eight[1:], 170)[1]]) == [
+        ("Top 8s", "0 (0%)", "of 7 events played")]
+
+
+def test_best_finish_is_the_best_place_and_how_many_times_with_the_imputed_mark():
+    assert _facts([_pilot_tiles(_FOUR_EVENTS, 170)[2]]) == [("Best finish", "2nd", "once")]
+    twice = _played(("E0", 3, None), ("E1", 3, None), ("E2", 7, None))
+    assert _facts([_pilot_tiles(twice, 170)[2]]) == [("Best finish", "3rd", "2 times")]
+    # The mark only where every finish at that place is one the project worked out.
+    ours = _played(("E0", 3, None), ("E1", 7, None), ("E2", 9, None),
+                   placement_imputed="title")
+    assert _pilot_tiles(ours, 170)[2].value == f"3rd{numfmt.IMPUTED_MARK}"
+    mixed = ours[:1] + _played(("E3", 3, None))
+    assert _pilot_tiles(mixed, 170)[2].value == "3rd"
+    # A record with no finish at all says so.
+    unplaced = _played(("E0", None, None), ("E1", None, None), ("E2", None, None))
+    assert _facts([_pilot_tiles(unplaced, 170)[2]]) == [
+        ("Best finish", "None", "No finish on record")]
+
+
+def test_the_most_played_archetype_is_by_events_and_says_when_others_are_level():
+    # Storm at E0 and E2, Grixis at E1 and E3: three decks, and two events. Level,
+    # so the note says so.
+    most = _pilot_tiles(_FOUR_EVENTS, 170)[3]
+
+    assert _facts([most]) == [
+        ("Most-played archetype", "Grixis", "at 2 events, level with 1 other")]
+    # One archetype ahead of the rest is named alone.
+    clear = _played(("E0", 1, "Storm"), ("E1", 1, "Storm"), ("E2", 1, "Grixis"))
+    assert _facts([_pilot_tiles(clear, 170)[3]]) == [
+        ("Most-played archetype", "Storm", "at 2 events")]
+    three = _played(("E0", 1, "Zoo"), ("E1", 1, "Storm"), ("E2", 1, "Grixis"))
+    assert _pilot_tiles(three, 170)[3].note == "at 1 event, level with 2 others"
+    # A record whose decks carry no archetype says so.
+    assert _facts([_pilot_tiles(_played(("E0", 1, None)), 170)[3]]) == [
+        ("Most-played archetype", "None", "No archetype on record")]
+
+
+def test_which_of_several_level_archetypes_is_named_does_not_depend_on_the_order_read():
+    # The first by name, whatever order the record's decks come in.
+    import itertools
+
+    record = _played(("E0", 1, "Zoo"), ("E1", 1, "Storm"), ("E2", 1, "Grixis"),
+                     ("E3", 1, "Storm"), ("E4", 1, "Zoo"))
+    named = {_pilot_tiles(list(order), 170)[3].value
+             for order in itertools.permutations(record)}
+
+    assert named == {"Storm"}
+
+
+def test_the_most_played_archetype_is_the_way_to_its_page_where_it_has_one():
+    pages = Pages(archetypes={"grixis": "Grixis"})
+
+    linked = _pilot_tiles(_FOUR_EVENTS, 170, pages)[3].value
+
+    assert _opened(linked) == [("archetype", "grixis", "Grixis")]
+
+
+def test_every_class_the_player_card_emits_is_one_the_stylesheet_draws():
+    from graph7ph import parts, theme
+
+    markup = (
+        parts.page_head("A", "Pilot.", _pilot_tiles(_FOUR_EVENTS, 170),
+                        _leaderboard_box(_ranked(94, 29, 151, majors=19), 169, (19, 4)))
+        + parts.page_head("A", "Pilot.", lead=_leaderboard_box(None, 169, (3, 1)))
+    )
+    css = theme.build_css()
+
+    classes = {name for group in re.findall(r"class='([^']+)'", markup)
+               for name in group.split()}
+    assert {"led", "alone", "lead", "lb-rank", "lb-track", "rank-track", "rank-bar",
+            "rank-mark", "lb-short", "pips", "pip", "on"} <= classes
+    for name in classes:
+        assert f".{name}" in css, name
+
+
+def test_every_pilots_head_states_the_real_record(live_graph):
+    # Every pilot on the record, each box against a reading of its own off the
+    # graph's raw rows and never off the record query or the leaderboard's own
+    # gates. The majors are the tool's (`major_events`), which has its own tests.
+    from collections import Counter
+    from decimal import ROUND_HALF_UP, Decimal
+
+    conn = live_graph
+    raw: dict[str, list[tuple]] = {}
+    for pilot, event, place, norm, archetype in rows(conn.execute(
+        """MATCH (p:Pilot)<-[:PILOTED_BY]-(d:Deck)-[:PLAYED_AT]->(e:Event)
+           OPTIONAL MATCH (d)-[:HAS_ARCHETYPE {isPrimary: true}]->(a:Archetype)
+           RETURN p.pilot, e.event, d.placement, d.placementNorm, a.name"""
+    )):
+        raw.setdefault(pilot, []).append((event, place, norm, archetype))
+    ((on_record,),) = rows(conn.execute("MATCH (e:Event) RETURN count(e)"))
+    registered = dict(rows(conn.execute(
+        "MATCH (d:Deck)-[:PLAYED_AT]->(e:Event) RETURN e.event, min(d.createdAt)")))
+    newest = max(registered.values())
+    # Twelve months back from the newest event on record.
+    line = newest.replace(year=newest.year - 1)
+    majors = major_events(conn)
+
+    standing = {cell.pilot: cell for cell in player_leaderboard(conn).cells}
+    held = majors_held(conn)
+    states = Counter()
+    for pilot in _every_pilot(conn):
+        decks = raw[pilot]
+        box = _said(_leaderboard_box(
+            standing.get(pilot), len(standing), held.get(pilot, (0, 0))).body)
+
+        scored = {event for event, _, norm, _ in decks if norm is not None and event in majors}
+        recent = sum(registered[event] > line for event in scored)
+        if len(scored) >= 5 and recent >= 2:
+            states["ranked"] += 1
+            assert pilot in standing and standing[pilot].majors == len(scored), pilot
+            assert re.search(rf" of {len(standing)} ranked players 1st "
+                             rf"{len(standing)}(st|nd|rd|th)$", box), (pilot, box)
+        elif len(scored) >= 5:
+            states["short on recent ones"] += 1
+            assert box == f"Not ranked yet {recent} of 2 in the last twelve months", pilot
+        else:
+            states["some" if scored else "none"] += 1
+            assert box == f"Not ranked yet {len(scored)} of 5 major events", pilot
+
+        events = {event for event, *_ in decks}
+        if len(decks) < 3:
+            continue
+        states["charted"] += 1
+        played, top8s, best, most = _pilot_tiles(pilot_record(conn, pilot), on_record)
+        assert played.value.startswith(f"{len(events):,} (") and played.note == (
+            f"of {on_record:,} on record"), pilot
+        cut = {event for event, place, _, _ in decks if place is not None and place <= 8}
+        share = (Decimal(100 * len(cut)) / len(events)).quantize(Decimal(1), ROUND_HALF_UP)
+        assert (top8s.value, top8s.note) == (
+            f"{len(cut):,} ({share}%)", f"of {len(events):,} events played"), pilot
+        places = [place for _, place, _, _ in decks if place is not None]
+        if places:
+            assert best.value.rstrip(numfmt.IMPUTED_MARK)[:-2] == str(min(places)), pilot
+            assert best.note in ("once", f"{places.count(min(places))} times"), pilot
+        else:
+            assert best.value == "None", pilot
+        at = Counter(archetype for event, archetype in {
+            (event, archetype) for event, _, _, archetype in decks if archetype})
+        if at:
+            assert at[html.unescape(most.value)] == max(at.values()), pilot
+            assert most.note.startswith(f"at {max(at.values()):,} event"), pilot
+            level = sum(n == max(at.values()) for n in at.values()) - 1
+            assert ("level with" in most.note) == bool(level), pilot
+            if level:
+                assert html.unescape(most.value) == min(
+                    name for name, n in at.items() if n == max(at.values())), pilot
+
+    # Each state is well represented, or the claims above graded nothing.
+    assert states["ranked"] == len(standing) > 100
+    assert states["none"] > 100 and states["some"] > 100
+    assert states["short on recent ones"] > 5 and states["charted"] > 300
 
 
 # --- The Finishes card (issue #411) ---
@@ -148,27 +425,27 @@ def _season(*finishes: tuple[int | None, int], year: int = 2024, **changed) -> l
     ][::-1]
 
 
-def test_the_finishes_subtitle_is_the_event_count_and_the_career_figure_and_no_more():
-    # The owner's wording of 2026-12-13, and nothing else under the title.
-    def subtitle(card: str) -> str:
-        return re.sub(r"<[^>]+>", "", re.search(r"<div class='caption'>.*?</div>", card)[0])
+def test_the_finishes_card_has_no_first_line_with_a_chart_and_the_event_count_without():
+    # Issue #412: the event count is a box in the head for a pilot with a chart, so
+    # the card states nothing under its title. A pilot with one or two events has no
+    # such box, and the card keeps the count. No average either way.
+    def under_the_title(card: str) -> list[str]:
+        return [re.sub(r"<[^>]+>", "", line)
+                for line in re.findall(r"<div class='caption'>.*?</div>", card)]
 
-    with_figure = _finishes_card(_season((1, 9), (2, 9), (3, 9)), "59%")
-    assert subtitle(with_figure) == (
-        "3 events. Finishes ahead of 59% of the field on average.")
-    assert "<span class='figure'>59%</span>" in with_figure
-    # A pilot with no career figure reads the count and stops there.
-    assert subtitle(_finishes_card(_season((1, 9), (2, 9)), None)) == "2 events."
-    assert subtitle(_finishes_card(_season((1, 9)), None)) == "1 event."
-    for card in (with_figure, _finishes_card(_season((1, 9)), None)):
-        assert card.count("class='caption'") == 1
-        assert "Finishes" in card.split("class='caption'")[0]
+    charted = _finishes_card(_season((1, 9), (2, 9), (3, 9)))
+    assert under_the_title(charted) == []
+    assert "<div class='t-result-title'>Finishes</div>" in charted
+    assert under_the_title(_finishes_card(_season((1, 9), (2, 9)))) == ["2 events."]
+    assert under_the_title(_finishes_card(_season((1, 9)))) == ["1 event."]
+    for card in (charted, _finishes_card(_season((1, 9), (2, 9)))):
+        assert "on average" not in card and "%" not in card
 
 
 def test_three_events_or_more_are_a_dot_each_oldest_first_as_high_as_the_field_beaten():
     # 1st of 9 beat everyone, 9th of 9 nobody, 3rd of 9 six of the other eight, and
     # 13th of 25 half of the other twenty-four.
-    card = _finishes_card(_season((1, 9), (9, 9), (3, 9), (13, 25)), None)
+    card = _finishes_card(_season((1, 9), (9, 9), (3, 9), (13, 25)))
 
     dots = _dots(card)
     assert [dot["deck"] for dot in dots] == ["d0", "d1", "d2", "d3"]
@@ -183,7 +460,7 @@ def test_three_events_or_more_are_a_dot_each_oldest_first_as_high_as_the_field_b
 
 
 def test_the_chart_names_its_axes_in_words_and_shows_no_scale():
-    card = _finishes_card(_season((1, 9), (9, 9), (3, 9)), None)
+    card = _finishes_card(_season((1, 9), (9, 9), (3, 9)))
 
     assert "<div class='fin-ytitle'>Place in the field</div>" in card
     assert "<div class='fin-xtitle'>Events, oldest to newest</div>" in card
@@ -199,7 +476,7 @@ def test_a_deck_with_no_finish_sits_on_its_own_row_and_is_never_drawn_at_a_bound
     # ADR 0024: a finish nobody published is not drawn where it might have been.
     record = _season((1, 9), (None, 9), (3, 9), placement_imputed=None)
 
-    card = _finishes_card(record, None)
+    card = _finishes_card(record)
 
     unplaced = [dot for dot in _dots(card) if "unplaced" in dot["classes"]]
     assert [dot["deck"] for dot in unplaced] == ["d1"]
@@ -225,7 +502,7 @@ def test_a_dot_takes_its_archetypes_hue_for_the_five_most_played_and_the_key_cou
         for i, name in enumerate(played)
     ][::-1]
 
-    card = _finishes_card(record, None)
+    card = _finishes_card(record)
 
     hue = dict(zip(["Storm", "Grixis", "Lands", "Jund", "Oracle"], palette.CATEGORICAL))
     neutral = theme.TOKENS["text-mute"]
@@ -239,7 +516,7 @@ def test_a_dot_takes_its_archetypes_hue_for_the_five_most_played_and_the_key_cou
         (neutral, "2 other archetypes (2)"),
     ]
     # With five archetypes or fewer nothing is left over to count.
-    assert "other archetype" not in _finishes_card(_season((1, 9), (2, 9), (3, 9)), None)
+    assert "other archetype" not in _finishes_card(_season((1, 9), (2, 9), (3, 9)))
 
 
 def test_a_dot_at_a_major_event_is_a_diamond_and_the_key_says_how_many():
@@ -248,7 +525,7 @@ def test_a_dot_at_a_major_event_is_a_diamond_and_the_key_says_how_many():
     # to a reader the page is read out to.
     record = _season((1, 9), (2, 9), (3, 9), (4, 9))
 
-    card = _finishes_card(record, None, majors=frozenset({"E1", "E3", "Not theirs"}))
+    card = _finishes_card(record, majors=frozenset({"E1", "E3", "Not theirs"}))
 
     dots = _dots(card)
     assert [dot["deck"] for dot in dots if "major" in dot["classes"]] == ["d1", "d3"]
@@ -258,8 +535,8 @@ def test_a_dot_at_a_major_event_is_a_diamond_and_the_key_says_how_many():
     assert re.findall(r"<span class='key-dot major'></span>(.*?)</span>", card) == [
         "Major event (2)"]
     # A pilot with none is told nothing about them.
-    for without in (_finishes_card(record, None),
-                    _finishes_card(record, None, majors=frozenset({"Not theirs"}))):
+    for without in (_finishes_card(record),
+                    _finishes_card(record, majors=frozenset({"Not theirs"}))):
         assert "major" not in without.lower()
 
 
@@ -276,7 +553,7 @@ def test_a_year_is_ticked_where_it_starts_and_named_only_where_it_has_the_room()
             + [datetime(2024, 2, 1)])
     ][::-1]
 
-    card = _finishes_card(record, None)
+    card = _finishes_card(record)
 
     starts = [float(_stated(tag)["--at"])
               for tag in re.findall(r"<span class='fin-tick'[^>]*>", card)]
@@ -291,7 +568,7 @@ def test_the_panel_opens_on_the_newest_event_and_holds_every_events_facts():
     record = _season((1, 9), (9, 9), (3, 9), archetype="Grixis")
     pages = Pages(archetypes={"grixis": "Grixis"})
 
-    card = _finishes_card(record, None, pages)
+    card = _finishes_card(record, pages)
 
     facts = _event_facts(card)
     # Oldest first, as the dots stand, and only the newest on show.
@@ -321,7 +598,7 @@ def test_one_or_two_events_are_their_facts_newest_first_and_no_chart():
     # of facts does not.
     record = _season((12, 31), (5, 19))
 
-    card = _finishes_card(record, None)
+    card = _finishes_card(record)
 
     assert _dots(card) == [] and "fin-plot" not in card and "fin-step" not in card
     assert "Selected" not in card
@@ -341,19 +618,19 @@ def test_the_marks_legend_is_under_the_facts_that_carry_the_mark_and_nowhere_els
     record[1] = _deck(event="E1", deck_id="d1", placement=2, field_size=24,
                       field_imputed="floor", date=record[1].date)
 
-    card = _finishes_card(record, None)
+    card = _finishes_card(record)
 
     blocks = re.findall(r"<div class='fin-facts'.*?(?=<div class='fin-facts'|<div class='fin-step')",
                         card)
     assert [legend in block for block in blocks] == [False, True, False]
     assert f"2 / 24{mark}" in blocks[1] and card.count(legend) == 1
     # A finish with no mark leaves the card with no legend at all.
-    assert legend not in _finishes_card(_season((1, 9), (2, 9), (3, 9)), None)
+    assert legend not in _finishes_card(_season((1, 9), (2, 9), (3, 9)))
     # With one or two events every block is on screen, so the legend is said once.
     few = _finishes_card(
-        [_deck(placement_imputed="title"), _deck(deck_id="d2", field_imputed="floor")], None)
+        [_deck(placement_imputed="title"), _deck(deck_id="d2", field_imputed="floor")])
     assert few.count(legend) == 1 and few.index(legend) > few.rindex("fin-facts")
-    assert legend not in _finishes_card([_deck()], None)
+    assert legend not in _finishes_card([_deck()])
 
 
 def test_every_class_the_finishes_card_emits_is_one_the_stylesheet_draws():
@@ -363,8 +640,8 @@ def test_every_class_the_finishes_card_emits_is_one_the_stylesheet_draws():
 
     record = _season((1, 9), (None, 9), (3, 9), (2, 9))
     record += [_deck(event="Older", deck_id="older", date=datetime(2023, 6, 1))]
-    markup = (_finishes_card(record, "59%", majors=frozenset({"Older"}))
-              + _finishes_card(record[:2], None))
+    markup = (_finishes_card(record, majors=frozenset({"Older"}))
+              + _finishes_card(record[:2]))
     css = theme.build_css()
 
     classes = {name for group in re.findall(r"class='([^']+)'", markup)
@@ -394,7 +671,7 @@ def _decks_on_record(conn) -> dict[str, dict[str, tuple]]:
 def _assert_the_card_states_the_record(conn, pilot: str, on_record: dict) -> None:
     """One pilot's Finishes card against their decks on the graph: every deck once,
     under its own event, with the place and the field the graph holds."""
-    card = _finishes_card(pilot_record(conn, pilot), None)
+    card = _finishes_card(pilot_record(conn, pilot))
     facts = _event_facts(card)
 
     assert sorted(f["deck"] for f in facts) == sorted(on_record), pilot
@@ -1423,10 +1700,12 @@ def test_a_drawn_pilot_page_is_its_head_then_its_finishes_then_its_affinity(demo
     drawn = _drawn(demo, "draw_pilots", "pilot_overview", "Jordan C")
     head, _, finishes, affinity = drawn
 
-    # The name and the descriptor, and no tile.
+    # The name and the descriptor, then the leaderboard's box (issue #412). The
+    # fixture holds no major event, and its pilot two events: the box alone.
     assert (head.index("page-name") < head.index("Jordan C")
-            < head.index("Pilot, on record in 2025."))
-    assert "tile" not in head
+            < head.index("Pilot, on record in 2025.") < head.index("Player leaderboard")
+            < head.index("Not ranked yet") < head.index("0 of 5 major events"))
+    assert _tile_labels(head) == ["Player leaderboard"]
     # The fixture's two events, so no chart: their facts, newest first.
     assert "<div class='t-result-title'>Finishes</div>" in finishes
     assert "<div class='caption'>2 events.</div>" in finishes
@@ -1779,7 +2058,7 @@ def test_a_finishes_archetype_is_the_way_to_its_page_where_it_has_one():
               _deck(archetype=None, deck_id="d3")]
     pages = Pages(archetypes={"grixis": "Grixis"})
 
-    card = _finishes_card(record, None, pages)
+    card = _finishes_card(record, pages)
 
     assert _opened(card) == [("archetype", "grixis", "Grixis")]
     # The one with no page is set in the muted ink, told apart from a link (#340);
@@ -1787,7 +2066,7 @@ def test_a_finishes_archetype_is_the_way_to_its_page_where_it_has_one():
     named = {facts["deck"]: dict(facts["rows"])["Archetype"] for facts in _event_facts(card)}
     assert (named["d2"], named["d3"]) == ("<span class='no-page'>Soul Sisters</span>", "None")
     # The same in the facts of one or two events, which are no chart.
-    assert _opened(_finishes_card(record[:2], None, pages)) == [
+    assert _opened(_finishes_card(record[:2], pages)) == [
         ("archetype", "grixis", "Grixis")]
 
 

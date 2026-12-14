@@ -90,7 +90,7 @@ own definitions, and the app renders the answers from that file when it starts
 which is the failure the file retires. The Community page is filled from the same
 file (its `community` block, issue #346), so the landing page's numbers and
 charts follow a round with nothing to copy either. The derivation is the slow half of a
-build (the archetype-pair sweep and the per-pilot rank gap): measured on
+build (the archetype-pair sweep and, until #412, the per-pilot rank gap): measured on
 2026-11-05 over the 2026-11-04 bundle (159 events, 6,065 decks), the build took
 3 min 0 s against about a minute before; the derivation alone, run standalone
 before it joined the build, took 1 min 54 s.

@@ -28,7 +28,7 @@ from pathlib import Path
 import gradio as gr
 import pytest
 
-from graph7ph import community, numfmt, palette
+from graph7ph import community, numfmt, palette, parts
 from graph7ph.app import (
     _FAQ_ENTRIES,
     _FIT_EVENTS_JS,
@@ -37,6 +37,8 @@ from graph7ph.app import (
     _distinguish,
     _finishes_card,
     _landscape_figure,
+    _leaderboard_box,
+    _pilot_tiles,
     build_app,
     launch_kwargs,
 )
@@ -47,7 +49,7 @@ from graph7ph.models import load_snapshot
 from graph7ph.provenance import staleness
 from graph7ph.query import PilotDeck, card_deck_counts, pilot_catalogue
 from graph7ph.theme import FINISHES_JS, FONTS, HEADER_ONE_ROW_PX, TOKENS, contrast_ratio
-from graph7ph.trends import ArchetypeTimelinePoint, LandscapeCell, Series
+from graph7ph.trends import ArchetypeTimelinePoint, LandscapeCell, RaceCell, Series
 
 sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
 
@@ -1627,11 +1629,20 @@ _PAGE_FROM_THE_TOP = "() => { const open = " + _OPEN_TAB + """;
       order: parts.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
         .map(el => el.classList.contains('t-result-title') ? el.innerText : el.className),
       tiles: [...open.querySelectorAll('.tile')].filter(shown).length,
+      boxes: [...open.querySelectorAll('.tile')].filter(shown).map(tile => {
+        const box = tile.getBoundingClientRect();
+        return {label: tile.querySelector('.tile-label').innerText,
+                left: box.left, top: box.top, width: box.width, bottom: box.bottom}; }),
+      head: (([head]) => head && head.getBoundingClientRect().width)(
+        [...open.querySelectorAll('.tiles')].filter(shown)),
       face: getComputedStyle(open.querySelector('.page-name')).fontFamily,
       rows: [...open.querySelectorAll('table.data-table')].filter(shown)
         .map(table => table.querySelectorAll('tbody tr').length),
       finishes: finishes && {
-        said: finishes.closest('.insight-card').querySelector('.caption').innerText,
+        said: (finishes.closest('.insight-card').querySelector('.caption') || {}).innerText || '',
+        short: (([plot, panel]) => plot && panel
+          && panel.getBoundingClientRect().left - plot.getBoundingClientRect().right)(
+          [finishes.querySelector('.fin-plot'), finishes.querySelector('.fin-panel')]),
         dots: finishes.querySelectorAll('.fin-dot').length,
         facts: [...finishes.querySelectorAll('.fin-facts')].filter(shown).length,
       },
@@ -1660,13 +1671,22 @@ def _pilot_with(events: int | None = None) -> tuple[str, int]:
     return label[key], events
 
 
-_PILOT_PAGE = ["page-name", "page-descriptor", "Finishes", "Archetype affinity"]
+_BOXES = ["PLAYER LEADERBOARD", "EVENTS PLAYED", "TOP 8S", "BEST FINISH",
+          "MOST-PLAYED ARCHETYPE"]
+
+
+def _pilot_page(charted: bool) -> list[str]:
+    """A pilot's page from the top: the head's boxes say whether the leaderboard's
+    stands alone (issue #412)."""
+    return ["page-name", "page-descriptor", "tiles led" + ("" if charted else " alone"),
+            "Finishes", "Archetype affinity"]
 
 
 def test_a_drawn_pilot_page_runs_head_then_finishes_then_affinity(page):
-    # Issue #411: a pilot's page is its name in the display face and a descriptor,
-    # with no tiles, then the Finishes card, then the affinity graph. The suite's
-    # pilot played two events, which are no chart: the facts of each.
+    # Issues #411 and #412: a pilot's page is its name in the display face and a
+    # descriptor, then the player card, then the Finishes card, then the affinity
+    # graph. The suite's pilot played two events, which are no chart: the
+    # leaderboard's box alone in the head, and the facts of each event.
     asked = []
     page.on("request", lambda request: "/queue/join" in request.url
             and asked.append(request.post_data_json["data"]))
@@ -1680,21 +1700,51 @@ def test_a_drawn_pilot_page_runs_head_then_finishes_then_affinity(page):
     # The pick is one draw request, the view's key and the pilot, as it was with
     # four cards to draw: the usage record counts a pilot looked up by that key.
     assert [data[0] for data in asked if len(data) == 2] == ["pilot_overview"]
-    assert read["order"] == _PILOT_PAGE
-    assert read["tiles"] == 0 and _display_face(read)
-    assert read["finishes"] == {"said": "2 events.", "dots": 0, "facts": 2}
+    assert read["order"] == _pilot_page(charted=False)
+    assert [box["label"] for box in read["boxes"]] == _BOXES[:1] and _display_face(read)
+    assert read["finishes"]["said"] == "2 events."
+    assert (read["finishes"]["dots"], read["finishes"]["facts"]) == (0, 2)
     # The one archetype they were played on, beside the affinity graph (#330).
     assert read["rows"] == [1]
 
 
-@pytest.mark.parametrize("events", [1, 2, 33, None])
+def _assert_the_boxes_are_set_for(width: str, read: dict, charted: bool) -> None:
+    """The head's boxes at one width. With a chart there are five: across one row
+    on a desktop, the leaderboard's wider than the rest, and on a phone the
+    leaderboard's the full width with the four two by two under it. Alone, the
+    leaderboard's box is no wider than its text needs on a desktop."""
+    boxes = read["boxes"]
+    lead, rest = boxes[0], boxes[1:]
+    if not charted:
+        assert rest == []
+        assert lead["width"] == pytest.approx(
+            read["head"] if width == "phone" else 544, abs=1)
+        return
+    assert [box["label"] for box in boxes] == _BOXES
+    assert len({round(box["width"]) for box in rest}) == 1
+    if width == "phone":
+        assert lead["width"] == pytest.approx(read["head"], abs=1)
+        assert all(box["top"] >= lead["bottom"] for box in rest)
+        assert [round(box["left"]) for box in rest] == [
+            round(rest[0]["left"]), round(rest[1]["left"])] * 2
+        assert rest[0]["left"] < rest[1]["left"]
+        assert round(rest[0]["top"]) == round(rest[1]["top"]) < round(rest[2]["top"])
+        assert round(rest[2]["top"]) == round(rest[3]["top"])
+    else:
+        assert len({round(box["top"]) for box in boxes}) == 1
+        assert [box["left"] for box in boxes] == sorted(box["left"] for box in boxes)
+        assert lead["width"] > 1.5 * rest[0]["width"]
+
+
+@pytest.mark.parametrize("events", [1, 2, 3, 33, None])
 @pytest.mark.parametrize("width", list(shots.VIEWPORTS))
 def test_a_pilots_page_is_in_that_order_at_every_size_of_record_on_the_real_record(
     chromium, record, width, events
 ):
-    # One event, the median two, 33 and the longest record there is: the same
-    # three parts in the same order at every width, a chart from three events up
-    # with a dot an event and the facts of one, and nothing wider than its window.
+    # One event, the median two, the three a chart starts at, 33 and the longest
+    # record there is: the same parts in the same order at every width, the four
+    # boxes and a chart from three events up with a dot an event and the facts of
+    # one, and nothing wider than its window.
     pilot, events = _pilot_with(events)
     page = _loaded(chromium, record, width)
     errors = []
@@ -1708,16 +1758,106 @@ def test_a_pilots_page_is_in_that_order_at_every_size_of_record_on_the_real_reco
         page.close()
 
     assert not errors
-    assert read["order"] == _PILOT_PAGE and read["tiles"] == 0
-    # One or two events are short of the two years an average needs, so the line
-    # is the count alone. Both long records have an average, and the line says it.
-    counted = "1 event." if events == 1 else f"{events} events."
-    average = r" Finishes ahead of \d+% of the field on average\." if events > 2 else ""
-    assert re.fullmatch(re.escape(counted) + average, read["finishes"]["said"]), read
     charted = events >= 3
+    assert read["order"] == _pilot_page(charted)
+    _assert_the_boxes_are_set_for(width, read, charted)
+    # The event count is a box for a pilot with a chart, so the card states it only
+    # for one or two events. No average is stated for anybody (issue #412).
+    counted = "" if charted else "1 event." if events == 1 else f"{events} events."
+    assert read["finishes"]["said"] == counted
     assert read["finishes"]["dots"] == (events if charted else 0)
     assert read["finishes"]["facts"] == (1 if charted else events)
+    # The plot takes its whole side of the card, up to the panel beside it, with
+    # three events as with the longest record (the owner's look of 2026-12-13).
+    if charted and width != "phone":
+        assert 0 < read["finishes"]["short"] < 40
     assert read["sideways"] <= 0
+
+
+@contextmanager
+def _head_of(chromium, head: str, width: str = "desktop"):
+    """A page holding one page head, set as the app sets a pilot's."""
+    with gr.Blocks() as demo:
+        gr.HTML(head, padding=False)
+    _, url, _ = demo.launch(prevent_thread_lock=True, **launch_kwargs())
+    tab = chromium.new_page(**shots.VIEWPORTS[width])
+    try:
+        tab.goto(url, wait_until="networkidle")
+        tab.locator(".page-head").first.wait_for(timeout=30_000)
+        yield tab
+    finally:
+        tab.close()
+        demo.close()
+
+
+def _standing(rank: int, low: int, high: int, majors: int) -> RaceCell:
+    return RaceCell(pilot="p", rank=rank, score=0.6, majors=majors, major_events=25,
+                    rank_low=low, rank_high=high, as_of=datetime(2026, 12, 1),
+                    as_of_score=0.6, as_of_majors=majors, as_of_rank=rank,
+                    as_of_contenders=169)
+
+
+# Where the leaderboard box draws its bar and its tick, as shares of its track, and
+# what is written in the box.
+_TRACK = """() => {
+    const track = document.querySelector('.lead .rank-track').getBoundingClientRect();
+    const along = el => { const box = el.getBoundingClientRect();
+      return [(box.left - track.left) / track.width, box.width / track.width]; };
+    const [tick, wide] = along(document.querySelector('.lead .rank-mark'));
+    return {
+      track: track.width, bar: along(document.querySelector('.lead .rank-bar')),
+      tick: tick + wide / 2,
+      said: document.querySelector('.lead').innerText.split(/\\s*\\n\\s*/),
+      rank: getComputedStyle(document.querySelector('.lead .tile-value')).fontFamily,
+    }; }"""
+
+
+@pytest.mark.parametrize("width", ["desktop", "phone"])
+def test_a_rank_is_drawn_on_the_leaderboards_track_with_its_range_as_a_bar(chromium, width):
+    # Worked by hand. 94th of 169, anywhere from 29th to 151st. A place is one 169th
+    # of the track: the bar starts 28 places in and covers 123, and the tick is at
+    # the middle of the 94th place, 93.5 places in.
+    head = parts.page_head(
+        "A pilot", "Pilot, on record from 2022 to 2026.",
+        _pilot_tiles([_finish(i, i + 1, 30) for i in range(3)], 170),
+        _leaderboard_box(_standing(94, 29, 151, majors=19), 169, (19, 4)))
+    said = "Could sit anywhere from 29th to 151st, read off 19 major events"
+    with _head_of(chromium, head, width) as page:
+        read = page.evaluate(_TRACK)
+        named = page.get_by_role("img", name=said).count()
+        hover = page.locator(".lead [title]").get_attribute("title")
+
+    assert read["track"] > 100
+    assert read["bar"] == pytest.approx([28 / 169, 123 / 169], abs=0.005)
+    assert read["tick"] == pytest.approx(93.5 / 169, abs=0.005)
+    # The rank in the display face, of how many, the track's two ends, and no
+    # sentence: the range in numbers is the track's name and its hover text.
+    assert read["said"] == ["PLAYER LEADERBOARD", "94th of 169 ranked players",
+                            "1st", "169th"]
+    assert read["rank"].strip("'\"").startswith(FONTS["display"]["family"])
+    assert named == 1 and hover == said
+
+
+# A box of a pilot who is not ranked: each pip's fill, and what is written.
+_PIPS = """() => ({
+    pips: [...document.querySelectorAll('.lead .pip')].map(pip => {
+      const box = pip.getBoundingClientRect(), style = getComputedStyle(pip);
+      return [style.backgroundColor, style.borderTopColor, Math.round(box.width)]; }),
+    said: document.querySelector('.lead').innerText.split(/\\s*\\n\\s*/),
+  })"""
+
+
+def test_a_pilot_who_is_not_ranked_is_drawn_a_pip_for_each_major_event_of_the_five(chromium):
+    # Three of the five held: three pips filled in the text ink, two ringed in the
+    # muted ink and empty.
+    head = parts.page_head("A pilot", "Pilot, on record in 2026.",
+                           lead=_leaderboard_box(None, 169, (3, 1)))
+    with _head_of(chromium, head) as page:
+        read = page.evaluate(_PIPS)
+
+    ink, mute, clear = _rgb(TOKENS["text"]), _rgb(TOKENS["text-mute"]), "rgba(0, 0, 0, 0)"
+    assert read["pips"] == [[ink, ink, 10]] * 3 + [[clear, mute, 10]] * 2
+    assert read["said"] == ["PLAYER LEADERBOARD", "Not ranked yet", "3 of 5 major events"]
 
 
 def test_a_drawn_archetype_page_runs_head_then_share_then_finishes(chromium, record):
@@ -2030,8 +2170,8 @@ def test_a_caption_on_the_pilot_and_card_pages_is_text_with_at_most_one_figure(p
 
 
 # How far the first card of a drawn page starts below the last of its head (its
-# tiles, or the descriptor of a pilot's page, which has none), and how a table's
-# group heading is set beside the rows under it.
+# tiles, or its descriptor where it has none), and how a table's group heading is
+# set beside the rows under it.
 _HEAD_GAP = "() => { const open = " + _OPEN_TAB + """;
     const shown = el => el.getBoundingClientRect().height > 0;
     const last = [...open.querySelectorAll('.page-descriptor, .tiles')].filter(shown).pop();
@@ -2043,7 +2183,8 @@ _HEAD_GAP = "() => { const open = " + _OPEN_TAB + """;
 def test_the_head_stands_clear_of_the_first_card(chromium, explorer, width):
     # After the maintainer's look (#329): the tiles sat 2px over the first graph's
     # card, as one block. A head stands apart from the first card by at least the
-    # space that parts one card from the next, with tiles or, as a pilot's, without.
+    # space that parts one card from the next, under four tiles as under a pilot's
+    # leaderboard box.
     page = _loaded(chromium, explorer, width)
     try:
         gaps = {}
@@ -2601,7 +2742,7 @@ def test_each_chart_carries_a_link_that_opens_how_it_is_measured(page):
     # Finishes.
     _assert_each_chart_opens_its_entry(page, SUITE_WALK, {
         "Meta share": "faq-meta", "Adoption over time": "faq-adoption",
-        "Finishes": "faq-performance",
+        "Finishes": "faq-pilot-page",
     })
 
 
@@ -2615,7 +2756,7 @@ def test_each_chart_opens_how_it_is_measured_on_the_real_record(chromium, record
             "Metagame landscape": "faq-landscape", "Share over time": "faq-meta",
             "Finishes over time": "faq-archetype-timeline",
             "Adoption over time": "faq-adoption",
-            "Finishes": "faq-performance",
+            "Finishes": "faq-pilot-page",
             "Head-to-head timeline": "faq-head-to-head",
         })
     finally:
@@ -2883,7 +3024,7 @@ def _finishes_of(chromium, record: list[PilotDeck], width: str = "desktop",
     is read) in the card and with the script the app draws it with."""
     with gr.Blocks() as demo:
         with gr.Group(elem_classes="insight-card"):
-            gr.HTML(_finishes_card(record, None, majors=majors), padding=False,
+            gr.HTML(_finishes_card(record, majors=majors), padding=False,
                     js_on_load=FINISHES_JS)
     _, url, _ = demo.launch(prevent_thread_lock=True, **launch_kwargs())
     tab = chromium.new_page(**shots.VIEWPORTS[width])
@@ -3030,7 +3171,10 @@ def test_the_steps_walk_the_longest_real_record_from_newest_to_oldest_and_back(
         # It opens on the newest event.
         _assert_selected(card, events - 1, events)
         # A dot selects its event: the first one that its own middle answers for,
-        # since on a phone a few of this many lie under a later dot.
+        # since on a phone a few of this many lie under a later dot. The plot is
+        # brought on screen to be asked: on a phone it starts under the head's
+        # boxes, below the first screen (issue #412).
+        card.locator(".fin-plot").scroll_into_view_if_needed()
         own = card.evaluate(
             """card => [...card.querySelectorAll('.fin-dot')].map(dot => {
                  const box = dot.getBoundingClientRect();

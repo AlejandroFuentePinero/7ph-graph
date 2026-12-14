@@ -19,6 +19,8 @@ from graph7ph.app import (
     DRAW_LABEL,
     _CARDS_TAB,
     _FAQ_ENTRIES,
+    _HOW_MEASURED,
+    _words,
     faq_entries,
     _LANDSCAPE_HEIGHT,
     _LEADERBOARD_ROWS,
@@ -49,7 +51,6 @@ from graph7ph.app import (
     _PILOTS_TAB,
     _PRIVACY_NOTE,
     _between_line_polys,
-    _career_figure,
     _masthead_html,
     _provenance_html,
     _leaderboard_html,
@@ -79,7 +80,6 @@ from graph7ph.trends import (
     ArchetypeTimelinePoint,
     HeadToHeadPoint,
     LandscapeCell,
-    PerformanceCell,
     RaceCell,
     Series,
     SeriesCell,
@@ -578,35 +578,205 @@ def test_the_neighbourhood_explains_a_decided_placement_only_where_one_is_drawn(
     assert note in legend
 
 
-def test_a_drawn_pilot_page_states_the_average_of_a_pilot_with_two_scored_years(
-    tmp_path, snapshot_dir
-):
-    # Issue #411: the Finishes subtitle carries the figure the Performance caption
-    # stated until then, through the app's own draw. Worked by hand on the fixture's
-    # pilot, given a 2024 beside their 2025. In 2025, 5th of 19 and 12th of 31 beat
-    # 0.778 and 0.633 of their fields, a mean of 0.706 over two events. In 2024, 4th
-    # of 11 and 7th of 11 beat 0.7 and 0.4, a mean of 0.55 over two. Weighted by
-    # events that is (0.706 * 2 + 0.55 * 2) / 4 = 0.628, so 63%.
+# Eight events with a field of 66, each a major once its field is on record, and the
+# newest the newest event of the snapshot: the recency line is twelve months before
+# it, on 2025-03-01, so MajF, MajG and MajH are the recent ones.
+_MAJORS = {
+    "MajA": "2023-03-01", "MajB": "2023-09-01", "MajC": "2024-03-01",
+    "MajD": "2024-09-01", "MajE": "2025-02-01", "MajF": "2025-09-01",
+    "MajG": "2026-01-01", "MajH": "2026-03-01",
+}
+
+
+def _leaderboard_snapshot(tmp_path, snapshot_dir):
+    """The fixture with a leaderboard to stand on, written under ``tmp_path``.
+
+    Two pilots clear both of its gates: Ace P, 2nd at all eight majors, and Sol D,
+    20th at the last five. Vet R was 10th at the first six, so holds the five and
+    one recent of the two. The fixture's own pilot is given three of the old ones
+    (30th, 9th and 40th), a 3rd at an event that published only its top eight of a
+    field of 40, and a deck with no finish at an event of 12: seven events in all
+    with their own 5th of 19 and 12th of 31.
+    """
     import shutil
+
+    from graph7ph.query import _ordinal
 
     snap = tmp_path / "snap"
     shutil.copytree(snapshot_dir, snap)
     decks = json.loads((snap / "decks.json").read_text())
     template = next(d for d in decks if d["pilot"] == "Jordan C")
-    for event, placement, month in (("Autumn24", 4, "04"), ("Spring24", 7, "10")):
-        decks.append({**template, "deckId": f"x-{event}",
-                      "name": f"{placement}th Jordan C - Grixis - {event}",
-                      "event": event, "eventId": f"evt_{event.lower()}", "eventSize": 11,
-                      "placement": placement, "placementNorm": (placement - 1) / 10,
-                      "createdAt": f"2024-{month}-01T00:00:00+00:00"})
-    _write_covered(snap, decks)
 
-    demo = _built_demo(tmp_path / "app", snap)
+    def entry(pilot, name, event, size, placement, day):
+        rank = f"{_ordinal(placement)} " if placement else ""
+        return {**template, "deckId": f"x-{pilot}-{event}",
+                "name": f"{rank}{name} - Grixis - {event}", "pilot": pilot,
+                "event": event, "eventId": f"evt_{event.lower()}", "eventSize": size,
+                "placement": placement,
+                "placementNorm": (placement - 1) / (size - 1) if placement else None,
+                "createdAt": f"{day}T00:00:00+00:00"}
+
+    majors = list(_MAJORS)
+    played = (
+        [("AcePilotX", "Ace P", event, 2) for event in majors]
+        + [("SolPilotX", "Sol D", event, 20) for event in majors[3:]]
+        + [("VetPilotX", "Vet R", event, 10) for event in majors[:6]]
+        + [("Jordan C", "Jordan C", event, place)
+           for event, place in zip(majors[:3], (30, 9, 40))]
+    )
+    decks += [entry(pilot, name, event, 66, place, _MAJORS[event])
+              for pilot, name, event, place in played]
+    decks.append(entry("Jordan C", "Jordan C", "NoFinish25", 12, None, "2025-05-01"))
+    _write_covered(snap, decks)
+    # After the fields are covered, since this one is to stay a top cut: eight
+    # finishes on record of a field of 40.
+    cut = [entry("Jordan C", "Jordan C", "TopCut25", 40, 3, "2025-06-01")] + [
+        entry(f"Cut{place}PilotX", f"Cut{place} Z", "TopCut25", 40, place, "2025-06-01")
+        for place in (1, 2, 4, 5, 6, 7, 8)]
+    decks = json.loads((snap / "decks.json").read_text()) + cut
+    (snap / "decks.json").write_text(json.dumps(decks))
+    index = json.loads((snap / "cards_index.json").read_text())
+    index["decks"].update({d["deckId"]: {"m": [], "s": []} for d in cut})
+    (snap / "cards_index.json").write_text(json.dumps(index))
+    return snap
+
+
+def _pilot_page(demo, pilot: str) -> tuple[str, str]:
+    """A pilot's head and Finishes card, as the app's own draw hands them over."""
     draw = next(dep.fn for dep in demo.fns.values()
                 if getattr(dep.fn, "__name__", "") == "draw_pilots")
-    card = re.sub(r"<[^>]+>", "", draw("pilot_overview", "Jordan C")[2]["value"])
+    head, _, finishes, _ = draw("pilot_overview", pilot)
+    return head["value"], finishes["value"]
 
-    assert "4 events. Finishes ahead of 63% of the field on average." in card
+
+def _shown(markup: str) -> str:
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", markup)).split())
+
+
+def _boxes(head: str) -> list[tuple[str, str, str]]:
+    """The boxes after the leaderboard's in a pilot's head: label, value and note."""
+    return [tuple(_shown(part) for part in box) for box in re.findall(
+        r"<div class='tile'><div class='tile-label'>(.*?)</div>"
+        r"<div class='tile-value'>(.*?)</div><div class='tile-note'>(.*?)</div></div>",
+        head)]
+
+
+def test_a_ranked_pilots_page_leads_with_the_rank_and_range_the_leaderboard_tab_gives_them(
+    tmp_path, snapshot_dir
+):
+    # Issue #412. The rank and both ends of the bar are the Player leaderboard
+    # tab's own row for that pilot: read here off the standings table the built
+    # app shows, and off the head the app's own draw hands the page.
+    import gradio as gr
+
+    demo = _built_demo(tmp_path / "app", _leaderboard_snapshot(tmp_path, snapshot_dir))
+    (standings,) = [b.value for b in demo.blocks.values()
+                    if isinstance(b, gr.HTML) and "class='standings'" in str(b.value)]
+    rows = {
+        key: (rank, track) for rank, key, track in re.findall(
+            r"<tr><td[^>]*>(\d+)</td><td>.*?data-key='([^']*)'.*?"
+            r"<span class='rank-track'[^>]*style='([^']*)'", standings)
+    }
+    # 2nd at eight majors outranks 20th at five, and nobody else is ranked.
+    assert {key: rank for key, (rank, _) in rows.items()} == {
+        "AcePilotX": "1", "SolPilotX": "2"}
+
+    for pilot, said in (("AcePilotX", "1st"), ("SolPilotX", "2nd")):
+        head, _ = _pilot_page(demo, pilot)
+        assert f"<span class='tile-value'>{said}</span> of 2 ranked players" in head
+        assert "style='--places:2'" in head
+        (track,) = re.findall(r"<span class='rank-track'[^>]*style='([^']*)'", head)
+        assert track == rows[pilot][1], pilot
+        low, high = re.search(r"--low:(\d+);--high:(\d+)", track).groups()
+        majors = 8 if pilot == "AcePilotX" else 5
+        assert (f"aria-label='Could sit anywhere from {'1st' if low == '1' else '2nd'} "
+                f"to {'1st' if high == '1' else '2nd'}, read off {majors} major events'"
+                ) in head
+        assert "Not ranked yet" not in head
+
+
+def test_a_pilot_who_is_not_ranked_reads_what_they_hold_of_what_the_leaderboard_asks(
+    tmp_path, snapshot_dir
+):
+    # No major event, three of the five, and the five with one recent of the two.
+    demo = _built_demo(tmp_path / "app", _leaderboard_snapshot(tmp_path, snapshot_dir))
+
+    def box(pilot: str) -> tuple[str, int]:
+        head, _ = _pilot_page(demo, pilot)
+        lead = head[head.index("<div class='tile lead'>"):].split("<div class='tile'>")[0]
+        return _shown(lead), lead.count("class='pip on'")
+
+    assert box("AmberTealViper") == (
+        "Player leaderboard Not ranked yet 0 of 5 major events", 0)
+    assert box("Jordan C") == ("Player leaderboard Not ranked yet 3 of 5 major events", 3)
+    assert box("VetPilotX") == (
+        "Player leaderboard Not ranked yet 1 of 2 in the last twelve months", 5)
+
+
+def test_a_pilots_four_boxes_count_the_whole_record_top_cut_only_events_included(
+    tmp_path, snapshot_dir
+):
+    # Issue #412, the owner's ruling of 2026-12-13. Seven events of the twelve on
+    # record. Two ended in a top 8: 5th of 19, and 3rd at the event that published
+    # only its top eight, which every average in the app leaves out (ADR 0021) and
+    # this count does not. 9th, 12th, 30th and 40th did not, and the event with no
+    # finish on record counts as played. Two of seven is 28.6%.
+    from graph7ph.db import open_for_reading
+    from graph7ph.trends import _cut_only_events
+
+    demo = _built_demo(tmp_path / "app", _leaderboard_snapshot(tmp_path, snapshot_dir))
+    assert "TopCut25" in _cut_only_events(open_for_reading(tmp_path / "app" / "graph"))
+
+    head, finishes = _pilot_page(demo, "Jordan C")
+
+    assert _boxes(head) == [
+        ("Events played", "7 (58.33%)", "of 12 on record"),
+        ("Top 8s", "2 (29%)", "of 7 events played"),
+        ("Best finish", "3rd", "once"),
+        ("Most-played archetype", "Grixis", "at 7 events"),
+    ]
+    assert head.index("tile lead") < head.index("Events played")
+    # The card under it is the chart, with nothing under its title, and no average
+    # of the pilot's finishes is anywhere on the page.
+    assert finishes.count("class='fin-dot") == 7 and "class='caption'" not in finishes
+    assert "on average" not in head + finishes
+
+
+def test_a_pilot_with_one_or_two_events_gets_the_leaderboard_box_alone(
+    tmp_path, snapshot_dir
+):
+    # Each of the four boxes would only repeat the event blocks under it.
+    demo = _built_demo(tmp_path / "app", _leaderboard_snapshot(tmp_path, snapshot_dir))
+
+    head, finishes = _pilot_page(demo, "AmberTealViper")
+
+    assert "<div class='tiles led alone'>" in head and _boxes(head) == []
+    assert "<div class='caption'>1 event.</div>" in finishes
+
+
+def test_the_leaderboard_is_worked_out_when_the_app_starts_and_not_when_a_pilot_is_drawn(
+    tmp_path, snapshot_dir, monkeypatch
+):
+    # A rank's range is a thousand resamples of the whole field, so it is read once.
+    from graph7ph import trends
+    from graph7ph.app import build_app
+    from graph7ph.build import build_graph
+    from graph7ph.models import load_snapshot
+
+    artifact = tmp_path / "graph"
+    build_graph(load_snapshot(_leaderboard_snapshot(tmp_path, snapshot_dir)), artifact)
+    resampled = []
+    resample = trends._rank_intervals
+    monkeypatch.setattr(
+        trends, "_rank_intervals",
+        lambda records: resampled.append(len(records)) or resample(records))
+
+    demo = build_app(artifact)
+    at_startup = list(resampled)
+    assert at_startup
+    for pilot in ("AcePilotX", "Jordan C", "SolPilotX"):
+        _pilot_page(demo, pilot)
+    assert resampled == at_startup
 
 
 def test_a_drawn_pilot_page_draws_a_diamond_at_the_pilots_major_event_and_no_other(
@@ -898,34 +1068,6 @@ def test_a_null_end_on_either_line_breaks_the_band_over_that_segment():
 
 def test_two_lines_equal_across_a_segment_draw_no_band():
     assert list(_between_line_polys([(0, 0.5, 0.5), (1, 0.5, 0.5)])) == []
-
-
-def _performance_cell(year, mean_norm, events, half=0.1):
-    """One performance cell, its interval ``half`` either side of its mean (#175).
-
-    Stated flat rather than re-derived from the field's spread, for the reason
-    :func:`_landscape_cells` states it flat: the width is what the tool hands the
-    surface, and these tests are about what the surface does with it.
-    """
-    return PerformanceCell(
-        year=year, mean_norm=mean_norm, events=events,
-        mean_low=None if mean_norm is None else max(0.0, mean_norm - half),
-        mean_high=None if mean_norm is None else min(1.0, mean_norm + half),
-    )
-
-
-def test_a_pilots_career_figure_is_the_mean_score_weighted_by_events():
-    # What the Finishes card's subtitle states (issue #411), worked out as the
-    # Performance caption worked it out until then: the mean score over every scored
-    # year, weighted by that year's events, as the share of the field beaten.
-    figure = _career_figure(Series(cells=[
-        _performance_cell(2024, 0.4, 2),   # score 0.6
-        _performance_cell(2025, 0.2, 8),   # score 0.8
-        _performance_cell(2026, None, 1),  # refused, not in the mean
-    ]))
-
-    # Weighted mean score = (0.6*2 + 0.8*8) / 10 = 0.76, rounded to a whole percent.
-    assert figure == "76%"
 
 
 def test_every_range_control_is_one_plain_strip_with_no_instruction_and_no_tint():
@@ -3353,16 +3495,17 @@ def test_the_bracket_only_rule_is_defined_once_and_pointed_at():
 
     finish = answers["faq-finish"]
     assert "top eight" in finish
-    for surface in ("landscape", "archetype timeline", "average on a pilot's page",
-                    "player leaderboard"):
+    for surface in ("landscape", "archetype timeline", "player leaderboard"):
         assert surface in finish, surface
+    # A pilot's page states no average since #412, so it is no longer one of them.
+    assert "average on a pilot's page" not in finish
     # And the three that keep those events are named as keeping them, since "every
     # chart" would be wrong: a pilot's Finishes and the head-to-head plot single
     # placements (the Finishes chart since #411) and the gems compare within one event.
     assert "Three charts keep them" in finish
     assert "Finishes chart" in finish and "head-to-head" in finish and "hidden gems" in finish
 
-    for eid in ("faq-landscape", "faq-archetype-timeline", "faq-performance",
+    for eid in ("faq-landscape", "faq-archetype-timeline", "faq-pilot-page",
                 "faq-race"):
         assert "see the finish question above" in answers[eid], eid
 
@@ -3375,11 +3518,12 @@ def test_the_faq_says_what_each_surfaces_interval_covers_and_what_it_leaves_unse
     # when it clears chance. Asserted on the claims, not on the phrasing around them.
     answers = {eid: a for eid, _, _, a in _FAQ_ENTRIES}
 
-    # The pilot page no longer draws a yearly mean or its bar (#411), so its entry
-    # says nothing of intervals or of a line's shape: there is no line to misread.
-    performance = answers["faq-performance"]
-    assert "90%" not in performance and "error bar" not in performance
-    assert "slump" not in performance
+    # The pilot page draws no yearly mean and states no average (#411, #412), so its
+    # entry says nothing of an average's bar or of a line's shape. The one range on
+    # the page is the rank's, and the entry points at the answer that explains it.
+    pilot_page = answers["faq-pilot-page"]
+    assert "error bar" not in pilot_page and "slump" not in pilot_page
+    assert "the range that rank could sit in" in pilot_page
 
     # The landscape's "how settled is it" half is its own sibling entry (#142), the shape
     # `faq-race-certainty` and `faq-gems-certainty` already had, so `faq-landscape` is
@@ -3392,31 +3536,50 @@ def test_the_faq_says_what_each_surfaces_interval_covers_and_what_it_leaves_unse
     assert "coin" in timeline
 
 
-def test_the_faq_says_how_a_pilots_average_is_worked_out_and_how_to_read_a_dot():
-    # Issue #411: the yearly chart, its bars and the warning about its line left the
-    # pilot page, so the entry is about what is on it: the subtitle's figure and a
-    # dot's height. Asserted on the claims, not on the phrasing around them.
+def test_the_faq_says_how_a_pilots_boxes_are_counted_and_how_to_read_the_rank_and_a_dot():
+    # Issue #412: the average left the pilot page and a player card took the head,
+    # so the entry in `faq-performance`'s place is about what is on the page: the
+    # boxes, the bar on the rank, what the leaderboard asks, what a major event is,
+    # and a dot's height. Asserted on the claims, not on the phrasing around them.
     entries = {eid: (q, a) for eid, _, q, a in _FAQ_ENTRIES}
-    question, answer = entries["faq-performance"]
+    assert "faq-performance" not in entries
+    assert _HOW_MEASURED["Finishes"] == "faq-pilot-page"
+    question, answer = entries["faq-pilot-page"]
 
-    assert "Performance over time" not in question and "Finishes" in question
-    # How the figure is worked out: over the scored years, weighted by events, from
-    # events that published full standings, behind the two floors of two.
-    assert "weighted by its events" in answer
-    assert "full standings" in answer
-    assert "at least two such events" in answer and "at least two such years" in answer
+    assert "pilot's page" in question and "Finishes" in question
+    # No average is on the page, and the entry explains none.
+    assert "none of them is an average" in answer
+    assert "on average" not in answer and "{rank_gap}" not in answer
+    # Above all: the top 8 share is of every event played, the events that
+    # published only their top eight included, and what that does to it.
+    assert "the share is of every event they played" in answer
+    assert "published only their top eight" in answer and "reads higher" in answer
+    assert "counts as played and not as a top 8" in answer
+    # The other three boxes, and who gets the four.
+    for box in ('"Events played"', '"Best finish"', '"Most-played archetype"'):
+        assert box in answer, box
+    assert "three or more events" in answer
+    # What the bar on the rank is, with the answer that says how it is made.
+    assert "the range that rank could sit in" in answer and "tick" in answer
+    assert "how settled the order is" in answer
+    # What the leaderboard asks of a pilot, which the box no longer says, tied to
+    # the rule's own constants, and how many pilots it ranks.
+    assert (f"{_words(MIN_CAREER_MAJORS)} major events, {_words(MIN_RECENT_MAJORS)} of "
+            f"them in the last {_words(RACE_RECENCY_MONTHS)} months") in answer
+    assert "{leaderboard_pilots} of the {pilots_offered} pilots" in answer
+    # What makes an event major, by the leaderboard's own bar.
+    assert (f"A major event is one with a field over {MAJOR_FIELD_SIZE} that "
+            "published full standings") in answer
     # How to read a dot: one event, as high as the share of the field it beat, a
-    # single placement, and never placed where no finish is on record.
+    # single placement, a diamond at a major event, and never placed where no
+    # finish is on record.
     assert "share of the field" in answer and "one real placement" in answer
-    assert "no finish on record" in answer
-    # What a diamond is: a major event, by the leaderboard's own bar.
-    assert f"A diamond is a major event, one with a field over {MAJOR_FIELD_SIZE}" in answer
-    # And that this is not the leaderboard's measure, with how far apart they land.
-    assert "player leaderboard" in answer and "{rank_gap} places apart" in answer
-    assert "{leaderboard_pilots} pilots" in answer
+    assert "A diamond is a major event" in answer and "no finish on record" in answer
     # The leaderboard's own answer points back at this one by what it is now called.
-    assert "see the Finishes question above" in dict(
+    assert "see the pilot's page question above" in dict(
         (eid, a) for eid, _, _, a in _FAQ_ENTRIES)["faq-race"]
+    order = [eid for eid, *_ in _FAQ_ENTRIES]
+    assert order.index("faq-finish") < order.index("faq-pilot-page") < order.index("faq-race")
 
 
 def test_the_faq_states_the_gem_rule_the_luck_in_it_and_why_nothing_is_filtered():
@@ -3516,7 +3679,7 @@ _FIGURES_2026_11_04 = {
     "tail_bounds": [{"event": "GGWAD", "published": 16, "field": 28, "bound": 0.593}],
     "archetypes_offered": 133, "archetypes_coin_close": 107,
     "archetype_pairs_drawn": 5824, "archetype_pairs_bounded": 68,
-    "leaderboard_pilots": 144, "rank_gap_median": 13.0, "rank_gap_pilots": 138,
+    "leaderboard_pilots": 144,
     "gems_listed": 3, "gems_expected_by_luck": 0.83,
     "h2h_pairs_drawn": 46155, "h2h_pairs_bounded": 164, "h2h_pairs_break": 55,
     "h2h_pairs_affected": 219,
@@ -3551,8 +3714,8 @@ def test_the_faq_rendered_from_the_figures_reads_as_the_prose_it_replaced():
     assert "58 of the 1,310 names offered are one of these" in identity
     assert "232 of the names offered are currently paired" in identity
 
-    assert ("typically put a pilot about a dozen places apart in the player "
-            "leaderboard standings, which rank 144 pilots.") in answers["faq-performance"]
+    assert ("Most pilots are not ranked: the leaderboard ranks 144 of the 1,310 "
+            "pilots on record.") in answers["faq-pilot-page"]
 
     h2h = answers["faq-head-to-head"]
     assert ("At the one event that published 16 of its 28 finishes, the missing pilot "
@@ -3567,19 +3730,9 @@ def test_the_faq_rendered_from_the_figures_reads_as_the_prose_it_replaced():
 
 
 def test_the_sentences_whose_wording_depends_on_the_number_choose_it_themselves():
-    # AC (#265). "About a dozen places" is the prose for a median rank gap of 12 or
-    # 13, and a gap outside that range is spelled rather than mislabelled a dozen;
-    # the gem luck count is rounded into words against the list's length. Expected
-    # wordings written by hand.
-    def performance(gap):
-        return _answers({**_FIGURES_2026_11_04, "rank_gap_median": gap})["faq-performance"]
-
-    # A median of integers lands on a half, so the range is read off the rounded gap.
-    assert "about a dozen places apart" in performance(11.5)
-    assert "about a dozen places apart" in performance(13.0)
-    assert "about nine places apart" in performance(9.0)
-    assert "about twenty places apart" in performance(20.0)
-
+    # AC (#265). The gem luck count is rounded into words against the list's length.
+    # Expected wordings written by hand. (The other such sentence, the rank gap
+    # beside a pilot's average, left with the average: issue #412.)
     def gems(expected, listed):
         return _answers({**_FIGURES_2026_11_04, "gems_expected_by_luck": expected,
                          "gems_listed": listed})["faq-gems-certainty"]
@@ -3596,7 +3749,7 @@ def test_every_placeholder_is_filled_whatever_the_bundle_holds():
     # fills have a word for each.
     thin = {key: 0 for key in _FIGURES_2026_11_04} | {
         "mean_finish_cut_only": None, "mean_finish_full": None,
-        "tail_bounds": [], "rank_gap_median": None, "gems_expected_by_luck": 0.0,
+        "tail_bounds": [], "gems_expected_by_luck": 0.0,
     }
     for eid, _, _, answer in faq_entries(thin):
         assert "{" not in answer and "}" not in answer, eid
@@ -3636,6 +3789,7 @@ def test_no_corpus_figure_is_typed_into_the_faq_templates():
         "2",  # "Dan S 2", "fewer than two"
         "3",  # the hover example, "1-2-3"
         "64",  # the majors cut
+        "8",  # the "Top 8s" box, by its name
         "900",  # the band of a thousand resamples
         "92",  # the privacy note's contact handle
         f"{GEM_TOP_CUT:.0%}"[:-1], f"{MAX_GEM_SHARE:.0%}"[:-1],
@@ -3648,11 +3802,8 @@ def test_no_corpus_figure_is_typed_into_the_faq_templates():
     # And every figure in the file reaches the prose: move one on its own and some
     # answer changes. A figure typed back in words beside its slot ("the four teams
     # events") leaves its slot dead, which this catches and the digit scan cannot.
-    # The rank-gap sample is the one figure no answer quotes.
     rendered = _answers(_FIGURES_2026_11_04)
     for key, value in _FIGURES_2026_11_04.items():
-        if key == "rank_gap_pilots":
-            continue
         moved = ([{"event": "X", "published": 9, "field": 99, "bound": 0.5}]
                  if key == "tail_bounds" else value + 7)
         assert _answers({**_FIGURES_2026_11_04, key: moved}) != rendered, key
@@ -4224,7 +4375,7 @@ def test_each_chart_is_headed_with_the_way_to_how_it_is_measured():
         "Metagame landscape": "faq-landscape",
         "Finishes over time": "faq-archetype-timeline",
         "Adoption over time": "faq-adoption",
-        "Finishes": "faq-performance",
+        "Finishes": "faq-pilot-page",
         "Head-to-head timeline": "faq-head-to-head",
     }
     entries = {eid for eid, *_ in _FAQ_ENTRIES}

@@ -387,3 +387,9 @@ The rule above, and #332's amendment, state no mean without its interval. With t
 The same head names the archetype that finished better more often over the events both were placed at. A name reads as a lead, so the tile carries the coin check the timeline caption already applies (issue #175): where a fair coin produces the split, its note ends ", a split a coin could produce".
 
 Its "Events played" tile, and the single archetype's fourth tile, count the events a deck of the archetype was at, placed or not (`trends.archetype_events_played`). That is not the events a finish is read from (ADR 0022): in 2026 Grixis was played at 75 and placed at 63.
+
+## Amended 2026-12-14 (#412): a pilot's page states no mean
+
+The #175 amendment counts a pilot's performance chart among the surfaces that draw a mean `placementNorm`, each with its interval. #411 took that chart off a pilot's page and kept one figure from it, a career average in the first line of the Finishes card ("Finishes ahead of 59% of the field on average"), stated with no interval. #412 takes that figure off too. A pilot's page now states no mean of any kind: its head is a player card of counts (events played, top 8s, best finish, most-played archetype) beside the pilot's place on the player leaderboard, and the Finishes card draws single placements. So the rule that a mean is never stated without its interval has nothing to govern on that page, and the bare average is not an exception to it but gone. This note stands on its own: #411 wrote no amendment here.
+
+`pilot_performance_over_time` stays in the series surface and no part of the app reads it. The pilot head-to-head timeline is untouched.

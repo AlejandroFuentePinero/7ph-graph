@@ -192,18 +192,19 @@ def test_a_graph_too_thin_for_the_trend_tools_still_gets_its_figures(
     snapshot_dir, tmp_path
 ):
     # Every fixture build goes through this seam, and the three-deck fixture
-    # reaches none of the trend floors: no major for the leaderboard, no career
-    # for the rank gap, no rare card for the gem list, no numbered or paired
-    # name. The file still seals, saying so with zeros and nulls rather than
-    # aborting the build or omitting the keys the prose will ask for.
+    # reaches none of the trend floors: no major for the leaderboard, no rare
+    # card for the gem list, no numbered or paired name. The file still seals,
+    # saying so with zeros and nulls rather than aborting the build or omitting
+    # the keys the prose will ask for.
     artifact = tmp_path / "graph"
     build_graph(load_snapshot(snapshot_dir), artifact)
 
     figures = json.loads(figures_path(artifact).read_text())
 
     assert figures["leaderboard_pilots"] == 0
-    assert figures["rank_gap_median"] is None
-    assert figures["rank_gap_pilots"] == 0
+    # The gap between a pilot's average and their rank went with the average, the
+    # one thing that quoted it (issue #412).
+    assert "rank_gap_median" not in figures and "rank_gap_pilots" not in figures
     assert figures["gems_listed"] == 0
     assert figures["gems_expected_by_luck"] == 0.0
     assert figures["pilots_numbered"] == 0
@@ -214,7 +215,7 @@ def test_the_cheap_figures_in_the_live_bundle_are_what_the_graph_holds(live_grap
     # Graded against the real record by queries of their own, never by re-running
     # the derivation (issue #264): the figures file is what the prose will quote,
     # so a figure that drifted from the graph it sits beside is the stale FAQ
-    # number this file exists to retire. The slow figures (pairs, rank gap) are
+    # number this file exists to retire. The slow figures (the pairs) are
     # held by the hand-authored corpus above; these are the ones a count settles.
     from graph7ph.db import artifact_path, rows
     from graph7ph.trends import player_leaderboard

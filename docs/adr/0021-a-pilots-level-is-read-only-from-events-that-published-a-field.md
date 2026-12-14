@@ -87,3 +87,11 @@ Figures restated across `trends.py`: the shrinkage `mu` moves 0.5771 to 0.5729 a
 The app's race caption now says the events "published who finished where" rather than naming the field size alone, and the race FAQ loses a claim that had become false: it said this was the only chart that leaves events out and that a pilot's own performance chart counts every event with a recorded finish. Both halves are now wrong, so the entry states the two reasons separately and says why the gems keep what the other two drop.
 
 The oracle is unaffected, as ADR 0017 records: the race and the pilot chart are `Series`, and `graph7ph baseline` grades subgraphs.
+
+## Amended 2026-12-14 (#412): the top 8 rate on a pilot's page counts these events, and is not a level
+
+A pilot's page states "Top 8s" in its head: how many of the events they played ended in a top eight, with that count's share of the events played ("28 (46%)" over "of 61 events played"). The share counts the events that published only a top cut like any other. By the owner's ruling of 2026-12-13 it is a conversion rate over the record ("if it played 61 how many of those ended top 8") and not one of the levels this ADR governs: it averages no finishes and places the pilot against no field.
+
+The bias this ADR describes is in it all the same, and he ruled with the measurement in front of him. At the 40 events that published only a top cut, 284 of the 286 finishes on record are top 8s, since a pilot who missed the cut is not on record there at all. Counting those events makes the rate higher for 135 of the 588 pilots who are shown it, by ten points or more for 58, and lower for none. (The 58 is on the whole percents he was shown; on the page's own, which round a half up, it is 57.) The page does not correct for it and does not hide it: the FAQ entry on a pilot's page says the share is of every event played, that those events count only when they went well, and that a record holding several of them reads higher for it.
+
+An event with no finish on record counts as played and not as a top 8. Nothing else in this ADR moves: the leaderboard, the archetype finish surfaces and `pilot_performance_over_time` still drop these events.
