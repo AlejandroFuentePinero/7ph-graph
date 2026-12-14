@@ -21,11 +21,13 @@ Each variant leads with a different part of the question:
   Newer step, shows that event with both pilots' deck, finish and list in the panel.
   Under three shared events it is the facts alone, as on a pilot's page. The
   timeline goes: this is the same finishes on the same scale.
-  After the owner's look of 2026-12-14: a head over the card with each pilot's
-  player leaderboard box, as on a pilot's page, and between them how often the
-  first pilot finished higher than the second; and under the chart, on the same
-  columns, the gap between the two finishes at each event, up in the first
-  pilot's hue and down in the second's. Always the first pilot against the second.
+  After the owner's looks of 2026-12-14: a head over the card with each pilot's
+  player leaderboard box, as on a pilot's page, what each did at the shared events
+  (best finish, most-played archetype), and between them how often the first pilot
+  finished ahead of the second. Always the first pilot against the second.
+  A strip of the gap at each event stood under the chart for one round and went:
+  whether the comparison flips over time is #398's question, and each bar restated
+  the two dots over it (the commit before this one has it).
 - ``c`` Tracks: everything on screen, nothing behind a click. One row an event,
   newest first, the first pilot's deck and finish on the left, the second's on the
   right, and between them one track from last to 1st holding both finishes. The
@@ -51,7 +53,7 @@ from datetime import datetime
 from itertools import combinations
 from pathlib import Path
 
-from graph7ph import palette, parts, theme
+from graph7ph import numfmt, palette, parts, theme
 from graph7ph.db import open_for_reading, rows
 from graph7ph.query import PilotDeck, pilot_record
 from graph7ph.render import moxfield_url
@@ -262,32 +264,6 @@ def _chart(meetings: list[Meeting], names: tuple[str, str], labels: tuple[str, s
     lines = (line(1, "1st") + line(0.75) + line(0.5, "Mid field") + line(0.25)
              + line(0, "Last")
              + ("<span class='fin-grid none'><i>No finish</i></span>" if unplaced else ""))
-    # The gap at each event both finished: the first pilot's share of the field
-    # beaten less the second's, as a bar off the level line.
-    bars = []
-    for at, m in enumerate(meetings):
-        mine, theirs = app._field_beaten(m.a), app._field_beaten(m.b)
-        if mine is None or theirs is None:
-            continue
-        gap = mine - theirs
-        side, colour = (("up", HUE_A) if gap > 0 else ("down", HUE_B) if gap < 0
-                        else ("even", theme.TOKENS['text-mute']))
-        said = html.escape(
-            f"{m.event}: {labels[0]} {app._finish_of(m.a)}, {labels[1]} {app._finish_of(m.b)}",
-            quote=True)
-        bars.append(
-            f"<button type='button' class='gap-bar {side}' data-at='{at}' title='{said}' "
-            f"aria-label='{said}' style='--at:{at};--gap:{abs(gap):.4f};--c:{colour}'></button>")
-
-    def whose(score: float, colour: str, label: str) -> str:
-        name = html.escape(label)
-        # The pilot's hue and "higher": a name ran past the gutter ("Brenna...").
-        return (f"<span class='fin-grid' style='--score:{score:g}'><i title='{name} higher'>"
-                f"{_swatch(colour)}higher</i></span>")
-
-    sides = (whose(1, HUE_A, labels[0])
-             + "<span class='fin-grid level' style='--score:0.5'><i>Level</i></span>"
-             + whose(0, HUE_B, labels[1]))
     band = f"<span class='p397-band' style='--at:{n - 1}'></span>"
     held = sum(m.event in majors for m in meetings)
     # The pilots' key is the head over the card: this one holds the mark it cannot.
@@ -298,8 +274,6 @@ def _chart(meetings: list[Meeting], names: tuple[str, str], labels: tuple[str, s
         "<div class='fin-ytitle'>Place in the field</div>"
         f"<div class='fin-plot{' has-unplaced' if unplaced else ''}'>"
         f"{band}{lines}{starts}{''.join(marks)}</div>"
-        "<div class='fin-ytitle p397-gap-title'>Gap between the two finishes</div>"
-        f"<div class='p397-gap'>{band}{sides}{starts}{''.join(bars)}</div>"
         f"<div class='fin-years'>{years}</div>"
         "<div class='fin-xtitle'>Shared events, oldest to newest</div>"
         f"<div class='key-chips fin-key'>{key}</div></div>"
@@ -313,30 +287,84 @@ def _chart(meetings: list[Meeting], names: tuple[str, str], labels: tuple[str, s
     )
 
 
+def _here(decks: list[PilotDeck], pages) -> str:
+    """What one pilot did at the shared events, in their card of the head: their
+    best finish there and how often, and the archetype they played most there.
+    Both are a pilot's own boxes (`app._pilot_tiles`), read off these events alone.
+
+    Measured over the 29,065 pairs with a chart on 2026-12-14: a best finish is
+    there to state for every pilot with a finish, and one archetype is clearly the
+    most played for 74% of pilots. Top 8s were left out: for 48% of pairs neither
+    pilot has one at a shared event, and the best finish already says so.
+    """
+    app = _app()
+    placed = [deck for deck in decks if deck.placement is not None]
+    note = ""
+    if placed:
+        lowest = min(deck.placement for deck in placed)
+        at_best = [deck for deck in placed if deck.placement == lowest]
+        ours = all(deck.placement_imputed is not None for deck in at_best)
+        best = (app._ordinal(lowest) + (numfmt.IMPUTED_MARK if ours else "")
+                + " <span class='base'>"
+                + ("once" if len(at_best) == 1 else f"{len(at_best)} times") + "</span>")
+        if ours:
+            note = f"<div class='facts-note'>{html.escape(app._IMPUTED_LEGEND)}.</div>"
+    else:
+        best = html.escape(app._NOTHING)
+    counts = Counter(deck.archetype for deck in decks if deck.archetype)
+    if counts:
+        name = min(counts, key=lambda name: (-counts[name], name))
+        level = sum(n == counts[name] for n in counts.values()) - 1
+        most = (f"{pages.named('archetype', name)} <span class='base'>"
+                f"at {app._counted(counts[name], 'event')}"
+                + (f", level with {app._counted(level, 'other')}" if level else "")
+                + "</span>")
+    else:
+        most = html.escape(app._NOTHING)
+    return ("<div class='tile-label p397-here'>At shared events</div><dl class='facts'>"
+            f"<dt>Best finish</dt><dd>{best}</dd>"
+            f"<dt>Most played</dt><dd>{most}</dd></dl>{note}")
+
+
 def _head(meetings: list[Meeting], names: tuple[str, str], labels: tuple[str, str],
-          boxes) -> str:
+          boxes, pages) -> str:
     """Over the card: each pilot's player leaderboard box, as their own page leads
-    with, under their name in their hue. With a chart, the box between them says
-    at how many of the events both finished the first pilot finished higher."""
-    def pilot(colour: str, name: str, lead) -> str:
+    with, under their name in their hue, then what they did at the shared events.
+    With a chart, the box between them says how often the first pilot finished
+    ahead of the second, in the owner's words of 2026-12-14, over a bar split
+    between the two."""
+    charted = len(meetings) >= CHART_FLOOR
+
+    def pilot(colour: str, name: str, lead, decks: list[PilotDeck]) -> str:
         return (f"<div class='tile lead'><div class='p397-who'>{_swatch(colour)}{name}</div>"
-                f"<div class='tile-label'>{html.escape(lead.label)}</div>{lead.body}</div>")
+                f"<div class='tile-label'>{html.escape(lead.label)}</div>{lead.body}"
+                f"{_here(decks, pages) if charted else ''}</div>")
 
     tile = ""
     both = [m for m in meetings if m.a.placement is not None and m.b.placement is not None]
-    if len(meetings) >= CHART_FLOOR and both:
+    if charted and both:
         app = _app()
-        higher = sum(app._field_beaten(m.a) > app._field_beaten(m.b) for m in both)
+        ahead = sum(m.a.placement < m.b.placement for m in both)
+        behind = sum(m.a.placement > m.b.placement for m in both)
         of = (app._counted(len(both), "shared event") if len(both) == len(meetings)
               else f"{app._counted(len(both), 'event')} both finished")
+        said = html.escape(
+            f"{labels[0]} ahead at {ahead:,}, {labels[1]} ahead at {behind:,}"
+            + (f", level at {len(both) - ahead - behind:,}" if ahead + behind < len(both)
+               else ""), quote=True)
         tile = (
             "<div class='tile'>"
-            f"<div class='tile-label'>{html.escape(labels[0])} finished higher</div>"
-            f"<div class='tile-value'>{higher:,} "
-            f"({(200 * higher + len(both)) // (2 * len(both))}%)</div>"
-            f"<div class='tile-note'>of {of}</div></div>")
+            f"<div class='tile-label'>{html.escape(labels[0])} finished ahead of "
+            f"{html.escape(labels[1])}</div>"
+            f"<div class='tile-value'>{(200 * ahead + len(both)) // (2 * len(both))}%</div>"
+            f"<div class='tile-note'>{ahead:,} of {of}</div>"
+            f"<div class='lb-track' title='{said}'><span>{ahead:,}</span>"
+            f"<span class='p397-split' role='img' aria-label='{said}' "
+            f"style='--a:{ahead};--b:{behind};--n:{len(both)}'><i></i><i></i></span>"
+            f"<span>{behind:,}</span></div></div>")
     return (f"<div class='tiles p397-head{'' if tile else ' two'}'>"
-            f"{pilot(HUE_A, names[0], boxes[0])}{tile}{pilot(HUE_B, names[1], boxes[1])}</div>")
+            f"{pilot(HUE_A, names[0], boxes[0], [m.a for m in meetings])}{tile}"
+            f"{pilot(HUE_B, names[1], boxes[1], [m.b for m in meetings])}</div>")
 
 
 def _finishes(meetings: list[Meeting], names: tuple[str, str], labels: tuple[str, str],
@@ -432,7 +460,7 @@ def cards(conn, a: str, b: str, pilot_labels: dict[str, str], pages, majors, box
                     f"{labels[0]} and {labels[1]} have never met."))))
     return (
         _shown("a", plain + _table(meetings, names, pages))
-        + _shown("b", plain + _head(meetings, names, labels, (box(a), box(b)))
+        + _shown("b", plain + _head(meetings, names, labels, (box(a), box(b)), pages)
                  + _finishes(meetings, names, labels, pages, majors))
         + _shown("c", _subject(names) + _tracks(meetings, names, labels, pages))
     )
@@ -525,47 +553,39 @@ def _page_css() -> str:
 }}
 .p397-fin .fin-dot.level-a {{ clip-path: inset(-6px 50% -6px -6px); }}
 .p397-fin .fin-dot.level-b {{ clip-path: inset(-6px -6px -6px 50%); }}
-/* The selected event: a band up its column, through the chart and the gaps. */
+/* The selected event: a band up its column. */
 .p397-band {{
   position: absolute; top: 0; bottom: 0; z-index: -2; pointer-events: none;
   left: calc(var(--at) / var(--n) * 100%); width: calc(100% / var(--n));
   background: var(--surface-2); border-left: 1px solid var(--border);
   border-right: 1px solid var(--border); box-sizing: border-box;
 }}
-/* The gap at each event, on the chart's own columns: up where the first pilot
-   finished higher, down where the second did, as long as the gap is wide. */
-.p397-gap-title {{ margin-top: 1.1rem; }}
-.p397-gap {{
-  position: relative; isolation: isolate; height: 110px;
-  border-left: 1px solid var(--text-mute);
-}}
-.p397-gap .fin-grid {{ bottom: calc(var(--score) * 100%); }}
-.p397-gap .fin-grid.level {{ border-top-color: var(--text-mute); }}
-.p397-gap .fin-grid i {{ display: inline-flex; align-items: center; gap: 0.3rem; }}
-.p397-gap .fin-grid .key-dot {{ width: 8px; height: 8px; }}
-.gap-bar {{
-  position: absolute; left: calc((var(--at) + 0.5) / var(--n) * 100%);
-  width: min(calc(100% / var(--n) * 0.56), 18px); translate: -50% 0;
-  height: max(calc(var(--gap) * 50%), 2px); min-width: 0; margin: 0; padding: 0;
-  border: 0; cursor: pointer; background: var(--c);
-}}
-.gap-bar.up {{ bottom: 50%; border-radius: 3px 3px 0 0; }}
-.gap-bar.down {{ top: 50%; border-radius: 0 0 3px 3px; }}
-.gap-bar.even {{
-  top: 50%; height: 6px; translate: -50% -50%; border-radius: 3px;
-  background: var(--text-mute);
-}}
-/* The head: each pilot's leaderboard box, and between them how often the first
-   finished higher. */
+/* The head: each pilot's leaderboard box and what they did at the shared events,
+   and between them how often the first finished ahead of the second. */
 .p397-head {{
   grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.5fr);
   margin-bottom: 1.25rem;
 }}
 .p397-head.two {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
 .p397-head .p397-who {{ margin: 0 0 0.45rem; font-size: 16px; }}
+.p397-head .p397-here {{
+  margin-top: 0.8rem; padding-top: 0.65rem; border-top: 1px solid var(--border);
+}}
+.p397-head .facts {{ margin-top: 0.3rem; }}
+.p397-head .facts .base {{ color: var(--text-mute); }}
+.p397-head .facts a {{ color: var(--accent-bright); text-decoration: none; }}
+/* The bar under the share: the first pilot's events at its left in their hue, the
+   second's at its right in theirs, a level finish the ground between. */
+.p397-head .lb-track {{ margin-top: 0.7rem; font-variant-numeric: tabular-nums; }}
+.p397-split {{
+  flex: 1 1 auto; display: flex; justify-content: space-between; height: 8px;
+  border-radius: 4px; overflow: hidden; background: var(--border);
+}}
+.p397-split i {{ display: block; height: 100%; }}
+.p397-split i:first-child {{ width: calc(var(--a) / var(--n) * 100%); background: {HUE_A}; }}
+.p397-split i:last-child {{ width: calc(var(--b) / var(--n) * 100%); background: {HUE_B}; }}
 @media (max-width: {stack}px) {{
   .p397-head, .p397-head.two {{ grid-template-columns: minmax(0, 1fr); }}
-  .p397-gap {{ height: 90px; }}
 }}
 .p397-when {{ margin: -0.4rem 0 0.6rem; font-size: 12px; color: var(--text-mute); }}
 .p397-who {{
@@ -711,7 +731,7 @@ _PAGE_JS = """
   document.addEventListener("click", (event) => {
     const card = event.target.closest(".p397-fin[data-n]");
     if (!card) return;
-    const dot = event.target.closest(".fin-dot, .gap-bar");
+    const dot = event.target.closest(".fin-dot");
     if (dot) return pick(card, Number(dot.dataset.at));
     const step = event.target.closest(".fin-step button");
     if (!step) return;
