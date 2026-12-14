@@ -20,6 +20,7 @@ from graph7ph.query import (
     PilotNeighbourhood,
     _gem_tails,
     _pilot_deflated,
+    card_classes,
     card_cooccurrence_subgraph,
     card_deck_counts,
     card_usage_subgraph,
@@ -1941,6 +1942,46 @@ def test_a_pilots_decks_are_each_read_with_their_own_broad_class(tmp_path, built
 
     assert pilot_classes(conn, "p") == {"d1": "aggro", "d2": "midrange", "d3": "aggro"}
     assert pilot_classes(conn, "nobody") == {}
+
+
+def test_the_decks_running_a_card_are_counted_each_under_its_own_broad_class(
+    tmp_path, built_graph
+):
+    # Issue #432: the box on a card's Usage card cuts the decks running the card by
+    # broad class, and a class is the deck's and not the archetype's. Five decks run
+    # X here, written by hand:
+    #   Rakdos   two as aggro and one as midrange, in the main
+    #   Boros    one as combo, in the main and in the side: one deck, on either
+    #   no tag   one as control, in the side
+    # The usage graph draws an archetype under the one class most of its decks
+    # running the card sit in, so it has no midrange and no control to count.
+    _write_snapshot(
+        tmp_path,
+        [
+            {"id": "r1", "tag": "rakdos", "norm": 0.0, "macro": "aggro", "pilot": "p1", "m": ["x"]},
+            {"id": "r2", "tag": "rakdos", "norm": 0.0, "macro": "aggro", "pilot": "p2", "m": ["x"]},
+            {"id": "r3", "tag": "rakdos", "norm": 0.0, "macro": "midrange", "pilot": "p3",
+             "m": ["x"]},
+            {"id": "r4", "tag": "rakdos", "norm": 0.0, "macro": "midrange", "pilot": "p4",
+             "m": ["pad"]},
+            {"id": "b1", "tag": "boros", "norm": 0.0, "macro": "combo", "pilot": "p5",
+             "m": ["x"], "s": ["x"]},
+            {"id": "u1", "tag": None, "norm": 0.0, "macro": "control", "pilot": "p6",
+             "m": ["pad"], "s": ["x"]},
+            {"id": "c1", "tag": "azorius", "norm": 0.0, "macro": "control", "pilot": "p7",
+             "m": ["pad"]},
+        ],
+        ["x", "pad"],
+    )
+    conn = built_graph(tmp_path, tmp_path)
+
+    assert card_classes(conn, "x") == {"aggro": 2, "midrange": 1, "combo": 1, "control": 1}
+    assert card_classes(conn, "x", "Main") == {"aggro": 2, "midrange": 1, "combo": 1}
+    assert card_classes(conn, "x", "Side") == {"combo": 1, "control": 1}
+    assert card_classes(conn, "not a real card") == {}
+    # And the usage graph's own classes, which hold three of the five decks.
+    drawn = card_usage_subgraph(conn, "x")
+    assert {node.label for node in drawn.nodes if node.kind == "Macro"} == {"aggro", "combo"}
 
 
 def test_a_drawn_deck_is_read_with_its_pilot_event_finish_and_date(

@@ -82,3 +82,18 @@ def test_the_broad_class_steps_are_steps_of_the_violet_that_clear_the_floor_on_t
     assert ratios == sorted(ratios, reverse=True) and round(ratios[-1], 1) == 3.2
     # No archetype on the card is a class's colour: they take the first five slots.
     assert not set(palette.CLASS_STEPS) & set(palette.CATEGORICAL[:5])
+
+
+def test_a_cards_broad_classes_take_four_steps_of_the_violet_that_clear_the_floor():
+    # Issue #432: a card's Usage card names four broad classes where a pilot's names
+    # three. The four are spaced evenly between the fullest and the deepest of the
+    # pilot card's steps, so the fourth goes between and not below the one already
+    # held to the floor. Written out from the pick on #401, with each step's contrast
+    # on the card's surface as measured there.
+    surface = theme.TOKENS["surface"]
+
+    assert palette.CARD_CLASS_STEPS == ("#9085e9", "#8379d1", "#766cba", "#6960a2")
+    assert (palette.CARD_CLASS_STEPS[0], palette.CARD_CLASS_STEPS[-1]) == (
+        palette.CLASS_STEPS[0], palette.CLASS_STEPS[-1])
+    assert [round(theme.contrast_ratio(step, surface), 2)
+            for step in palette.CARD_CLASS_STEPS] == [5.59, 4.68, 3.85, 3.16]

@@ -70,6 +70,13 @@ def first_played(years: int) -> list[str]:
 # bars and in the pie. The deepest is 3.2:1 on the card (``test_palette``).
 CLASS_STEPS: tuple[str, ...] = (CATEGORICAL[6], "#7c73c5", "#6960a2")
 
+# The broad classes of a card's Usage card (issue #432), which names four where a
+# pilot's names three: four steps spaced evenly between the fullest and the deepest
+# of :data:`CLASS_STEPS`, so the fourth goes between them and not below the one
+# already at the floor. On the card they are 5.59, 4.68, 3.85 and 3.16 to 1
+# (``test_palette``).
+CARD_CLASS_STEPS: tuple[str, ...] = (CATEGORICAL[6], "#8379d1", "#766cba", "#6960a2")
+
 
 # §5: colour tops out at eight distinguishable series; past this there is no hue to
 # give, never a ninth and never a cycle back to slot 1.

@@ -11,9 +11,10 @@ assertion can see. These tests ask the running widget instead.
 Chromium at a 1440x810 viewport, the interior of the graph frame on a 1440x900
 desktop when the graph had the card's whole width. Since #330 the graph sits beside a
 panel in a frame about two thirds as wide (`BESIDE_PANEL`), which is measured too:
-the narrower frame is the harder fit. Alongside legibility, these tests hold the three regressions ADR 0018 names
-as the price #174 paid and #178 refuses: physics stays live, node positions are never
-mutated, and edge quantities keep vis.js's own size, scaled by the zoom.
+the narrower frame is the harder fit. Alongside legibility, these tests hold two of the three regressions ADR 0018 names
+as the price #174 paid and #178 refuses: physics stays live, and node positions are
+never mutated. The third, an edge's quantity solved up to the size of a name, has no
+graph to happen on since #432: none draws a quantity on an edge.
 
 Skipped rather than failed where playwright or its browser is missing, the same call
 ``conftest.live_graph`` makes for the artifact: this is a browser harness the ordinary
@@ -55,11 +56,6 @@ BESIDE_PANEL = {"width": 791, "height": 702}
 # The theme's smallest type role, read off the stylesheet rather than restated: a label
 # under it is not "small", it is below anything the design asks a reader to read at all.
 THEME_MIN_PX = min(float(px) for px in re.findall(r"font-size:\s*([\d.]+)px", build_css()))
-
-# vis.js's own default label size in canvas units, the size every node and edge in
-# these documents is created at: pyvis passes no font, so this is what an untouched
-# label measures against.
-VIS_DEFAULT_PX = 14
 
 # The size a node's name should reach the reader at: the colour key's chips
 # (`.key-chip`, 12px) in the panel beside the graph, so a name is never smaller than
@@ -107,9 +103,8 @@ def _serve(doc: str):
 
 
 # What the drawn graph reports about itself: the on-screen size of every node label,
-# whether physics is still live, where every node sits, and what the visible edge
-# labels are drawn at. Read off the live widget after it has settled, which is the
-# only place these numbers exist.
+# whether physics is still live, and where every node sits. Read off the live widget
+# after it has settled, which is the only place these numbers exist.
 _MEASURE = """
 () => {
   const scale = network.getScale();
@@ -119,9 +114,6 @@ _MEASURE = """
     labels.push({id, text: node.labelModule.elementOptions.label,
                  px: node.labelModule.fontOptions.size * scale});
   }
-  const edgePx = Object.values(network.body.edges)
-    .filter((edge) => edge.options.label)
-    .map((edge) => edge.labelModule.fontOptions.size * scale);
   const at = network.getPositions();
   const physics = network.physics.options.enabled;
   // Whether the reader was left looking at a fitted graph: a fresh fit of what is
@@ -131,7 +123,6 @@ _MEASURE = """
   const fitDrift = network.getScale() / scale;
   return {
     labels,
-    edgePx,
     at,
     physics,
     fitDrift,
@@ -293,12 +284,12 @@ def card_cooccurrence(shared: int = 15) -> Subgraph:
         Node("both:a|b", "Both · 214 decks", "Intersection", group="cooccur",
              shape="circle", pin=(-350.0, 0.0)),
     ]
-    edges = [Edge("card:a", "both:a|b", "31%", visible=True),
-             Edge("card:b", "both:a|b", "44%", visible=True)]
+    edges = [Edge("card:a", "both:a|b", "31%"),
+             Edge("card:b", "both:a|b", "44%")]
     for i in range(shared):
         nodes.append(Node(f"card:s{i}", f"Shared Card {i}", "Card", group="cooccur",
                           pin=(300.0, (i - (shared - 1) / 2) * 80.0)))
-        edges.append(Edge("both:a|b", f"card:s{i}", "62%", visible=True))
+        edges.append(Edge("both:a|b", f"card:s{i}", "62%"))
     return Subgraph(nodes=nodes, edges=edges)
 
 
@@ -357,15 +348,12 @@ def test_labels_are_drawn_in_the_apps_face_and_measured_only_once_it_is_in(brows
         page.goto(url)
         page.wait_for_function("() => window._faceAtTheSettle !== undefined")
         read = page.evaluate("""() => {
-          const faces = (things) => [...new Set(Object.values(things)
-            .filter((thing) => thing.options.label)
-            .map((thing) => thing.labelModule.fontOptions.face))];
           return {
             inAtTheSettle: window._faceAtTheSettle,
             loaded: [...document.fonts].filter((f) => f.status === 'loaded')
               .map((f) => f.family.replace(/['"]/g, '')),
-            nodes: faces(network.body.nodes),
-            edges: faces(network.body.edges),
+            nodes: [...new Set(Object.values(network.body.nodes)
+              .map((node) => node.labelModule.fontOptions.face))],
           };
         }""")
     finally:
@@ -375,9 +363,9 @@ def test_labels_are_drawn_in_the_apps_face_and_measured_only_once_it_is_in(brows
 
     assert read["inAtTheSettle"], "the graph settled before the face was in"
     assert read["loaded"] == [face]
-    for drawn_in in (*read["nodes"], *read["edges"]):
+    assert read["nodes"]
+    for drawn_in in read["nodes"]:
         assert drawn_in.strip("'\"").startswith(face), drawn_in
-    assert read["nodes"] and read["edges"]
 
 
 @pytest.mark.parametrize("view", [
@@ -426,12 +414,9 @@ def test_the_composed_co_occurrence_view_is_labelled_without_being_touched(drawn
     Its layout reaches the settle by the other route: every node is pinned, so physics
     never runs and the widget never announces a stabilised layout to wait for.
 
-    Two of ADR 0018's regressions are held exactly here, where they are cheapest to
-    see. The positions are a composition someone chose (``query``'s columns), so any
-    settle that moves a node shows up against the pins it was given. And the
-    percentages on the edges are quantities, not names: they keep vis.js's own size,
-    multiplied by whatever zoom the settle lands on, rather than being solved up to
-    the name size and shouting over the graph.
+    One of ADR 0018's regressions is held exactly here, where it is cheapest to see.
+    The positions are a composition someone chose (``query``'s columns), so any
+    settle that moves a node shows up against the pins it was given.
     """
     measured = drawn(card_cooccurrence())
 
@@ -446,13 +431,6 @@ def test_the_composed_co_occurrence_view_is_labelled_without_being_touched(drawn
     assert (at["both:a|b"]["x"], at["both:a|b"]["y"]) == (-350, 0)
     for i in range(15):
         assert at[f"card:s{i}"]["x"] == 300
-    # The quantities scale with the zoom from the size they were created at.
-    assert measured["edgePx"], "no visible edge labels were drawn to measure"
-    for px in measured["edgePx"]:
-        assert px == pytest.approx(VIS_DEFAULT_PX * measured["zoom"], rel=0.01), (
-            f"an edge quantity renders at {px:.2f}px at zoom {measured['zoom']:.3f}, "
-            "so its size was solved instead of left to scale"
-        )
 
 
 def test_a_graph_that_settles_while_its_tab_is_hidden_still_draws(drawn):
@@ -827,55 +805,12 @@ def test_the_node_under_the_pointer_is_the_focus_and_the_selection_takes_it_back
         {"pilot:ariel > event:e7", "event:e7 > deck:d7"})
 
 
-# Each drawn edge quantity: the ink it is in and its size on screen.
-_QUANTITIES = """
-() => {
-  const scale = network.getScale(), seen = {};
-  for (const edge of Object.values(network.body.edges)) {
-    if (!edge.options.label) continue;
-    const font = edge.labelModule.fontOptions;
-    seen[edge.fromId + " > " + edge.toId] = {ink: font.color, px: font.size * scale};
-  }
-  return seen;
-}
-"""
-
-
-def test_a_node_in_focus_states_its_own_quantities_at_the_size_of_a_name(browser):
-    """Issue #331: an edge's quantity is drawn at vis.js's own size scaled by the
-    zoom (ADR 0018), which on a fitted graph is too small to read, and a hub's
-    quantities sit among those of every other hub.
-
-    The edges a node in focus reaches state their quantities in the text colour at
-    the size of a name. The other quantities are not drawn while there is a focus.
-    At rest, and once the focus is gone, every quantity is as vis.js draws it.
-    """
-    reached = "both:a|b > card:s3"
-    with _settled(browser, render_subgraph(card_cooccurrence())) as page:
-        zoom = page.evaluate("() => network.getScale()")
-        rest = page.evaluate(_QUANTITIES)
-        page.evaluate("() => network.selectNodes(['card:s3'])")
-        focused = page.evaluate(_QUANTITIES)
-        page.evaluate("() => network.unselectAll()")
-        let_go = page.evaluate(_QUANTITIES)
-
-    assert len(rest) == 17
-    for quantity in rest.values():
-        assert quantity["px"] == pytest.approx(VIS_DEFAULT_PX * zoom, rel=0.01)
-    assert focused[reached]["ink"] == TOKENS["text"]
-    assert focused[reached]["px"] == pytest.approx(LEGIBLE_PX, rel=0.05)
-    for edge, quantity in focused.items():
-        if edge != reached:
-            assert quantity["ink"] == "rgba(0,0,0,0)", f"{edge}'s quantity is still drawn"
-    assert let_go == rest
-
-
 # What is on the canvas, read off its pixels after a draw: the colour at a point, and
 # the brightest pixel in the box a label is drawn in. Points and boxes are in the
 # graph's own coordinates. The ground is the page's, behind a clear canvas, so a
 # pixel nothing was drawn on reads as black.
 _ON_THE_CANVAS = """
-({points, names, quantities}) => {
+({points, names}) => {
   network.redraw();
   const canvas = network.canvas.frame.canvas, ctx = canvas.getContext('2d');
   const ratio = canvas.width / canvas.clientWidth;
@@ -893,14 +828,10 @@ _ON_THE_CANVAS = """
     }
     return most;
   };
-  const edge = (ends) => Object.values(network.body.edges)
-    .find((e) => e.fromId + ' > ' + e.toId === ends);
   return {
     points: Object.fromEntries(Object.entries(points).map(([k, at]) => [k, colour(at)])),
     names: Object.fromEntries(names.map(
       (id) => [id, brightest(network.body.nodes[id].labelModule.size)])),
-    quantities: Object.fromEntries(quantities.map(
-      (ends) => [ends, brightest(edge(ends).labelModule.size)])),
   };
 }
 """
@@ -913,55 +844,47 @@ def _brightness(colour: str) -> float:
 def test_what_the_focus_changes_is_what_reaches_the_canvas(browser):
     """The focus is held above by what vis.js says it would paint. This reads the
     canvas itself, on a graph composed so that every claim has a pixel to stand on:
-    a node lying across the subject, a node lying across one in the neighbourhood,
-    and a quantity inside the focus and one outside it.
+    a node lying across the subject and a node lying across one in the neighbourhood.
 
     A subject is painted over a node the layout has left lying across it. With a
     node in focus, a node it reaches is painted over one it does not, in its own
     colour, and the one it does not is dimmed. A name outside the neighbourhood is
-    painted dimmer than it was. A reached edge's quantity is painted in the text
-    colour, and another edge's is not painted at all.
+    painted dimmer than it was.
     """
     card, archetype = "#199e70", "#c98500"  # the palette's slots for the two kinds
     composed = Subgraph(
         nodes=[
             Node("card:s", "Brainstorm", "Card", pin=(0.0, 0.0)),
             Node("arch:over-s", "Oracle", "Archetype", pin=(15.0, 0.0)),
-            Node("macro:a", "tempo", "Macro", pin=(300.0, 0.0)),
+            Node("card:a", "Ponder", "Card", pin=(300.0, 0.0)),
             Node("arch:n", "Grixis", "Archetype", pin=(300.0, 200.0)),
             Node("arch:over-n", "Dimir", "Archetype", pin=(315.0, 200.0)),
             Node("arch:far", "Breach", "Archetype", pin=(600.0, -200.0)),
         ],
-        edges=[Edge("macro:a", "arch:n", "62%", visible=True),
-               Edge("card:s", "arch:far", "31%", visible=True)],
+        edges=[Edge("card:a", "arch:n", "62%"), Edge("card:s", "arch:far", "31%")],
     )
     asked = {
         "points": {"subject": {"x": 0, "y": 0}, "reached": {"x": 300, "y": 200},
                    "lying across it": {"x": 337, "y": 200}},
         "names": ["arch:n", "arch:far"],
-        "quantities": ["macro:a > arch:n", "card:s > arch:far"],
     }
     with _settled(browser, render_subgraph(composed, subjects=["card:s"])) as page:
         rest = page.evaluate(_ON_THE_CANVAS, asked)
-        page.evaluate("() => network.selectNodes(['macro:a'])")
+        page.evaluate("() => network.selectNodes(['card:a'])")
         focused = page.evaluate(_ON_THE_CANVAS, asked)
 
     ink = _brightness(TOKENS["text"])
-    # At rest: the subject over the node across it, every name in the ink, and each
-    # quantity painted, in vis.js's own white-edged grey.
+    # At rest: the subject over the node across it, and every name in the ink.
     assert rest["points"]["subject"] == card
     assert rest["points"]["lying across it"] == archetype
     assert rest["names"] == {"arch:n": pytest.approx(ink, abs=2),
                              "arch:far": pytest.approx(ink, abs=2)}
-    assert min(rest["quantities"].values()) > 200
     # In focus: the reached node over the one across it, which is dimmed.
     assert focused["points"]["subject"] == card
     assert focused["points"]["reached"] == archetype
     assert _contrast(focused["points"]["lying across it"]) < RECEDED
     assert focused["names"]["arch:n"] == pytest.approx(ink, abs=2)
     assert focused["names"]["arch:far"] < ink / 2
-    assert focused["quantities"]["macro:a > arch:n"] == pytest.approx(ink, abs=2)
-    assert focused["quantities"]["card:s > arch:far"] < 100
 
 
 def test_two_cards_that_share_no_deck_are_not_thrown_apart(browser):

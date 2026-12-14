@@ -44,6 +44,7 @@ from graph7ph.app import (
     _running_count_card,
     _shared_events,
     _specialisation_card,
+    _usage_card,
     build_app,
     launch_kwargs,
 )
@@ -52,12 +53,20 @@ from graph7ph.db import artifact_path, database_path, open_for_reading, rows
 from graph7ph.figures import figures_path
 from graph7ph.models import load_snapshot
 from graph7ph.provenance import staleness
-from graph7ph.query import PilotDeck, card_deck_counts, pilot_catalogue
+from graph7ph.query import (
+    Edge,
+    Node,
+    PilotDeck,
+    Subgraph,
+    card_deck_counts,
+    pilot_catalogue,
+)
 from graph7ph.theme import (
     FINISHES_JS,
     FONTS,
     HEAD_TO_HEAD_JS,
     HEADER_ONE_ROW_PX,
+    STANDINGS_JS,
     TOKENS,
     contrast_ratio,
     specialisation_js,
@@ -2063,25 +2072,41 @@ def test_metagame_draws_the_landscape_under_the_share_list_with_its_year_beside_
         assert read["fills"] >= 0.9, width
 
 
+# What a card's overview holds besides its cards: anything that draws a graph, and
+# the name of the list the usage graph's panel had.
+_OVERVIEW_GRAPHS = """() => {
+    const overview = document.querySelector('#card-overview');
+    return {
+      graphs: overview.querySelectorAll('.graph-split, iframe, canvas').length,
+      named: document.body.innerHTML.includes('Archetypes by share'),
+    }; }"""
+
+
 def test_a_drawn_card_page_opens_with_its_head_and_carries_a_list_on_each_view(page):
-    # Issue #329: the usage graph's archetypes as a table grouped by broad class, and
-    # on the co-occurrence view the cards drawn beside the subject, ranked. Since
-    # #330 that ranking is the panel beside the co-occurrence graph, all of it, and
-    # the card that repeated it under the plots is gone.
+    # Issue #432: a card's overview is its head, the Usage card and the adoption
+    # card, and nothing else. The Usage card is a table beside a box and draws no
+    # graph (it was a node-link graph with a list of ten beside it, and the same
+    # archetypes again in a table under the adoption chart). On the co-occurrence
+    # view the cards drawn beside the subject are the panel beside its graph (#330).
     shots.tab(page, "Cards")
     shots.pick(page, "Card", CARD)
-    _card_titled(page, "Archetypes").wait_for(timeout=20_000)
+    _card_titled(page, "Adoption over time").wait_for(timeout=20_000)
     overview = page.evaluate(_PAGE_FROM_THE_TOP)
+    drawn = page.evaluate(_OVERVIEW_GRAPHS)
+    _card_titled(page, "Usage").locator("th button", has_text="Archetype").click()
+    by_name = page.evaluate(_USAGE_TABLE)["sorted"]
 
     shots.chip(page, "View", "Co-occurrence")
     _card_titled(page, "Co-occurrence").wait_for(timeout=20_000)
     cooccurrence = page.evaluate(_PAGE_FROM_THE_TOP)
 
-    assert overview["order"] == [*_HEAD, "Usage", "Adoption over time", "Archetypes"]
+    assert overview["order"] == [*_HEAD, "Usage", "Adoption over time"]
     assert overview["tiles"] == 4 and _display_face(overview)
-    # Brainstorm is in all three decks: its two archetypes beside the usage graph,
-    # then two broad classes, each heading one archetype.
-    assert overview["rows"] == [2, 4]
+    # Brainstorm is in all three decks: its two archetypes are the table's two rows.
+    assert overview["rows"] == [2]
+    assert drawn == {"graphs": 0, "named": False}
+    # A heading sorts it on the page the app serves: the script is on this card.
+    assert by_name == [["Archetype", "ascending", "↑"]]
     assert cooccurrence["order"] == [*_HEAD, "Co-occurrence", "Adoption over time"]
     assert cooccurrence["tiles"] == 4 and cooccurrence["rows"] == [15]
 
@@ -2146,7 +2171,7 @@ def test_no_table_runs_past_its_card_and_each_is_hairline_rows_and_set_numbers(
         # Specialisation card's is the real record's, in the test after this one.
         shots.tab(page, "Cards")
         shots.pick(page, "Card", CARD)
-        _card_titled(page, "Archetypes").wait_for(timeout=20_000)
+        _card_titled(page, "Adoption over time").wait_for(timeout=20_000)
         _assert_tables_fit_and_are_plain(page, "Cards, overview")
         shots.chip(page, "View", "Co-occurrence")
         _card_titled(page, "Co-occurrence").wait_for(timeout=20_000)
@@ -2176,7 +2201,7 @@ def test_no_table_runs_past_its_card_on_any_tab_of_the_real_record(chromium, rec
 
         shots.tab(page, "Cards")
         shots.pick(page, "Card", shots.CARD_B)
-        _card_titled(page, "Archetypes").wait_for(timeout=30_000)
+        _card_titled(page, "Adoption over time").wait_for(timeout=30_000)
         _assert_tables_fit_and_are_plain(page, "Cards, overview")
         shots.chip(page, "View", "Co-occurrence")
         _card_titled(page, "Co-occurrence").wait_for(timeout=30_000)
@@ -2510,14 +2535,15 @@ def test_a_caption_on_the_pilot_and_card_pages_is_text_with_at_most_one_figure(p
     read.append(page.evaluate(_CAPTIONS))
     shots.tab(page, "Cards")
     shots.pick(page, "Card", CARD)
-    _card_titled(page, "Archetypes").wait_for(timeout=20_000)
+    _card_titled(page, "Adoption over time").wait_for(timeout=20_000)
     read.append(page.evaluate(_CAPTIONS))
     shots.chip(page, "View", "Co-occurrence")
     _card_titled(page, "Co-occurrence").wait_for(timeout=20_000)
     read.append(page.evaluate(_CAPTIONS))
 
-    # A pilot's page states one, the Finishes card's, with the graph gone (#419).
-    for view, least in zip(read, (1, 2, 2), strict=True):
+    # A pilot's page states one, the Finishes card's, with the graph gone (#419),
+    # and a card's overview one, the sentence of its box of broad classes (#432).
+    for view, least in zip(read, (1, 1, 2), strict=True):
         assert len(view["captions"]) >= least
         assert view["older"] == []
         for caption in view["captions"]:
@@ -2551,7 +2577,7 @@ def test_the_head_stands_clear_of_the_first_card(chromium, explorer, width):
         gaps["Pilots"] = page.evaluate(_HEAD_GAP)
         shots.tab(page, "Cards")
         shots.pick(page, "Card", CARD)
-        _card_titled(page, "Archetypes").wait_for(timeout=20_000)
+        _card_titled(page, "Adoption over time").wait_for(timeout=20_000)
         gaps["Cards"] = page.evaluate(_HEAD_GAP)
     finally:
         page.close()
@@ -2559,21 +2585,42 @@ def test_the_head_stands_clear_of_the_first_card(chromium, explorer, width):
     assert all(gap >= 20 for gap in gaps.values()), gaps
 
 
-def test_a_tables_group_heading_reads_as_a_heading_not_as_a_row(page):
-    # After the maintainer's look (#329): a broad class over its archetypes, or an
+@contextmanager
+def _card_of(chromium, markup: str, width: str = "desktop", script: str | None = None):
+    """A page holding one card of ``markup``, set as the app sets a card, with the
+    script the app gives its block."""
+    with gr.Blocks() as demo:
+        with gr.Group(elem_classes="insight-card"):
+            gr.HTML(markup, padding=False, js_on_load=script)
+    _, url, _ = demo.launch(prevent_thread_lock=True, **launch_kwargs())
+    tab = chromium.new_page(**shots.VIEWPORTS[width])
+    try:
+        tab.goto(url, wait_until="networkidle")
+        tab.locator(".insight-card table").first.wait_for(timeout=30_000)
+        yield tab
+    finally:
+        tab.close()
+        demo.close()
+
+
+def test_a_tables_group_heading_reads_as_a_heading_not_as_a_row(chromium):
+    # After the maintainer's look (#329): a heading over the rows it groups, an
     # archetype over its gems, was set like the rows under it and read as one more
     # row. It takes the display face the app's titles are in, a size up from a row.
-    shots.tab(page, "Cards")
-    shots.pick(page, "Card", CARD)
-    _card_titled(page, "Archetypes").wait_for(timeout=20_000)
-
-    set_as = page.evaluate(
-        "() => { const open = " + _OPEN_TAB + """;
-             const of = sel => { const s = getComputedStyle(open.querySelector(sel));
-               return [s.fontFamily.split(',')[0].replace(/['"]/g, ''), parseFloat(s.fontSize)]; };
-             return { heading: of('table.data-table .group th'),
-                      row: of('table.data-table tr:not(.group) td') }; }"""
-    )
+    # On a table of its own: the suite's snapshot has no gem, and a card's broad
+    # classes head no rows since #432.
+    table = parts.table(
+        [parts.Column("Card"), parts.Column("Decks running it", numeric=True)],
+        [parts.Group("Grixis"), ["Brainstorm", "3"]])
+    with _card_of(chromium, table) as page:
+        set_as = page.evaluate(
+            """() => {
+                 const of = sel => { const s = getComputedStyle(document.querySelector(sel));
+                   return [s.fontFamily.split(',')[0].replace(/['"]/g, ''),
+                           parseFloat(s.fontSize)]; };
+                 return { heading: of('table.data-table .group th'),
+                          row: of('table.data-table tr:not(.group) td') }; }"""
+        )
 
     assert set_as["heading"][0] == FONTS["display"]["family"]
     assert set_as["row"][0] == FONTS["body"]["family"]
@@ -2632,10 +2679,9 @@ def test_every_graph_sits_beside_its_panel_on_a_desktop(chromium, explorer, widt
     # its own height, holding the key, the answer and the page's list.
     page = _loaded(chromium, explorer, width)
     try:
+        # A card's overview draws no graph since #432: its co-occurrence view does.
         shots.tab(page, "Cards")
         shots.pick(page, "Card", CARD)
-        _card_titled(page, "Archetypes").wait_for(timeout=20_000)
-        _assert_each_graph_sits_beside_its_panel(page, ["Usage"])
         shots.chip(page, "View", "Co-occurrence")
         _card_titled(page, "Co-occurrence").wait_for(timeout=20_000)
         _assert_each_graph_sits_beside_its_panel(page, ["Co-occurrence"])
@@ -2712,11 +2758,13 @@ def _assert_a_clicked_node_is_answered_in_the_window(page, deck: bool = True) ->
     return read
 
 
-def _usage(page) -> None:
-    """A card's usage graph, drawn: a graph the suite's snapshot draws from a pick.
-    The decks of a graph are the gems' alone since the head-to-head's went (#422),
-    and the snapshot has no gem."""
+def _played_with(page) -> None:
+    """A card's co-occurrence graph, drawn: the one graph the suite's snapshot draws
+    from a pick, since a card's overview stopped drawing its usage (#432). The decks
+    of a graph are the gems' alone since the head-to-head's went (#422), and the
+    snapshot has no gem."""
     shots.tab(page, "Cards")
+    shots.chip(page, "View", "Co-occurrence")
     shots.pick(page, "Card", CARD)
     shots.drawn(page, settle=3000)
 
@@ -2725,22 +2773,22 @@ def test_a_click_on_a_node_is_answered_in_the_panel_inside_the_window(page):
     # The answer was a line at the foot of a frame taller than most windows, in view
     # only with the page scrolled exactly into place, and it read "Kind: Deck, Name:
     # Grixis". It is in the panel beside the graph, at the top, the moment of the click.
-    _usage(page)
+    _played_with(page)
 
     _assert_a_clicked_node_is_answered_in_the_window(page, deck=False)
 
-    # An archetype is a row of the list, and a click on its node marks its row.
+    # A card played with the subject is a row of the list, and a click on its node
+    # marks its row.
+    listed = page.locator(".graph-split").locator("visible=true").first.locator(
+        ".panel-list tr[data-node]").first.get_attribute("data-node")
     frame = page.locator("iframe").locator("visible=true").first.element_handle()
     point = frame.content_frame().evaluate(
-        """() => { const id = network.body.data.nodes.getIds()
-             .find((id) => id.startsWith('arch:'));
-             return network.canvasToDOM(network.getPositions([id])[id]); }""")
+        "(id) => network.canvasToDOM(network.getPositions([id])[id])", listed)
     page.frame_locator("iframe >> visible=true").first.locator(
         "#mynetwork canvas").click(position=point)
     shots.wait(page, 400)
     read = page.evaluate(_ANSWERED)
-    assert read["marked"] == read["selected"] == read["answering"]
-    assert read["selected"][0].startswith("arch:")
+    assert read["marked"] == read["selected"] == read["answering"] == [listed]
 
 
 def test_a_click_on_a_deck_is_answered_inside_the_window_on_the_real_record(
@@ -2761,7 +2809,7 @@ def test_an_answer_is_brought_into_the_window_when_the_panels_top_is_off_screen(
     # The frame is most of a window tall, so a reader part way down the graph has
     # the top of the panel, where the answer is, above the top of the window. A
     # click on a node they can see brings the answer to them.
-    _usage(page)
+    _played_with(page)
     frame = page.locator("iframe").locator("visible=true").first.element_handle()
     page.evaluate("frame => window.scrollBy(0, frame.getBoundingClientRect().top + 200)", frame)
     # The lowest node drawn, well inside what is left of the frame on screen.
@@ -2781,10 +2829,9 @@ def test_an_answer_is_brought_into_the_window_when_the_panels_top_is_off_screen(
     assert -0.5 <= read["top"] and read["bottom"] <= read["window"] + 0.5, read
 
 
-def test_a_row_of_the_list_and_a_named_neighbour_each_select_their_node(page):
-    # The panel works the other way too: a row of the list is the node it is about,
-    # and so is a neighbour named under a node's facts.
-    _usage(page)
+def test_a_row_of_the_list_selects_its_node(page):
+    # The panel works the other way too: a row of the list is the node it is about.
+    _played_with(page)
     panel = page.locator(".graph-split").locator("visible=true").first
 
     row = panel.locator(".panel-list tr[data-node]").first
@@ -2793,41 +2840,53 @@ def test_a_row_of_the_list_and_a_named_neighbour_each_select_their_node(page):
     shots.wait(page, 300)
     by_row = page.evaluate(_ANSWERED)
 
-    assert named.startswith("arch:")
+    assert named.startswith("card:")
     assert by_row["selected"] == by_row["answering"] == by_row["marked"] == [named]
 
-    # A broad class, which is no row, names the archetypes under it: one of those is
-    # the way back to that archetype, and to its row.
-    frame = page.locator("iframe").locator("visible=true").first.element_handle()
-    point = frame.content_frame().evaluate(
-        """() => { const id = network.body.data.nodes.getIds()
-             .find((id) => id.startsWith('macro:'));
-             return network.canvasToDOM(network.getPositions([id])[id]); }""")
-    page.frame_locator("iframe >> visible=true").first.locator(
-        "#mynetwork canvas").click(position=point)
-    shots.wait(page, 400)
-    assert page.evaluate(_ANSWERED)["marked"] == []
-    neighbour = panel.locator(".node-facts:not([hidden]) li[data-node^='arch:']").first
-    archetype = neighbour.get_attribute("data-node")
-    neighbour.click()
-    shots.wait(page, 300)
-    by_neighbour = page.evaluate(_ANSWERED)
 
-    assert by_neighbour["selected"] == by_neighbour["answering"] == [archetype]
-    assert by_neighbour["marked"] == [archetype]
+def test_a_neighbour_named_under_a_nodes_facts_selects_its_node_on_the_real_record(
+    chromium, record
+):
+    # So is a neighbour named under a node's facts. On the gems' graph, the one left
+    # that names them (a co-occurrence graph's list is those neighbours in full, and
+    # a card's usage graph, where a broad class named its archetypes, went in #432):
+    # a gem is a row of the table, and its facts name the decks that ran it, each
+    # the way to that deck, which is no row.
+    page = _loaded(chromium, record)
+    try:
+        shots.tab(page, "Hidden gems")
+        shots.wait(page, 3000)
+        panel = page.locator(".graph-split").locator("visible=true").first
+        gem = panel.locator(".panel-list tr[data-node]").first.get_attribute("data-node")
+        frame = page.locator("iframe").locator("visible=true").first.element_handle()
+        point = frame.content_frame().evaluate(
+            "(id) => network.canvasToDOM(network.getPositions([id])[id])", gem)
+        page.frame_locator("iframe >> visible=true").first.locator(
+            "#mynetwork canvas").click(position=point)
+        shots.wait(page, 400)
+        by_node = page.evaluate(_ANSWERED)
+        neighbour = panel.locator(".node-facts:not([hidden]) li[data-node^='deck:']").first
+        deck = neighbour.get_attribute("data-node")
+        neighbour.click()
+        shots.wait(page, 300)
+        by_neighbour = page.evaluate(_ANSWERED)
+    finally:
+        page.close()
+
+    assert by_node["selected"] == by_node["answering"] == by_node["marked"] == [gem]
+    assert by_neighbour["selected"] == by_neighbour["answering"] == [deck]
+    assert by_neighbour["marked"] == []
 
 
 # The fill the widget would paint each of these nodes with right now.
 _FILLS = "(ids) => ids.map((id) => network.body.nodes[id].getFormattingValues().color)"
 
-# The broad class an archetype is drawn under: the one class node its own touches.
-_ITS_CLASS = ("(archetype) => network.getConnectedNodes(archetype)"
-              ".find((id) => id.startsWith('macro:'))")
-
-# Another archetype than the one named, and where it is drawn. The suite's card is
-# run by two, each under a broad class of its own.
-_ANOTHER_ARCHETYPE = """(named) => {
-    const id = network.body.nodeIndices.find((id) => id.startsWith('arch:') && id !== named);
+# Another card played with the subject than the one named, and where it is drawn.
+# Each hangs off the subject alone, so neither is a neighbour of the other, and the
+# subject is no node to read a focus off: its dot is lit wherever the focus is.
+_ANOTHER_CARD = """(named) => {
+    const subject = network.getConnectedNodes(named)[0];
+    const id = network.getConnectedNodes(subject).find((id) => id !== named);
     const at = network.canvasToDOM(network.getPositions([id])[id]);
     return {id, x: at.x, y: at.y}; }"""
 
@@ -2836,34 +2895,33 @@ def test_a_row_takes_the_focus_from_a_node_the_pointer_has_left(page):
     # Issue #331: the node under the pointer is the graph's focus. A pointer that
     # leaves the graph for the panel is over no node, and vis.js is never told it
     # left, so the last node it crossed kept the focus: a row clicked next selected
-    # its node and lit the other one's neighbourhood.
-    shots.tab(page, "Cards")
-    shots.pick(page, "Card", CARD)
-    shots.drawn(page, settle=3000)
+    # its node and lit the other one's neighbourhood. Read on a card's co-occurrence
+    # graph (its overview draws none since #432).
+    _played_with(page)
     split = page.locator(".graph-split").locator("visible=true").first
     frame = split.locator("iframe").element_handle()
     row = split.locator(".panel-list tr[data-node]").first
     named = row.get_attribute("data-node")
     frame.scroll_into_view_if_needed()
     shots.wait(page, 500)
-    # The archetype the row is not about, under another broad class.
-    crossed = frame.content_frame().evaluate(_ANOTHER_ARCHETYPE, named)
+    # Another card, which the row's card is no neighbour of.
+    crossed = frame.content_frame().evaluate(_ANOTHER_CARD, named)
     box = frame.bounding_box()
     inside = frame.content_frame()
-    reached = inside.evaluate(_ITS_CLASS, named)
-    at_rest = inside.evaluate(_FILLS, [crossed["id"], reached])
+    at_rest = inside.evaluate(_FILLS, [crossed["id"], named])
 
     page.mouse.move(box["x"] + crossed["x"], box["y"] + crossed["y"])
     shots.wait(page, 300)
-    under_the_pointer = inside.evaluate(_FILLS, [crossed["id"], reached])
+    under_the_pointer = inside.evaluate(_FILLS, [crossed["id"], named])
     assert under_the_pointer[0] == at_rest[0] and under_the_pointer[1] != at_rest[1], (
         "the pointer never took the focus, so nothing is being held here")
     row.click()
     shots.wait(page, 300)
 
     assert inside.evaluate("() => network.getSelectedNodes()") == [named]
-    row_clicked = inside.evaluate(_FILLS, [crossed["id"], reached])
-    assert row_clicked[1] == at_rest[1], "the class of the row's archetype is not lit"
+    row_clicked = inside.evaluate(_FILLS, [crossed["id"], named])
+    # A selected node is drawn in its highlight, so lit is not the dim fill it had.
+    assert row_clicked[1] != under_the_pointer[1], "the row's card is still dimmed"
     assert row_clicked[0] != at_rest[0], "the node the pointer left is still lit"
 
 
@@ -2874,43 +2932,41 @@ def test_on_a_phone_a_row_takes_the_focus_from_a_node_tapped_before_it(chromium,
     # one when a row is tapped next.
     page = _loaded(chromium, explorer, "phone")
     try:
-        shots.tab(page, "Cards")
-        shots.pick(page, "Card", CARD)
-        shots.drawn(page, settle=3000)
+        _played_with(page)
         split = page.locator(".graph-split").locator("visible=true").first
         frame = split.locator("iframe").element_handle()
         row = split.locator(".panel-list tr[data-node]").first
         named = row.get_attribute("data-node")
         frame.scroll_into_view_if_needed()
         shots.wait(page, 500)
-        tapped = frame.content_frame().evaluate(_ANOTHER_ARCHETYPE, named)
+        tapped = frame.content_frame().evaluate(_ANOTHER_CARD, named)
         box = frame.bounding_box()
         inside = frame.content_frame()
-        reached = inside.evaluate(_ITS_CLASS, named)
-        at_rest = inside.evaluate(_FILLS, [tapped["id"], reached])
+        at_rest = inside.evaluate(_FILLS, [tapped["id"], named])
 
         page.touchscreen.tap(box["x"] + tapped["x"], box["y"] + tapped["y"])
         shots.wait(page, 400)
         assert inside.evaluate("() => network.getSelectedNodes()") == [tapped["id"]]
-        assert inside.evaluate(_FILLS, [tapped["id"], reached])[1] != at_rest[1], (
-            "the tap took no focus")
+        dimmed = inside.evaluate(_FILLS, [tapped["id"], named])[1]
+        assert dimmed != at_rest[1], "the tap took no focus"
         # Those made-up mouse events land where the finger was, and by then the
         # tapped node's row has scrolled the page under it, onto another node 1 load
-        # in 5. So one over the other broad class takes nothing.
+        # in 5. So one over the row's card takes nothing.
         other = inside.evaluate(
-            "(id) => network.canvasToDOM(network.getPositions([id])[id])", reached)
+            "(id) => network.canvasToDOM(network.getPositions([id])[id])", named)
         box = frame.bounding_box()
         page.mouse.move(box["x"] + other["x"], box["y"] + other["y"])
         shots.wait(page, 300)
-        assert inside.evaluate(_FILLS, [tapped["id"], reached])[1] != at_rest[1], (
+        assert inside.evaluate(_FILLS, [tapped["id"], named])[1] == dimmed, (
             "a mouse event took the focus from the tapped node")
         row.scroll_into_view_if_needed()
         row.tap()
         shots.wait(page, 400)
 
         assert inside.evaluate("() => network.getSelectedNodes()") == [named]
-        row_tapped = inside.evaluate(_FILLS, [tapped["id"], reached])
-        assert row_tapped[1] == at_rest[1], "the class of the row's archetype is not lit"
+        row_tapped = inside.evaluate(_FILLS, [tapped["id"], named])
+        # A selected node is drawn in its highlight, so lit is not the dim fill.
+        assert row_tapped[1] != dimmed, "the row's card is still dimmed"
         assert row_tapped[0] != at_rest[0], "the node tapped before the row is still lit"
     finally:
         page.close()
@@ -2919,10 +2975,9 @@ def test_on_a_phone_a_row_takes_the_focus_from_a_node_tapped_before_it(chromium,
 def test_a_selected_or_hovered_row_keeps_every_word_legible(page):
     # A row answers the pointer and the selection with a tint, which lightens the
     # ground under it. The quiet figure in a row is 4.57:1 on the card and would be
-    # 3.76:1 on the selected tint, so in a tinted row it steps up a tone.
-    shots.tab(page, "Cards")
-    shots.pick(page, "Card", CARD)
-    shots.drawn(page, settle=3000)
+    # 3.76:1 on the selected tint, so in a tinted row it steps up a tone. Read on a
+    # card's co-occurrence list, whose rows hold a quiet figure.
+    _played_with(page)
     rows = page.locator(".graph-split").locator("visible=true").first.locator(
         ".panel-list tr[data-node]")
     read = ("row => [...row.querySelectorAll('td, td .sub')].map(el => ["
@@ -2951,13 +3006,13 @@ def test_on_a_phone_the_list_comes_before_the_graph(chromium, explorer):
     # the graph as they were when they lived inside its frame.
     page = _loaded(chromium, explorer, "phone")
     try:
-        _usage(page)
+        _played_with(page)
         graphs = page.evaluate(_GRAPHS)
         sideways = _sideways_scroll(page)
     finally:
         page.close()
 
-    assert [graph["title"] for graph in graphs] == ["Usage"]
+    assert [graph["title"] for graph in graphs] == ["Co-occurrence"]
     for graph in graphs:
         assert graph["listed"] > 0
         assert (graph["list"]["bottom"] <= graph["key"]["top"] + 0.5
@@ -3032,7 +3087,7 @@ def test_a_card_named_beside_a_card_opens_that_cards_page(page):
 
     _assert_opened(page, "Cards", beside, address)
     # The card's own page is its overview, and the picker holds the card now.
-    _card_titled(page, "Archetypes").wait_for(timeout=20_000)
+    _card_titled(page, "Adoption over time").wait_for(timeout=20_000)
     assert shots.field(page, "Card").input_value() == beside
 
 
@@ -3052,7 +3107,8 @@ def _assert_in_view_on_the_faq(page, entry: str, address: str) -> None:
 # Each chart on show on the open tab: its card's title, and the FAQ entry the
 # "How this is measured" link in that card's head names, or null where it has none.
 _MEASURED = "() => { const open = " + _OPEN_TAB + """;
-    return [...open.querySelectorAll('.js-plotly-plot, .share-list, .finishes, .specialisation, .count-chart')]
+    return [...open.querySelectorAll(
+        '.js-plotly-plot, .share-list, .finishes, .specialisation, .count-chart, .usage')]
       .filter(chart => chart.getBoundingClientRect().height > 0).map(chart => {
         const card = chart.closest('.insight-card');
         const link = card.querySelector('a.measured');
@@ -3072,12 +3128,15 @@ def _assert_each_chart_opens_its_entry(page, walk, entries: dict) -> None:
         # So does a pilot's Finishes card, which is no chart of the chart library's,
         # and the Specialisation card under it where the pilot has one (#419), and
         # the head-to-head's card of finishes at shared events (#422) and, for a
-        # pair with three or more, its running count (#433).
+        # pair with three or more, its running count (#433). And a card's Usage
+        # card, a table beside a box (#432).
         finishes = name == "Pilots" and [label for label, _ in picks] == ["Pilot"]
         carded = finishes and "Specialisation" in entries
         shared = name == "Pilots" and ("View", "Head-to-head") in picks
         counted = shared and "Running count at shared events" in entries
-        linked = charts + (name == "Metagame") + finishes + carded + shared + counted
+        usage = name == "Cards" and [label for label, _ in picks] == ["Card"]
+        linked = (charts + (name == "Metagame") + finishes + carded + shared + counted
+                  + usage)
         if not linked:
             continue
         _walked(page, [(name, picks, charts)])
@@ -3100,11 +3159,11 @@ def _assert_each_chart_opens_its_entry(page, walk, entries: dict) -> None:
 def test_each_chart_carries_a_link_that_opens_how_it_is_measured(page):
     # Issue #333: how a chart is worked out is the FAQ's to say, a tab away. Each
     # chart's head has a small link that opens the FAQ on that chart's own entry.
-    # The suite's snapshot draws one kind of chart, Metagame's list and a pilot's
-    # Finishes.
+    # The suite's snapshot draws one kind of chart, Metagame's list, a pilot's
+    # Finishes and a card's Usage card.
     _assert_each_chart_opens_its_entry(page, SUITE_WALK, {
         "Meta share": "faq-meta", "Adoption over time": "faq-adoption",
-        "Finishes": "faq-pilot-page",
+        "Finishes": "faq-pilot-page", "Usage": "faq-usage",
     })
 
 
@@ -3119,7 +3178,7 @@ def test_each_chart_opens_how_it_is_measured_on_the_real_record(chromium, record
             "Meta share": "faq-meta",
             "Metagame landscape": "faq-landscape", "Share over time": "faq-meta",
             "Finishes over time": "faq-archetype-timeline",
-            "Adoption over time": "faq-adoption",
+            "Adoption over time": "faq-adoption", "Usage": "faq-usage",
             "Finishes": "faq-pilot-page", "Specialisation": "faq-affinity",
             "Finishes at shared events": "faq-head-to-head",
             "Running count at shared events": "faq-head-to-head",
@@ -3304,7 +3363,7 @@ def test_a_gem_its_archetype_and_who_played_it_each_open_a_page_on_the_real_reco
         card = gem.inner_text()
         gem.click()
         _assert_opened(page, "Cards", card, address)
-        _card_titled(page, "Archetypes").wait_for(timeout=30_000)
+        _card_titled(page, "Adoption over time").wait_for(timeout=30_000)
 
         shots.tab(page, "Hidden gems")
         heading = _names_on_show(page, "archetype", ".panel-list .group").first
@@ -5286,5 +5345,332 @@ def test_on_the_real_record_the_card_dims_the_chart_over_it_and_a_name_opens_its
     assert segments[-1]["name"] == f"{len(played) - 5} others"
     assert lit["rows"] == [0] and lit["strip"] == ["on"] + ["off"] * 5
     assert lit["left"] == ["0"] and lit["dimmed"] == events - played[0]
+    assert sideways <= 0
+
+
+# --- A card's Usage card (issue #432) ---
+
+# Five archetypes running a card, written by hand, as the usage query hands them
+# over: each under the broad class it is drawn under, with the decks of it running
+# the card and the decks it has. As the table opens, the most decks running it
+# first, then the larger share:
+#   Grixis      169 of 1,000   16.9%   tempo
+#   Blue Moon    43 of 100     43%     control
+#   Delver       43 of 250     17.2%   tempo
+#   Zoo          12 of 48      25%     aggro
+#   Azorius      12 of 60      20%     control
+# Grixis and Delver are both written 17%, and two pairs are level on decks.
+_USAGE_ROWS = [("Grixis", "tempo", 169, 1000), ("Blue Moon", "control", 43, 100),
+               ("Delver", "tempo", 43, 250), ("Zoo", "aggro", 12, 48),
+               ("Azorius", "control", 12, 60)]
+# The 279 decks running it by each deck's own class, in six classes: the four
+# holding most take a violet each, and two share the grey.
+_USAGE_CLASSES = {"tempo": 150, "control": 60, "aggro": 30, "midrange": 20, "combo": 12,
+                  "ramp": 7}
+
+
+def _usage_markup(pages: Pages = Pages()) -> str:
+    nodes = [Node("card:x", "X", "Card", decks=279, total_decks=6000)]
+    edges = []
+    for klass in ("tempo", "control", "aggro"):
+        nodes.append(Node(f"macro:{klass}", klass, "Macro"))
+        edges.append(Edge("card:x", f"macro:{klass}", "", decks=1, total_decks=1))
+    for name, klass, run, total in _USAGE_ROWS:
+        tag = name.lower().replace(" ", "-")
+        nodes.append(Node(f"arch:{tag}", name, "Archetype"))
+        edges.append(Edge(f"macro:{klass}", f"arch:{tag}", "", decks=run, total_decks=total))
+    return _usage_card(Subgraph(nodes=nodes, edges=edges), _USAGE_CLASSES, pages)
+
+
+# A Usage table as drawn: the heading it is sorted by, with the way it says and the
+# arrow it draws, and each row's cells as a reader is shown them, a cell that is
+# not on show left out and a name without the line under it.
+_USAGE_TABLE = """() => {
+    const table = [...document.querySelectorAll('.usage-table')]
+      .find(table => table.getBoundingClientRect().height > 0);
+    const shown = el => el.getBoundingClientRect().width > 0;
+    return {
+      sorted: [...table.tHead.rows[0].cells].filter(th => th.getAttribute('aria-sort'))
+        .map(th => [
+          th.textContent.trim(), th.getAttribute('aria-sort'),
+          getComputedStyle(th.querySelector('button'), '::after').content
+            .replace(/[^↑↓]/g, '')]),
+      rows: [...table.tBodies[0].rows].map(row => [...row.cells].filter(shown).map(
+        cell => cell.innerText.split('\\n')[0].trim())),
+    }; }"""
+
+
+def _usage_names(page) -> list[str]:
+    return [row[0] for row in page.evaluate(_USAGE_TABLE)["rows"]]
+
+
+@pytest.mark.parametrize("width", ["phone", "desktop"])
+def test_a_heading_sorts_the_usage_table_in_the_page_and_says_which_way(chromium, width):
+    # Issue #432: a press on a heading sorts the table by its column, a number from
+    # the largest and a name from A, and a second press turns the order round. Rows
+    # level on the column keep the order the table opened in. Share sorts on the
+    # share itself and not on what is written: Delver's 17.2% is over Grixis's
+    # 16.9%, both written 17%. The heading sorted by says which way and draws the
+    # arrow. Every order below is worked from the rows above by hand. And it
+    # happens in the page: no press asks the server for anything. On a phone the
+    # press is a tap.
+    opening = ["Grixis", "Blue Moon", "Delver", "Zoo", "Azorius"]
+    with _card_of(chromium, _usage_markup(), width, STANDINGS_JS) as page:
+        opened = page.evaluate(_USAGE_TABLE)
+        asked = []
+        page.on("request", lambda request: asked.append(request.url))
+
+        def press(heading: str) -> dict:
+            button = page.locator(".usage-table th button", has_text=heading)
+            (button.tap if width == "phone" else button.click)()
+            return page.evaluate(_USAGE_TABLE)
+
+        by_share, by_share_turned = press("Share"), press("Share")
+        by_name, by_name_turned = press("Archetype"), press("Archetype")
+        by_decks, by_decks_turned = press("Running it"), press("Running it")
+        by_class = press("Broad class") if width == "desktop" else None
+
+    assert opened["sorted"] == [["Running it", "descending", "↓"]]
+    assert [row[0] for row in opened["rows"]] == opening
+    assert by_share["sorted"] == [["Share", "descending", "↓"]]
+    assert [(row[0], row[-1]) for row in by_share["rows"]] == [
+        ("Blue Moon", "43%"), ("Zoo", "25%"), ("Azorius", "20%"), ("Delver", "17%"),
+        ("Grixis", "17%")]
+    assert by_share_turned["sorted"] == [["Share", "ascending", "↑"]]
+    assert [row[0] for row in by_share_turned["rows"]] == [
+        "Grixis", "Delver", "Azorius", "Zoo", "Blue Moon"]
+    assert by_name["sorted"] == [["Archetype", "ascending", "↑"]]
+    assert [row[0] for row in by_name["rows"]] == [
+        "Azorius", "Blue Moon", "Delver", "Grixis", "Zoo"]
+    assert by_name_turned["sorted"] == [["Archetype", "descending", "↓"]]
+    assert [row[0] for row in by_name_turned["rows"]] == [
+        "Zoo", "Grixis", "Delver", "Blue Moon", "Azorius"]
+    # Back as it opened, and turned round with the level pairs kept in that order.
+    assert by_decks == opened
+    assert [row[0] for row in by_decks_turned["rows"]] == [
+        "Zoo", "Azorius", "Blue Moon", "Delver", "Grixis"]
+    if by_class:
+        assert by_class["sorted"] == [["Broad class", "ascending", "↑"]]
+        assert [(row[0], row[1]) for row in by_class["rows"]] == [
+            ("Zoo", "Aggro"), ("Blue Moon", "Control"), ("Azorius", "Control"),
+            ("Grixis", "Tempo"), ("Delver", "Tempo")]
+    assert asked == []
+
+
+# How a Usage card is laid out: the table, the box and the card, each heading on
+# show, the line under each name, the bars and the pie, and what a row under the
+# pointer is filled with.
+_USAGE_LAID_OUT = """() => {
+    const box = selector => { const r = document.querySelector(selector).getBoundingClientRect();
+      return {left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width}; };
+    const table = document.querySelector('.usage-table');
+    const shown = el => el.getBoundingClientRect().width > 0;
+    const pie = document.querySelector('.usage .spec-pie');
+    return {
+      table: box('.usage-table'), classes: box('.usage .spec-classes'), card: box('.usage'),
+      headings: [...table.tHead.rows[0].cells].filter(shown).map(th => {
+        const r = th.getBoundingClientRect();
+        return {said: th.innerText.trim(), top: r.top, width: r.width,
+                fits: th.scrollWidth <= th.clientWidth}; }),
+      under: [...table.querySelectorAll('tbody .sub')].map(sub => {
+        const r = sub.getBoundingClientRect();
+        const name = sub.parentNode.firstChild;
+        const above = document.createRange(); above.selectNode(name);
+        return r.height > 0
+          ? [sub.textContent, r.top >= above.getBoundingClientRect().bottom - 1] : null; }),
+      bars: [...document.querySelectorAll('.usage .spec-bar i')].map(bar => [
+        bar.getBoundingClientRect().width / bar.parentNode.getBoundingClientRect().width,
+        getComputedStyle(bar).backgroundColor]),
+      counts: [...new Set([...document.querySelectorAll('.usage .spec-bars > span:nth-child(3n)')]
+        .map(count => getComputedStyle(count).color))],
+      slices: pie ? [...pie.querySelectorAll('path')].map(path => getComputedStyle(path).fill)
+                  : null,
+      marks: document.querySelectorAll('.usage .key-dot, .usage .spec-strip').length,
+      fills: [...new Set([...table.querySelectorAll('tr, td')]
+        .map(el => getComputedStyle(el).backgroundColor))],
+      sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    }; }"""
+
+
+@pytest.mark.parametrize("width", list(shots.VIEWPORTS))
+def test_the_usage_table_sits_beside_its_box_and_on_a_phone_over_it_with_the_class_under_the_name(
+    chromium, width
+):
+    # From 900px the box of broad classes is beside the table, and the table has its
+    # five columns. On a phone the box is under the table, the "Broad class" column
+    # goes, and each archetype's class is a line under its name. Nothing scrolls
+    # sideways at any width, and every heading is whole on one line, the one sorted
+    # by with its arrow (at 390px "Running it" ran 21px past its column).
+    with _card_of(chromium, _usage_markup(), width, STANDINGS_JS) as page:
+        if width != "phone":
+            page.locator(".usage-table tbody tr").first.hover()
+            page.wait_for_timeout(200)
+        read = page.evaluate(_USAGE_LAID_OUT)
+        sorted_by = {}
+        for heading in read["headings"]:
+            page.locator(".usage-table th button", has_text=heading["said"].title()).or_(
+                page.locator(".usage-table th button", has_text=heading["said"].capitalize())
+            ).first.click()
+            sorted_by[heading["said"]] = page.evaluate(_USAGE_LAID_OUT)["headings"]
+
+    table, box, card = read["table"], read["classes"], read["card"]
+    headings = read["headings"]
+    assert all(heading["fits"] for heading in headings), headings
+    for pressed, then in sorted_by.items():
+        assert all(heading["fits"] for heading in then), (pressed, then)
+    assert len({round(heading["top"]) for heading in headings}) == 1
+    if width == "phone":
+        assert [heading["said"] for heading in headings] == [
+            "ARCHETYPE", "RUNNING IT", "DECKS", "SHARE"]
+        assert read["under"] == [["Tempo", True], ["Control", True], ["Tempo", True],
+                                 ["Aggro", True], ["Control", True]]
+        assert box["top"] >= table["bottom"]
+        assert box["width"] == pytest.approx(card["width"], abs=1)
+        assert table["width"] == pytest.approx(card["width"], abs=1)
+        # Room for a word of the name beside three columns of numbers.
+        assert headings[0]["width"] >= 100
+    else:
+        assert [heading["said"] for heading in headings] == [
+            "ARCHETYPE", "BROAD CLASS", "RUNNING IT", "DECKS", "SHARE"]
+        assert read["under"] == [None] * 5
+        assert box["left"] >= table["right"] and box["top"] < table["bottom"]
+        assert box["width"] == pytest.approx(320, abs=1)
+        assert box["right"] == pytest.approx(card["right"], abs=1)
+    # The four classes holding most in four steps of the violet and the other two
+    # grey: six bars, each as long as its share of the 279 decks, and five slices,
+    # a bar in its slice's colour. A bar's count is in the main ink.
+    steps = [_rgb(step) for step in palette.CARD_CLASS_STEPS]
+    grey = _rgb(TOKENS["text-mute"])
+    assert [fill for _, fill in read["bars"]] == steps + [grey, grey]
+    assert [share for share, _ in read["bars"]] == pytest.approx(
+        [150 / 279, 60 / 279, 30 / 279, 20 / 279, 12 / 279, 7 / 279], abs=0.01)
+    assert read["slices"] == steps + [grey]
+    assert read["counts"] == [_rgb(TOKENS["text"])]
+    # No swatch and no strip, and a row under the pointer is filled with nothing.
+    assert read["marks"] == 0
+    assert read["fills"] == ["rgba(0, 0, 0, 0)"]
+    assert read["sideways"] <= 0
+
+
+def test_the_usage_box_goes_under_the_table_below_900px(chromium):
+    with _card_of(chromium, _usage_markup(), script=STANDINGS_JS) as page:
+        def at(width: int) -> dict:
+            page.set_viewport_size({"width": width, "height": 900})
+            page.wait_for_timeout(300)
+            return page.evaluate(_USAGE_LAID_OUT)
+
+        beside, under = at(900), at(899)
+
+    assert beside["classes"]["left"] >= beside["table"]["right"]
+    assert under["classes"]["top"] >= under["table"]["bottom"]
+    assert beside["sideways"] <= 0 and under["sideways"] <= 0
+
+
+@pytest.mark.parametrize("width", ["phone", "desktop"])
+def test_a_card_no_archetype_runs_on_the_board_picked_says_so_on_its_usage_card(
+    chromium, explorer, width
+):
+    # The suite's Brainstorm is in three main boards and no side board. On the side
+    # board its Usage card keeps its title and says the one line, with no table and
+    # no box, the adoption card still follows it, and the page raises no error.
+    page = _loaded(chromium, explorer, width)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(error))
+    try:
+        shots.tab(page, "Cards")
+        shots.pick(page, "Card", CARD)
+        _card_titled(page, "Adoption over time").wait_for(timeout=20_000)
+        listed = _usage_names(page)
+        shots.chip(page, "Board", "Side")
+        card = _card_titled(page, "Usage")
+        card.locator(".t-state").wait_for(timeout=20_000)
+        said = [line.strip() for line in card.inner_text().split("\n") if line.strip()]
+        read = page.evaluate(_PAGE_FROM_THE_TOP)
+        within = card.locator("table, .spec-classes").count()
+    finally:
+        page.close()
+
+    assert listed == ["Grixis", "Storm"]
+    assert said == ["Usage", "How this is measured",
+                    "No archetype runs it under these filters."]
+    assert within == 0
+    assert read["order"] == [*_HEAD, "Usage", "Adoption over time"]
+    assert read["sideways"] <= 0
+    assert not errors
+
+
+def _usage_on_record(card: str) -> tuple[int, list[tuple[str, int, int]]]:
+    """A card's usage on the real record, read off the graph's raw rows: how many
+    archetypes run it on either board, and the ones the table lists as it opens,
+    each with the decks of it running the card and the decks it has."""
+    conn = open_for_reading(artifact_path())
+    canon = card.lower()
+    totals = dict(rows(conn.execute(
+        "MATCH (a:Archetype)<-[:HAS_ARCHETYPE {isPrimary: true}]-(d:Deck) "
+        "RETURN a.tag, count(DISTINCT d)")))
+    running = list(rows(conn.execute(
+        "MATCH (a:Archetype)<-[:HAS_ARCHETYPE {isPrimary: true}]-(d:Deck)"
+        "-[:CONTAINS]->(:Card {canon: $canon}) RETURN a.tag, a.name, count(DISTINCT d)",
+        {"canon": canon})))
+    [(decks,)] = rows(conn.execute(
+        "MATCH (d:Deck)-[:CONTAINS]->(:Card {canon: $canon}) RETURN count(DISTINCT d)",
+        {"canon": canon}))
+    listed = sorted(
+        ((name, run, totals[tag]) for tag, name, run in running
+         if run >= 5 or run / totals[tag] >= 0.25 or run >= decks / 10),
+        key=lambda row: (-row[1], -row[1] / row[2], row[0]))
+    return len(running), listed
+
+
+@pytest.mark.parametrize("width", ["phone", "desktop"])
+def test_a_staples_usage_card_lists_sorts_and_opens_an_archetype_on_the_real_record(
+    chromium, record, width
+):
+    # The page itself, for the acceptance script's card, which over thirty
+    # archetypes run: the overview is its head, the Usage card and the adoption
+    # card. The table lists the archetypes the three clauses keep, worked out here
+    # from the graph's raw rows, and fewer than the tile counts. A press on Share
+    # sorts them by the share itself. An archetype's name opens its page.
+    on_record, expected = _usage_on_record(shots.CARD)
+    assert 5 < len(expected) < on_record
+    page = _loaded(chromium, record, width)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(error))
+    try:
+        shots.tab(page, "Cards")
+        shots.pick(page, "Card", shots.CARD)
+        card = _card_titled(page, "Usage")
+        card.locator(".usage-table").wait_for(timeout=30_000)
+        _card_titled(page, "Adoption over time").wait_for(timeout=30_000)
+        read = page.evaluate(_PAGE_FROM_THE_TOP)
+        drawn = page.evaluate(_OVERVIEW_GRAPHS)
+        tile = page.locator(".tile", has_text="Archetypes running it").locator(
+            "visible=true").locator(".tile-value").inner_text()
+        opened = page.evaluate(_USAGE_TABLE)
+        share = card.locator(".usage-table th button", has_text="Share")
+        share.scroll_into_view_if_needed()
+        (share.tap if width == "phone" else share.click)()
+        by_share = page.evaluate(_USAGE_TABLE)
+        sideways = _sideways_scroll(page)
+        address = _marked(page)
+        name = card.locator(".usage-table a[data-opens=archetype]").first
+        archetype = name.inner_text()
+        name.click()
+        _assert_opened(page, "Archetypes", archetype, address)
+    finally:
+        page.close()
+
+    assert not errors
+    assert read["order"] == [*_HEAD, "Usage", "Adoption over time"]
+    assert drawn == {"graphs": 0, "named": False}
+    assert tile.startswith(f"{on_record} (")
+    assert [(row[0], row[-3], row[-2]) for row in opened["rows"]] == [
+        (name, f"{run:,}", f"{total:,}") for name, run, total in expected]
+    assert [row[-1] for row in opened["rows"]] == [
+        numfmt.share(run / total) for _, run, total in expected]
+    assert by_share["sorted"] == [["Share", "descending", "↓"]]
+    # Level shares keep the order the table opened in, which the sort here keeps too.
+    assert [row[0] for row in by_share["rows"]] == [
+        name for name, _, _ in sorted(expected, key=lambda row: -row[1] / row[2])]
     assert sideways <= 0
 

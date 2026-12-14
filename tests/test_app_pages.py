@@ -9,6 +9,7 @@ own files, and on the real record to a second, independent reading.
 import html
 import json
 import re
+from collections import Counter
 from datetime import datetime, timedelta
 
 import pytest
@@ -18,7 +19,6 @@ from graph7ph.app import (
     AtMajors,
     _at_majors,
     Pages,
-    _archetype_card,
     _archetype_pair_tiles,
     _example_archetypes,
     _archetype_tiles,
@@ -42,6 +42,7 @@ from graph7ph.app import (
     _share_list,
     _specialisation_card,
     _trend_figure,
+    _usage_card,
     build_app,
 )
 from graph7ph.build import build_graph
@@ -54,6 +55,7 @@ from graph7ph.query import (
     PilotDeck,
     Subgraph,
     archetypes_on_record,
+    card_classes,
     card_cooccurrence_subgraph,
     card_deck_counts,
     card_usage_subgraph,
@@ -1306,7 +1308,8 @@ def test_a_cards_tiles_are_its_adoption_its_change_its_decks_and_its_archetypes(
     assert archetypes_on_record(conn) == 2
 
     tiles = _card_tiles(card_usage_subgraph(conn, "daze"),
-                        card_adoption_over_time(conn, "daze"), archetypes_on_record(conn))
+                        card_adoption_over_time(conn, "daze"), archetypes_on_record(conn),
+                        card_classes(conn, "daze"))
 
     assert _facts(tiles) == [
         ("Adoption in 2025", "67%", "2 / 3 decks"),
@@ -1327,7 +1330,7 @@ _A_CARD = Subgraph(nodes=[Node("card:x", "X (5% of meta)", "Card", decks=50, tot
 
 def test_a_cards_change_is_the_latest_years_share_less_the_year_befores():
     tiles = _card_tiles(_A_CARD, _adoption((2024, 1, 100), (2025, 3181, 10000),
-                                           (2026, 3412, 10000)), 40)
+                                           (2026, 3412, 10000)), 40, {})
 
     assert _facts(tiles)[:2] == [
         ("Adoption in 2026", "34%", "3,412 / 10,000 decks"),
@@ -1335,77 +1338,342 @@ def test_a_cards_change_is_the_latest_years_share_less_the_year_befores():
     ]
 
 
-def test_a_cards_archetypes_are_listed_by_share_under_their_broad_class(
-    tmp_path, snapshot_dir, built_graph
-):
-    # The fixture's Brainstorm is in all three decks: the one Storm deck (combo) and
-    # both Grixis decks (tempo). Each broad class heads its archetypes and states its
-    # own share, as the usage graph's two tiers do.
-    usage = card_usage_subgraph(built_graph(tmp_path, snapshot_dir), "brainstorm")
+# --- A card's Usage card (issue #432) ---
 
-    card = _archetype_card(usage)
 
-    header = re.findall(r"<th(?: [^>]*)?>(.*?)</th>", card.split("<tbody>")[0])
-    assert header == ["Archetype", "Decks running it", "Share"]
-    # Both classes run it in every deck, so the larger one leads: tempo's two decks
-    # ahead of combo's one.
-    assert _table_rows(card) == [
-        ["Tempo", "2 / 2", "100%"],
-        ["Grixis", "2 / 2", "100%"],
-        ["Combo", "1 / 1", "100%"],
-        ["Storm", "1 / 1", "100%"],
+def _usage_graph(decks: int, classes: dict[str, tuple[int, int]],
+                 archetypes: list[tuple[str, str, int, int]], on_record: int = 10_000,
+                 ) -> Subgraph:
+    """A usage query's result written by hand: the card in ``decks`` decks of
+    ``on_record``, each broad class with the decks of it running the card and the
+    decks it has, and each archetype as its name, the class it is drawn under, the
+    decks of it running the card and the decks it has."""
+    nodes = [Node("card:x", "X", "Card", decks=decks, total_decks=on_record)]
+    edges = []
+    for name, (run, total) in classes.items():
+        nodes.append(Node(f"macro:{name}", name, "Macro"))
+        edges.append(Edge("card:x", f"macro:{name}", "", decks=run, total_decks=total))
+    for name, klass, run, total in archetypes:
+        tag = name.lower().replace(" ", "-")
+        nodes.append(Node(f"arch:{tag}", name, "Archetype"))
+        edges.append(Edge(f"macro:{klass}", f"arch:{tag}", "", decks=run, total_decks=total))
+    return Subgraph(nodes=nodes, edges=edges)
+
+
+def _usage_card_of(usage: Subgraph, pages: Pages = Pages()) -> str:
+    """The Usage card of a graph written by hand, with the decks running the card
+    counted by class as the graph's own classes state them. The record's own count
+    is another query's (``card_classes``), which a test of the box hands over."""
+    card = usage.nodes[0]
+    return _usage_card(usage, {names: edge.decks for edge in usage.edges
+                               if edge.source == card.id
+                               for names in [edge.target.partition(":")[2]]}, pages)
+
+
+def _usage_table(card: str) -> dict:
+    """A Usage card's table: its headings, the one a row is sorted by, and each row
+    as a reader is shown its cells, as what each cell sorts by, and as the line
+    under its name on a phone."""
+    head, body = card.split("<tbody>")
+    body = body.split("</tbody>")[0]
+    rows = [re.findall(r"<td([^>]*)>(.*?)</td>", row)
+            for row in re.findall(r"<tr[^>]*>(.*?)</tr>", body)]
+    return {
+        "headings": [_said(heading) for heading in re.findall(r"<th[^>]*>(.*?)</th>", head)],
+        "sorted": [(_said(said), _attributes(opening)["aria-sort"]) for opening, said
+                   in re.findall(r"<th([^>]*)>(.*?)</th>", head) if "aria-sort" in opening],
+        "rows": [[_said(re.sub(r"<span class='sub'>.*?</span>", "", cell))
+                  for _, cell in row] for row in rows],
+        "keys": [[_attributes(opening)["data-v"] for opening, _ in row] for row in rows],
+        "under": [re.search(r"<span class='sub'>(.*?)</span>", row[0][1])[1] for row in rows],
+    }
+
+
+def test_a_usage_row_is_an_archetype_its_broad_class_and_one_number_a_column():
+    # Worked by hand. X is in 40 decks: 31 tempo and 9 control.
+    #   Grixis       12 of its 120 decks   10%      tempo
+    #   Delver <UR>   9 of its 20          45%      tempo
+    #   Blue Moon     9 of its 90          10%      control
+    #   Aggro Loam    5 of its 50          10%      tempo
+    #   Zoo           5 of its 50          10%      tempo
+    # The most decks running it first. Delver and Blue Moon are level at 9, so the
+    # larger share leads, and Aggro Loam and Zoo are level on both, so the name does.
+    usage = _usage_graph(
+        40, {"tempo": (31, 500), "control": (9, 300)},
+        [("Zoo", "tempo", 5, 50), ("Blue Moon", "control", 9, 90),
+         ("Grixis", "tempo", 12, 120), ("Aggro Loam", "tempo", 5, 50),
+         ("Delver <UR>", "tempo", 9, 20)])
+
+    table = _usage_table(_usage_card_of(usage))
+
+    assert table["headings"] == ["Archetype", "Broad class", "Running it", "Decks", "Share"]
+    assert table["rows"] == [
+        ["Grixis", "Tempo", "12", "120", "10%"],
+        ["Delver <UR>", "Tempo", "9", "20", "45%"],
+        ["Blue Moon", "Control", "9", "90", "10%"],
+        ["Aggro Loam", "Tempo", "5", "50", "10%"],
+        ["Zoo", "Tempo", "5", "50", "10%"],
     ]
-    assert card.count("class='group'") == 2  # the two broad classes head their rows
-    assert "<span class='figure'>2</span> archetypes run it" in card
+    # On a phone the class's column goes, and the class is the line under the name.
+    assert table["under"] == ["Tempo", "Tempo", "Control", "Tempo", "Tempo"]
+    # The heading the table opens sorted by says so, and which way.
+    assert table["sorted"] == [("Running it", "descending")]
 
 
-def test_an_archetype_row_is_the_usage_graphs_own_edge_written_as_a_share():
-    # The two numbers an edge carries, and their share in the app's one form for a
-    # share (§4), worked off the counts and not read off the label: 9 of 120 is 7.5%,
-    # written 8%, and 1 of 380 is 0.26%, kept to two decimals under 1%.
-    usage = Subgraph(
-        nodes=[Node("card:x", "X (1% of meta)", "Card", decks=10, total_decks=1000),
-               Node("macro:tempo", "tempo", "Macro"),
-               Node("arch:grixis", "Grixis", "Archetype"),
-               Node("arch:delver", "Delver <UR>", "Archetype")],
-        edges=[Edge("card:x", "macro:tempo", "2%", decks=10, total_decks=500),
-               Edge("macro:tempo", "arch:grixis", "8%", decks=9, total_decks=120),
-               Edge("macro:tempo", "arch:delver", "<1%", decks=1, total_decks=380)],
-    )
+def test_a_usage_cell_says_what_a_heading_sorts_it_by_and_the_share_is_unrounded():
+    # A heading sorts in the page, by what each cell states. 169 of 1,000 is 16.9%
+    # and 43 of 250 is 17.2%: both are written 17%, and Small sorts over Big on
+    # Share all the same. A name sorts whatever its capitals.
+    usage = _usage_graph(
+        212, {"tempo": (212, 1250)},
+        [("Big", "tempo", 169, 1000), ("small", "tempo", 43, 250)])
 
-    assert _table_rows(_archetype_card(usage)) == [
-        ["Tempo", "10 / 500", "2%"],
-        ["Grixis", "9 / 120", "8%"],
-        ["Delver &lt;UR&gt;", "1 / 380", "0.26%"],
-    ]
+    card = _usage_card_of(usage)
+    table = _usage_table(card)
 
-
-def test_archetypes_are_listed_by_their_exact_share_not_the_graphs_rounded_order():
-    # The usage graph orders on the share as written and then on the larger
-    # archetype, so it holds 16.9% (a 1,000-deck archetype) ahead of 17.2% (a 250-deck
-    # one): both are written 17%. The table sorts on the exact share.
-    usage = Subgraph(
-        nodes=[Node("card:x", "X", "Card", decks=212, total_decks=5000),
-               Node("macro:tempo", "tempo", "Macro"),
-               Node("arch:big", "Big", "Archetype"),
-               Node("arch:small", "Small", "Archetype")],
-        edges=[Edge("card:x", "macro:tempo", "17%", decks=212, total_decks=1250),
-               Edge("macro:tempo", "arch:big", "17%", decks=169, total_decks=1000),
-               Edge("macro:tempo", "arch:small", "17%", decks=43, total_decks=250)],
-    )
-
-    assert [row[0] + " " + row[2] for row in _table_rows(_archetype_card(usage))[1:]] == [
-        "Small 17%", "Big 17%"]
+    assert [row[4] for row in table["rows"]] == ["17%", "17%"]
+    assert table["keys"] == [["big", "tempo", "169", "1000", "0.169"],
+                             ["small", "tempo", "43", "250", "0.172"]]
+    # A row says its place as the table opens, which rows level on a column keep.
+    assert re.findall(r"<tr data-at='(\d+)'>", card) == ["0", "1"]
+    # A number sorts from the largest on a first press, and a name from A.
+    assert [(_attributes(opening)["data-sort"], _attributes(opening)["data-first"])
+            for opening in re.findall(r"<th( [^>]*)>", card)] == [
+        ("text", "low"), ("text", "low"), ("num", "high"), ("num", "high"), ("num", "high")]
 
 
-def test_a_card_no_archetype_runs_gets_a_line_not_an_empty_table():
-    # A card filtered to a board no deck runs it in: the usage graph is the card alone.
-    card = _archetype_card(Subgraph(
+def _usage_listed(usage: Subgraph) -> list[str]:
+    """The archetypes a Usage card's table lists, in the order it opens in."""
+    return [row[0] for row in _usage_table(_usage_card_of(usage))["rows"]]
+
+
+def test_an_archetype_with_five_decks_running_the_card_is_listed_and_one_with_four_is_not():
+    # Issue #432, the first of the three clauses, each row worked by hand. X is in
+    # 100 decks, so a tenth of them is 10 and no row here reaches it.
+    #   Staple        86 of 200   43%   listed on every clause
+    #   Five           5 of 100    5%   listed: 5 decks, and under a quarter
+    #   Four           4 of 100    4%   not listed: under all three
+    usage = _usage_graph(
+        100, {"control": (86, 300), "tempo": (14, 400)},
+        [("Four", "tempo", 4, 100), ("Five", "tempo", 5, 100),
+         ("Staple", "control", 86, 200), ("Rest", "tempo", 5, 20)])
+
+    assert _usage_listed(usage) == ["Staple", "Rest", "Five"]
+
+
+def test_an_archetype_with_a_quarter_of_its_decks_running_the_card_is_listed():
+    # The second clause. X is in 100 decks again, so a tenth is 10.
+    #   Staple        91 of 200         listed on every clause
+    #   Quarter        1 of 4    25%    listed: a quarter exactly, on 1 deck
+    #   Short          4 of 17   23.5%  not listed: the nearest under a quarter that
+    #                                   4 decks can be, and under the other two
+    #   Fifth          4 of 20   20%    not listed
+    usage = _usage_graph(
+        100, {"control": (91, 300), "tempo": (9, 400)},
+        [("Short", "tempo", 4, 17), ("Quarter", "tempo", 1, 4),
+         ("Staple", "control", 91, 200), ("Fifth", "tempo", 4, 20)])
+
+    assert _usage_listed(usage) == ["Staple", "Quarter"]
+
+
+def test_an_archetype_holding_a_tenth_of_the_cards_decks_is_listed():
+    # The third clause, which is what lists a card in few decks at all. Hold is
+    # 4 of its 100 decks, 4%: under 5 decks and under a quarter.
+    #   X in 40 decks: Hold's 4 are a tenth of them exactly, so it is listed.
+    #   X in 41 decks: a tenth is 4.1, and it is not.
+    # Three is 3 of its 100 and is listed in neither.
+    at_a_tenth = _usage_graph(
+        40, {"control": (33, 300), "tempo": (7, 400)},
+        [("Hold", "tempo", 4, 100), ("Three", "tempo", 3, 100),
+         ("Staple", "control", 33, 200)])
+    under_it = _usage_graph(
+        41, {"control": (34, 300), "tempo": (7, 400)},
+        [("Hold", "tempo", 4, 100), ("Three", "tempo", 3, 100),
+         ("Staple", "control", 34, 200)])
+
+    assert _usage_listed(at_a_tenth) == ["Staple", "Hold"]
+    assert _usage_listed(under_it) == ["Staple"]
+
+
+def test_the_archetypes_tile_counts_every_archetype_and_the_table_lists_some():
+    # The owner's ruling on #401: an archetype left out of the table is still one
+    # of the archetypes running the card. Four run X here and the table lists two.
+    usage = _usage_graph(
+        100, {"control": (91, 300), "tempo": (9, 400)},
+        [("Short", "tempo", 4, 17), ("Quarter", "tempo", 1, 4),
+         ("Staple", "control", 91, 200), ("Fifth", "tempo", 4, 20)])
+
+    tile = _card_tiles(usage, _adoption((2026, 100, 10_000)), 40,
+                       {"control": 91, "tempo": 9})[3]
+
+    assert (tile.label, tile.value) == ("Archetypes running it", "4 (10%)")
+    assert len(_usage_listed(usage)) == 2
+
+
+# The four steps of violet a card's broad classes take, the class holding most of
+# its decks the fullest, and the grey every class past the fourth shares.
+_FOUR_VIOLETS = ["#9085e9", "#8379d1", "#766cba", "#6960a2"]
+
+
+def test_the_archetypes_tile_counts_the_broad_classes_the_box_draws():
+    # The tile said "in 1 broad class" over a box of two bars: it counted the classes
+    # an archetype is drawn under, and the box counts each deck under its own. On
+    # the 2026-12 record the two differed for 1,394 of 5,610 cards. One archetype
+    # here, drawn under tempo, with 6 of its 8 decks running the card tempo and 2
+    # control: the tile counts the two classes the box draws.
+    usage = _usage_graph(8, {"tempo": (8, 50)}, [("Delver", "tempo", 8, 20)])
+    classes = {"tempo": 6, "control": 2}
+
+    tile = _card_tiles(usage, _adoption((2026, 100, 10_000)), 40, classes)[3]
+
+    assert (tile.value, tile.note) == ("1 (3%)", "of 40 on record, in 2 broad classes")
+    assert [name for name, *_ in _class_box(_usage_card(usage, classes))["bars"]] == [
+        "Tempo", "Control"]
+
+
+def test_the_box_cuts_the_decks_running_the_card_by_broad_class_as_bars_and_a_pie():
+    # Worked by hand: X is in 100 decks, 50 of them control, 20 tempo, 12 midrange
+    # and 6 each of aggro, combo and ramp. One figure throughout: a bar is its
+    # class's count and its share of the 100, and so is its slice, in its colour.
+    # The four classes holding most take the four violets, the name deciding
+    # between the three at 6, and the other two are grey: two bars, and one slice
+    # of their 12 decks.
+    #
+    # A deck is counted under its own class, so the counts are not the graph's:
+    # Staple is drawn under control with 62 decks running X, 12 of which are
+    # midrange decks, and no archetype is drawn under midrange or ramp at all.
+    usage = _usage_graph(
+        100,
+        {"combo": (6, 400), "tempo": (20, 500), "aggro": (6, 300), "control": (50, 1000)},
+        [("Staple", "control", 62, 200), ("Delver", "tempo", 20, 100),
+         ("Zoo", "aggro", 6, 100), ("Storm", "combo", 12, 100)])
+    classes = {"ramp": 6, "combo": 6, "tempo": 20, "aggro": 6, "control": 50, "midrange": 12}
+
+    card = _usage_card(usage, classes)
+    box = _class_box(card)
+
+    assert box["eyebrow"] == "By broad class"
+    assert box["said"] == "[50 of 100] decks running it are control."
+    assert box["bars"] == [
+        ("Control", _FOUR_VIOLETS[0], 0.5, "50 (50%)"),
+        ("Tempo", _FOUR_VIOLETS[1], 0.2, "20 (20%)"),
+        ("Midrange", _FOUR_VIOLETS[2], 0.12, "12 (12%)"),
+        ("Aggro", _FOUR_VIOLETS[3], 0.06, "6 (6%)"),
+        ("Combo", _GREY, 0.06, "6 (6%)"), ("Ramp", _GREY, 0.06, "6 (6%)")]
+    assert [(fill, said) for _, fill, said in box["slices"]] == [
+        (_FOUR_VIOLETS[0], "Control, 50 of 100 decks running it"),
+        (_FOUR_VIOLETS[1], "Tempo, 20 of 100 decks running it"),
+        (_FOUR_VIOLETS[2], "Midrange, 12 of 100 decks running it"),
+        (_FOUR_VIOLETS[3], "Aggro, 6 of 100 decks running it"),
+        (_GREY, "2 others, 12 of 100 decks running it")]
+    assert sorted(box["names"]) == ["2 others", "Aggro", "Control", "Midrange", "Tempo"]
+    # Half the decks: the first slice runs from twelve o'clock to six.
+    assert box["slices"][0][0] == "M0 0 L0.0000 -1.0000 A1 1 0 0 1 0.0000 1.0000 Z"
+    assert "aria-label='Decks running it, by broad class'" in card
+    assert "events" not in card.lower()
+    # The table's class is still the one the archetype is drawn under.
+    assert _usage_table(card)["rows"][0] == ["Staple", "Control", "62", "200", "31%"]
+
+
+def test_a_card_in_four_broad_classes_has_no_grey_slice_and_one_in_a_single_class_no_pie():
+    # Four classes: a violet each, and nothing left over to share a grey slice.
+    four = _class_box(_usage_card_of(_usage_graph(
+        10, {"tempo": (4, 50), "combo": (3, 50), "aggro": (2, 50), "ramp": (1, 50)},
+        [("Delver", "tempo", 4, 10), ("Storm", "combo", 3, 10), ("Zoo", "aggro", 2, 10),
+         ("Tron", "ramp", 1, 10)])))
+    assert [fill for _, fill, _ in four["slices"]] == _FOUR_VIOLETS
+    assert [fill for _, fill, _, _ in four["bars"]] == _FOUR_VIOLETS
+    assert sorted(four["names"]) == ["Aggro", "Combo", "Ramp", "Tempo"]
+
+    # One class would be a disc: the sentence and the bar, and no pie.
+    card = _usage_card_of(_usage_graph(
+        7, {"tempo": (7, 50)}, [("Delver", "tempo", 4, 10), ("Grixis", "tempo", 3, 10)]))
+    one = _class_box(card)
+    assert (one["said"], one["bars"]) == (
+        "[7 of 7] decks running it are tempo.", [("Tempo", _FOUR_VIOLETS[0], 1.0, "7 (100%)")])
+    assert "spec-pie" not in card and not one["slices"]
+
+
+def test_a_usage_card_is_its_title_the_way_to_how_it_is_measured_and_no_caption():
+    # Issue #432: nothing on the card explains the table, the bars or the pie. The
+    # one sentence on it is the box's own figure, and the FAQ holds the rest.
+    card = _usage_card_of(_usage_graph(
+        7, {"tempo": (7, 50)}, [("Delver", "tempo", 4, 10), ("Grixis", "tempo", 3, 10)]))
+
+    head, rest = card.split("<div class='spec-split'>")
+    assert head == ("<div class='usage'><div class='titled'><div class='t-result-title'>"
+                    "Usage</div><a class='measured' href='#faq-usage'>How this is measured"
+                    "</a></div>")
+    assert re.findall(r"<div class='caption'>(.*?)</div>", rest) == [
+        "<span class='figure'>7 of 7</span> decks running it are tempo."]
+
+
+def test_an_archetype_in_the_usage_table_is_the_way_to_its_page_where_it_has_one():
+    usage = _usage_graph(
+        7, {"tempo": (7, 50)}, [("Delver", "tempo", 4, 10), ("Soul Sisters", "tempo", 3, 10)])
+
+    card = _usage_card_of(usage, Pages(archetypes={"delver": "Delver"}))
+
+    assert _opened(card) == [("archetype", "delver", "Delver")]
+    # An archetype with no page is in the muted ink, as everywhere else.
+    assert "<span class='no-page'>Soul Sisters</span>" in card
+
+
+def test_a_card_no_archetype_runs_has_its_title_and_one_line():
+    # A card under a board no deck runs it on: the usage query hands back the card
+    # alone. The card keeps its title and says so, with no table and no box.
+    card = _usage_card(Subgraph(
         nodes=[Node("card:x", "X (0% of meta)", "Card", decks=0, total_decks=1000)],
-        edges=[],
-    ))
+        edges=[]), {})
 
-    assert "<table" not in card and "No archetype runs it" in card
+    assert "<div class='t-result-title'>Usage</div>" in card
+    assert _said(card.split("</a></div>")[1]) == "No archetype runs it under these filters."
+    assert "<table" not in card and "spec-classes" not in card
+
+
+def test_the_usage_table_lists_by_the_counts_under_the_board_picked(tmp_path, built_graph):
+    # The board control scopes the counts the three clauses read. A record written
+    # by hand: 60 Azorius decks all run X in the main, and of the 40 Rakdos decks 2
+    # run it in the main and 3 others in the side.
+    #   Either board: X is in 65 decks. Rakdos 5 of 40, listed on its 5 decks.
+    #   Main: X is in 62. Rakdos 2 of 40 is 5%, and a tenth of 62 is 6.2: not listed.
+    #   Side: X is in 3, all Rakdos, so its 3 of 40 are every deck running it: listed.
+    from test_query import _write_snapshot
+
+    boards = [{"m": ["x"]}] * 2 + [{"s": ["x"]}] * 3 + [{}] * 35
+    decks = [
+        {"id": f"a{i}", "tag": "azorius", "norm": 0.0, "macro": "control",
+         "pilot": f"pa{i}", "m": ["x", f"pad-a{i}"]} for i in range(60)
+    ] + [
+        {"id": f"r{i}", "tag": "rakdos", "norm": 0.0, "macro": "aggro", "pilot": f"pr{i}",
+         "m": [*board.get("m", []), f"pad-r{i}"], "s": board.get("s", [])}
+        for i, board in enumerate(boards)
+    ]
+    _write_snapshot(tmp_path, decks, ["x", *(f"pad-a{i}" for i in range(60)),
+                                      *(f"pad-r{i}" for i in range(40))])
+    conn = built_graph(tmp_path, tmp_path)
+
+    def card(board):
+        return _usage_card(card_usage_subgraph(conn, "x", board),
+                           card_classes(conn, "x", board))
+
+    def listed(board):
+        return [row[0] for row in _usage_table(card(board))["rows"]]
+
+    assert listed(None) == ["Azorius", "Rakdos"]
+    assert listed("Main") == ["Azorius"]
+    assert listed("Side") == ["Rakdos"]
+    # On the main board the tile still counts both archetypes.
+    main = card_usage_subgraph(conn, "x", "Main")
+    assert _card_tiles(main, card_adoption_over_time(conn, "x", "Main"), 2,
+                       card_classes(conn, "x", "Main"))[3].value == "2 (100%)"
+    assert _usage_table(card("Main"))["rows"] == [["Azorius", "Control", "60", "60", "100%"]]
+    # The box is scoped with the table: the 62 decks running it in the main, and
+    # in the side the 3 Rakdos decks alone.
+    assert _class_box(card("Main"))["bars"] == [
+        ("Control", _FOUR_VIOLETS[0], 0.9677, "60 (97%)"),
+        ("Aggro", _FOUR_VIOLETS[1], 0.0323, "2 (3%)")]
+    assert _class_box(card("Side"))["said"] == "[3 of 3] decks running it are aggro."
 
 
 def _package(*partners: tuple[str, int], decks: int = 1560) -> Subgraph:
@@ -1485,14 +1753,6 @@ def test_a_card_with_nothing_beside_it_gets_a_line_not_an_empty_table():
     assert "<table" not in apart and "No card to list" in apart
 
 
-def _archetype_rows(card: str) -> list[tuple[str, ...]]:
-    """The archetype table's archetype rows, past the lines that head each class."""
-    if "<tbody>" not in card:
-        return []
-    return [tuple(html.unescape(cell) for cell in re.findall(r"<td[^>]*>(.*?)</td>", row))
-            for row in re.findall(r"<tr>(.*?)</tr>", card.split("<tbody>")[1])]
-
-
 def _real_cards(conn) -> list[str]:
     """A spread of the real record's cards: the thirty in the most decks, then every
     fortieth of the rest that any deck runs."""
@@ -1504,9 +1764,10 @@ def _real_cards(conn) -> list[str]:
 def test_a_cards_tiles_lists_and_pictures_agree_on_the_real_record(live_graph):
     # The card page's figures against readings they are not built from: the Decks
     # tile (the usage query's card node) against the adoption chart's own counts,
-    # the archetype tile and every row of the archetype table against the graph's
-    # raw rows, and the played-with list's denominator against the Decks tile. Under
-    # each board filter, since a filter scopes every one of them.
+    # the archetype tile, every row of the Usage table and every bar of its box
+    # against the graph's raw rows, and the played-with list's denominator against
+    # the Decks tile. Under each board filter, since a filter scopes every one of
+    # them.
     conn = live_graph
     totals = dict(rows(conn.execute(
         "MATCH (a:Archetype)<-[:HAS_ARCHETYPE {isPrimary: true}]-(d:Deck) "
@@ -1522,7 +1783,8 @@ def test_a_cards_tiles_lists_and_pictures_agree_on_the_real_record(live_graph):
         for board in (None, "Main", "Side"):
             usage = card_usage_subgraph(conn, canon, board)
             adoption = card_adoption_over_time(conn, canon, board)
-            _, _, decks, archetypes = _card_tiles(usage, adoption, len(totals))
+            classes = card_classes(conn, canon, board)
+            _, _, decks, archetypes = _card_tiles(usage, adoption, len(totals), classes)
             where = (canon, board)
 
             counted = sum(cell.count for cell in adoption.cells)
@@ -1537,15 +1799,54 @@ def test_a_cards_tiles_lists_and_pictures_agree_on_the_real_record(live_graph):
             )))
             assert archetypes.value == (
                 f"{len(running):,} ({numfmt.share(len(running) / len(totals))})"), where
-            assert sorted(_archetype_rows(_archetype_card(usage))) == sorted(
-                (name, numfmt.count_of(n, totals[tag]), numfmt.share(n / totals[tag]))
-                for tag, name, n in running
-            ), where
+
+            # The Usage card (#432), off a row per deck running the card: its broad
+            # class, and the archetype it is first tagged with where it has one.
+            scope = ("WHERE c.board = $board " if board else "")
+            asked = {"canon": canon, "board": board} if board else {"canon": canon}
+            klass = dict(rows(conn.execute(
+                "MATCH (m:`Macro`)<-[:HAS_MACRO]-(d:Deck)-[c:CONTAINS]->(:Card {canon: $canon}) "
+                + scope + "RETURN DISTINCT d.deckId, m.name", asked)))
+            tagged = list(rows(conn.execute(
+                "MATCH (a:Archetype)<-[:HAS_ARCHETYPE {isPrimary: true}]-(d:Deck)"
+                "-[c:CONTAINS]->(:Card {canon: $canon}) "
+                + scope + "RETURN DISTINCT d.deckId, a.tag", asked)))
+            # Every deck running it has a class, so the box is the Decks tile cut up.
+            assert len(klass) == counted, where
+            card = _usage_card(usage, classes)
+            if not counted:
+                assert "<table" not in card and "No archetype runs it" in card, where
+                continue
+            by_class = Counter(klass.values())
+            # The tile counts the classes the box draws a bar for.
+            assert archetypes.note == (
+                f"of {len(totals):,} on record, in {len(by_class)} broad "
+                + ("class" if len(by_class) == 1 else "classes")), where
+            assert [(name, beside) for name, _, _, beside in _class_box(card)["bars"]] == [
+                (name.capitalize(), f"{n:,} ({numfmt.share(n / counted)})")
+                for name, n in sorted(by_class.items(), key=lambda kv: (-kv[1], kv[0]))
+            ], where
+            # A row is an archetype under the class most of its decks running the
+            # card are in, and it is listed on any of the three clauses.
+            names = {tag: name for tag, name, _ in running}
+            placed: dict[str, Counter] = {}
+            for deck, tag in tagged:
+                placed.setdefault(tag, Counter())[klass[deck]] += 1
+            expected = []
+            for tag, n in ((tag, sum(classes.values())) for tag, classes in placed.items()):
+                if n >= 5 or n / totals[tag] >= 0.25 or n / counted >= 0.1:
+                    under = min(placed[tag].items(), key=lambda kv: (-kv[1], kv[0]))[0]
+                    expected.append((names[tag], under.capitalize(), n, totals[tag]))
+            expected.sort(key=lambda row: (-row[2], -row[2] / row[3], row[0]))
+            assert _usage_table(card)["rows"] == [
+                [name, under, f"{n:,}", f"{total:,}", numfmt.share(n / total)]
+                for name, under, n, total in expected], where
 
         # One card's view has no board: a rate is a share of every deck running it.
         played_with = _played_with(card_cooccurrence_subgraph(conn, canon))
         either = _card_tiles(card_usage_subgraph(conn, canon),
-                             card_adoption_over_time(conn, canon), len(totals))[2]
+                             card_adoption_over_time(conn, canon), len(totals),
+                             card_classes(conn, canon))[2]
         count = either.value.split(" (")[0]
         assert f"<span class='figure'>{count}</span> decks" in played_with, canon
 
@@ -2002,11 +2303,11 @@ def test_no_node_of_any_view_answers_with_only_its_kind_and_name(
     # "Kind: Macro, Name: combo" was the whole answer for some nodes. Every node of
     # every view the app draws states at least one fact of its own, over every kind
     # it still draws: the fixture's graphs, and a gem graph, which the fixture cannot
-    # draw. (Pilots, events and placements were the pilots' graphs', #419 and #422.)
+    # draw. (Pilots, events and placements were the pilots' graphs', #419 and #422,
+    # and a broad class a card's usage graph's, #432.)
     conn = built_graph(tmp_path, snapshot_dir)
     gems, gem_decks = _gem_graph()
     drawn = [
-        ("card_usage", card_usage_subgraph(conn, "brainstorm"), None),
         ("card_cooccurrence", card_cooccurrence_subgraph(conn, "brainstorm", top_n=5), None),
         ("card_cooccurrence",
          card_cooccurrence_subgraph(conn, "brainstorm", "daze", top_n=5), None),
@@ -2022,7 +2323,7 @@ def test_no_node_of_any_view_answers_with_only_its_kind_and_name(
             assert facts.rows, (view, node.kind, node.label)
             assert all(label and value for label, value in facts.rows), (view, facts)
             kinds.add(node.kind)
-    assert kinds == {"Deck", "Card", "Archetype", "Macro", "Intersection"}
+    assert kinds == {"Deck", "Card", "Archetype", "Intersection"}
 
 
 def _drawn_to_stand_out(card: str) -> set[str]:
@@ -2035,7 +2336,7 @@ def _drawn_to_stand_out(card: str) -> set[str]:
 def test_each_view_marks_the_card_it_was_asked_about(
     tmp_path, snapshot_dir, built_graph
 ):
-    # Issue #331: the card a usage graph was asked about was one dot among 106 of the
+    # Issue #331: the card a graph was asked about was one dot among 106 of the
     # same size. Every view that is about a card draws that node to stand out: the
     # card, or both of a pair. The gem view is about the whole format, so it marks
     # nothing.
@@ -2043,8 +2344,6 @@ def test_each_view_marks_the_card_it_was_asked_about(
     gems, gem_decks = _gem_graph()
     lands = {"cooccur_drop_lands": False}
     drawn = [
-        ("card_usage", {}, card_usage_subgraph(conn, "brainstorm"), None,
-         {"card:brainstorm"}),
         ("card_cooccurrence", lands, card_cooccurrence_subgraph(conn, "brainstorm", top_n=5),
          None, {"card:brainstorm"}),
         ("card_cooccurrence", lands,
@@ -2103,30 +2402,6 @@ def test_the_imputed_mark_is_explained_exactly_where_the_panel_draws_one():
     assert ("Finish", "5* / 24") in said["deck:d2"].rows and said["deck:d2"].note == legend
     # A deck with no finish on record prints no field, so it has no mark to explain.
     assert said["deck:d3"].note is None
-
-
-def test_a_cards_panel_lists_the_ten_archetypes_running_it_most_and_points_at_the_rest():
-    # The archetype table under the plots holds every one, grouped by broad class.
-    # The panel is the short answer to "where is it a staple": the ten by share.
-    nodes = [Node("card:x", "X (12% of meta)", "Card", decks=120, total_decks=1000),
-             Node("macro:tempo", "tempo", "Macro")]
-    edges = [Edge("card:x", "macro:tempo", "12%", visible=True, decks=120, total_decks=1000)]
-    for i in range(13):
-        nodes.append(Node(f"arch:a{i}", f"Archetype {i}", "Archetype"))
-        edges.append(Edge("macro:tempo", f"arch:a{i}", f"{i}%", visible=True,
-                          decks=i + 1, total_decks=20))
-
-    title, body = _graph_list("card_usage", Subgraph(nodes=nodes, edges=edges))
-
-    assert title == "Archetypes by share"
-    rows = _table_rows(body)
-    assert rows[0] == ["Archetype 12", "13 / 20", "65%"] and len(rows) == 10
-    assert _named_rows(body)[:2] == ["arch:a12", "arch:a11"]
-    assert "top 10 of <span class='figure'>13</span> archetypes.</div>" in body
-
-    # A card no archetype runs has a line and no empty table.
-    _, none = _graph_list("card_usage", Subgraph(nodes=nodes[:1], edges=[]))
-    assert "<table" not in none and "No archetype runs it" in none
 
 
 def test_the_gems_panel_is_the_gem_table_with_each_row_naming_its_gem():
@@ -2547,7 +2822,7 @@ def test_a_drawn_pilot_page_is_its_head_then_its_finishes_and_no_graph(demo):
 
 def test_a_drawn_card_page_opens_with_its_head_and_lists_its_archetypes(demo):
     outputs = _drawn(demo, "draw_cards", "card_overview", "daze", "Main", None, 15, False)
-    head, adoption, archetypes = outputs[0], outputs[3], outputs[6]
+    head, usage, adoption = outputs[0], outputs[2], outputs[3]
 
     assert (head.index("page-name") < head.index("Daze")
             < head.index("Card, counted on the main board.") < head.index("tile-label"))
@@ -2558,11 +2833,11 @@ def test_a_drawn_card_page_opens_with_its_head_and_lists_its_archetypes(demo):
         "Adoption in 2025", "Change from last year", "Decks", "Archetypes running it"]
     # Each count against the record's whole (#340): of its two archetypes, Grixis.
     assert "of 2 on record, in 1 broad class" in head
-    # Daze is in both Grixis decks, which are the fixture's whole tempo class.
-    assert _table_rows(archetypes) == [
-        ["Tempo", "2 / 2", "100%"],
-        ["Grixis", "2 / 2", "100%"],
-    ]
+    # Daze is in both Grixis decks, which are the fixture's whole tempo class. The
+    # Usage card is a table beside a box, and no graph (#432).
+    assert _usage_table(usage)["rows"] == [["Grixis", "Tempo", "2", "2", "100%"]]
+    assert _class_box(usage)["said"] == "[2 of 2] decks running it are tempo."
+    assert "<iframe" not in usage and "Archetypes by share" not in "".join(outputs)
     # And the tiles are the same reading, under the same board: Daze is in the main
     # board of 2 of the 3 decks of 2025, both of the one archetype in the table,
     # which is 1 of the record's 2 archetypes.
@@ -2572,7 +2847,7 @@ def test_a_drawn_card_page_opens_with_its_head_and_lists_its_archetypes(demo):
 
 def test_a_cards_played_with_list_is_on_the_view_that_draws_those_cards(demo):
     outputs = _drawn(demo, "draw_cards", "card_cooccurrence", "daze", "", None, 5, False)
-    head, graph = outputs[7], outputs[9]
+    head, graph = outputs[6], outputs[8]
 
     # The view draws no usage graph and has no board control, so its head is the
     # card over either board: the tiles Card overview shows on "Main or side".
@@ -2585,7 +2860,7 @@ def test_a_cards_played_with_list_is_on_the_view_that_draws_those_cards(demo):
     # note the view has only the two cards' year by year card (#351), which one card
     # does not draw.
     assert "class='graph-panel'" in graph and "Played with" in graph
-    assert len(outputs) == 15 and outputs[13:] == ["", ""]
+    assert len(outputs) == 14 and outputs[12:] == ["", ""]
     rows = _table_rows(graph)
     # Five asked for, five listed, each in both of Daze's two decks at most.
     assert len(rows) == 5
@@ -2611,7 +2886,7 @@ def test_two_cards_get_a_head_about_the_pair_not_about_the_first_card(demo):
     # run the other. Off the fixture: Brainstorm is in all three decks of 2025 and
     # Daze in the two Grixis ones, so both are in two.
     outputs = _drawn(demo, "draw_cards", "card_cooccurrence", "brainstorm", "", "daze", 5, False)
-    head, graph = outputs[7], outputs[9]
+    head, graph = outputs[6], outputs[8]
 
     assert (head.index("page-name") < head.index("Brainstorm and Daze")
             < head.index("Two cards, and what the decks running both also run.")
@@ -2631,7 +2906,7 @@ def _adoption_lines(demo, *picked) -> dict[str, list[float]]:
     """The adoption chart the co-occurrence view draws: each line's shares, by name."""
     draw = next(dep.fn for dep in demo.fns.values()
                 if getattr(dep.fn, "__name__", "") == "draw_cards")
-    figure = draw("card_cooccurrence", *picked)[11]["value"]
+    figure = draw("card_cooccurrence", *picked)[10]["value"]
     return {trace.name: list(trace.y) for trace in figure.data}
 
 
@@ -2641,7 +2916,7 @@ def test_two_cards_adoption_chart_draws_them_together_as_a_third_line(demo):
     # so that figure had no picture and no trend. The decks running both are a line
     # of their own, last, and its last point is the tile's figure.
     lines = _adoption_lines(demo, "brainstorm", "", "daze", 5, False)
-    head = _drawn(demo, "draw_cards", "card_cooccurrence", "brainstorm", "", "daze", 5, False)[7]
+    head = _drawn(demo, "draw_cards", "card_cooccurrence", "brainstorm", "", "daze", 5, False)[6]
 
     assert list(lines) == ["Brainstorm", "Daze", "Together"]
     assert lines["Together"] == [pytest.approx(2 / 3)]  # two of the three decks of 2025
@@ -2651,15 +2926,15 @@ def test_two_cards_adoption_chart_draws_them_together_as_a_third_line(demo):
 
 
 def test_one_card_or_the_same_card_twice_keeps_the_cards_own_head(demo):
-    alone = _drawn(demo, "draw_cards", "card_cooccurrence", "brainstorm", "", None, 5, False)[7]
-    twice = _drawn(demo, "draw_cards", "card_cooccurrence", "brainstorm", "", "brainstorm", 5, False)[7]
+    alone = _drawn(demo, "draw_cards", "card_cooccurrence", "brainstorm", "", None, 5, False)[6]
+    twice = _drawn(demo, "draw_cards", "card_cooccurrence", "brainstorm", "", "brainstorm", 5, False)[6]
 
     assert _tile_labels(alone)[0] == "Adoption in 2025" and "Brainstorm and" not in alone
     assert twice == alone
 
 
 def test_two_cards_no_deck_runs_together_say_so_in_every_tile(demo):
-    head = _drawn(demo, "draw_cards", "card_cooccurrence", "dark ritual", "", "daze", 5, False)[7]
+    head = _drawn(demo, "draw_cards", "card_cooccurrence", "dark ritual", "", "daze", 5, False)[6]
 
     assert "Dark Ritual and Daze" in head
     assert _tile_values(head) == ["0%", "n/a", "0%", "0%"]
@@ -2681,7 +2956,7 @@ def test_two_cards_get_their_co_occurrence_year_by_year_under_the_chart(demo):
     outputs = _drawn(demo, "draw_cards", "card_cooccurrence", "brainstorm", "", "daze", 5, False)
     by_year = outputs[-1]
 
-    assert len(outputs) == 15
+    assert len(outputs) == 14
     assert "<div class='t-result-title'>Co-occurrence by year</div>" in by_year
     # The caption says what a figure is and names no direction: nothing here tests
     # a trend (ADR 0013), and the counts beside each share carry the evidence.
@@ -2845,9 +3120,11 @@ def test_every_caption_on_the_pilot_and_card_pages_follows_the_caption_rule(demo
     )
 
     captions = _captions(pages)
-    # The five draws hold nine since #422, which took the pair graph off the
-    # head-to-head; its card has one caption.
-    assert len(captions) >= 9
+    # The five draws hold eight. #422 took the pair graph off the head-to-head,
+    # whose card has one caption, and #432 the usage graph off a card's overview,
+    # which states one, the sentence of its box of broad classes, where the graph,
+    # its list and the table under the plots stated three.
+    assert len(captions) >= 8
     for caption in captions:
         said = re.sub(r"<[^>]+>", "", caption)
         assert caption.count("class='figure'") <= 1, said
@@ -2860,12 +3137,9 @@ def test_every_caption_on_the_pilot_and_card_pages_follows_the_caption_rule(demo
 def test_a_graph_card_says_what_it_draws_in_a_sentence(demo):
     said = lambda markup: [re.sub(r"<[^>]+>", "", c) for c in _captions(markup)]  # noqa: E731
 
-    usage = _drawn(demo, "draw_cards", "card_overview", "daze", "Main", None, 15, False)[2]
-    assert said(usage) == ["How much of each broad class and archetype runs it."]
-
     pair = _drawn(demo, "draw_cards", "card_cooccurrence", "brainstorm", "", "daze", 5, True)
     # The card's own sentence, then the one its panel's list carries (issue #330).
-    assert said(pair[9]) == [
+    assert said(pair[8]) == [
         "The 5 cards most often in the decks that run it with Daze, lands left out.",
         "Each rate is a share of the 2 decks running both Brainstorm and Daze."]
 
@@ -2900,36 +3174,6 @@ def test_a_finishes_archetype_is_the_way_to_its_page_where_it_has_one():
         ("archetype", "grixis", "Grixis")]
 
 
-def test_an_archetype_listed_on_a_cards_page_is_the_way_to_its_page():
-    # The lists that hold an archetype by its node, which carries the tag its picker
-    # draws it from: a card's ten beside the usage graph, and all of a card's in the
-    # table under the plots. One archetype has no page, and stays text. (A pilot's
-    # archetypes are named by the Specialisation card, which holds them by name.)
-    pages = Pages(archetypes={"grixis": "Grixis", "storm": "Storm"})
-    usage = Subgraph(
-        nodes=[Node("card:x", "X (12% of meta)", "Card", decks=120, total_decks=1000),
-               Node("macro:combo", "combo", "Macro"),
-               Node("arch:storm", "Storm", "Archetype"),
-               Node("arch:soul_sisters", "Soul Sisters", "Archetype")],
-        edges=[Edge("card:x", "macro:combo", "12%", visible=True, decks=120, total_decks=1000),
-               Edge("macro:combo", "arch:storm", "50%", visible=True, decks=10, total_decks=20),
-               Edge("macro:combo", "arch:soul_sisters", "10%", visible=True, decks=1,
-                    total_decks=10)],
-    )
-
-    _, by_share = _graph_list("card_usage", usage, pages=pages)
-    under_the_plots = _archetype_card(usage, pages)
-
-    assert _opened(by_share) == _opened(under_the_plots) == [("archetype", "storm", "Storm")]
-    for listed in (by_share, under_the_plots):
-        assert "<span class='no-page'>Soul Sisters</span>" in listed
-    # A broad class heads its archetypes and is no subject: it has no page to open,
-    # and is not set as a name missing one, so the heading and the thin archetype
-    # under it do not read alike (#340).
-    assert ">Combo<" in under_the_plots
-    assert under_the_plots.count("no-page") == 1
-
-
 def test_a_clicked_node_names_the_subjects_it_can_open():
     # A node's details are where a reader meets a subject they did not ask about: the
     # card a gem is, the archetype it was found in, who played the deck that ran it.
@@ -2955,15 +3199,13 @@ def test_a_clicked_node_names_the_subjects_it_can_open():
     assert archetype.linked and all(not _opened(other.label) for other in archetype.linked)
 
 
-def test_a_page_never_links_to_itself(tmp_path, snapshot_dir, built_graph):
-    # A graph names its own subject over and over: the card a usage graph is about,
-    # at its hub. On the subject's own page, its
-    # tab's first view, a link there would open what is already open, so the subject
-    # is text and every other subject drawn beside it is a link.
-    #
-    # The other view of each tab is not the subject's page. A co-occurrence graph
-    # starts from a card, and there it is a link like any other name: the click opens
-    # that card's overview.
+def test_a_graph_names_each_card_it_starts_from_as_the_way_to_its_page(
+    tmp_path, snapshot_dir, built_graph
+):
+    # A co-occurrence graph starts from a card and is not that card's own page: no
+    # page of a subject draws a graph (a pilot's since #419, a card's since #432,
+    # whose usage graph was the last). So the card is a link like any other name,
+    # and the click opens its overview.
     conn = built_graph(tmp_path, snapshot_dir)
     pages = Pages(pilots={"Jordan C": "Jordan C", "AmberTealViper": "Tom S"},
                   cards={"brainstorm": "Brainstorm", "daze": "Daze", "ponder": "Ponder"},
@@ -2973,22 +3215,13 @@ def test_a_page_never_links_to_itself(tmp_path, snapshot_dir, built_graph):
         return set(_opened(_drawn_card(view, values, subgraph, _on_record(conn, subgraph),
                                        pages)))
 
-    usage = opened("card_usage", {"card": "brainstorm", "card_board": ""},
-                   card_usage_subgraph(conn, "brainstorm"))
     beside = opened("card_cooccurrence",
                     {"card": "brainstorm", "cooccur_card2": None, "cooccur_top_n": 5,
                      "cooccur_drop_lands": False},
                     card_cooccurrence_subgraph(conn, "brainstorm", top_n=120))
 
-    grixis, storm = ("archetype", "grixis", "Grixis"), ("archetype", "storm", "Storm")
-    assert usage == {grixis, storm}
     assert beside == {("card", "brainstorm", "Brainstorm"), ("card", "daze", "Daze"),
                       ("card", "ponder", "Ponder")}
-    # The subject is not a link, but it has a page, the one open: it is not set in
-    # the muted ink that marks a name with no page (#340).
-    own = _drawn_card("card_usage", {"card": "brainstorm", "card_board": ""},
-                      card_usage_subgraph(conn, "brainstorm"), {}, pages)
-    assert "Brainstorm" in own and "no-page" not in own
 
 
 def test_the_built_page_answers_a_clicked_name_on_the_controls_that_draw_its_page(demo):
