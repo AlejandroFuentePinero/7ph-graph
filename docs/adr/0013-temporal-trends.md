@@ -407,3 +407,11 @@ The head-to-head is no longer a timeline of two lines. #397 picked a card in its
 **What the date is stands.** The events run oldest to newest at even spacing, ordered by registration, and the panel says "Registered" beside the day. The event is not dated.
 
 `head_to_head_timeline` joins `pilot_performance_over_time` as a series no part of the app reads. It stays in the series surface, with `HeadToHeadTimeline`, `MIN_SHARED_EVENTS` and their baseline cases.
+
+## Amended 2026-12-15 (#433): the head-to-head draws its count event by event
+
+#398 asked whether a pair turned, which the middle box cannot say: "5 ahead, 3 behind" reads the same whether one pilot led all along or the other led first. A second card, "Running count at shared events", now sits under the Finishes card for a pair with three shared events or more (`_FINISHES_CHART_FLOOR`). The owner looked at it on 2026-12-15 and it stands as built.
+
+**It is the middle box's count, drawn one event at a time.** Over the shared events oldest first, the line starts at level and moves once an event: up one where the first pilot finished ahead, down one where the second did, flat where the finishes are level or either pilot has no finish. So it ends at the box's two counts less each other. The events are evenly spaced and ordered by registration, as on the Finishes card, and the two cards share their year marks.
+
+**It takes no floor and no interval.** It states no rate, only where a count stood after each event, and every step is one real pair of placements on the card above it. No smoothed or trend line is drawn, on this ADR's measurement that such movement cannot be told from shuffled data. The prototype is kept as the tag `archive/prototype-398-running-count`.
