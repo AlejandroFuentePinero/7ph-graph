@@ -174,6 +174,8 @@ def _cell(value: str) -> str:
 
 def table(columns: Sequence[Column], rows: Sequence[Group | Row | Sequence[str]]) -> str:
     """The one table every page draws: hairline rows, numbers set to the right.
+    The leaderboard's standings alone are built apart (``app._leaderboard_html``),
+    in this table's styles: they sort, and are wider than a phone.
 
     A row is its cells in column order, a :class:`Row` naming the graph node those
     cells are about, or a :class:`Group` heading the rows that follow it. A cell is

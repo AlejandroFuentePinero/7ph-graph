@@ -329,9 +329,9 @@ def test_the_standings_are_all_the_leaderboard_draws_on_the_real_record(
     # Issue #336: the tab opened on its chart and the standings started a screen
     # down (985px at 1440 by 900), so they were put first. Issue #396 then took the
     # chart out: "Score over time" drew a record filling in, which is no finding
-    # (ADR 0017). The tab is one card now, the standings, on the first screen, and
-    # the card that states a refusal is not shown beside it. The suite's snapshot has
-    # no race, so this is the real record's.
+    # (ADR 0017). The tab is one card now, the standings, under the finder (#417)
+    # and still on the first screen, and the card that states a refusal is not shown
+    # beside it. The suite's snapshot has no race, so this is the real record's.
     page = _loaded(chromium, record)
     try:
         assert page.viewport_size == {"width": 1440, "height": 900}
@@ -353,8 +353,9 @@ def test_each_standings_row_draws_the_rank_range_it_states_on_the_real_record(
     # it. Where the bar lands is the stylesheet's arithmetic on what the markup
     # carries, so only the drawn page can say the two agree: each bar is measured
     # against its track, read back as ranks, and held to the numbers beside it. A
-    # track is every place in the field, so its scale is the count of contenders the
-    # card's own caption states.
+    # track is every place in the field, so its scale is the count of ranked players
+    # the card's own caption states. On a phone most tracks are outside the table's
+    # box until it is scrolled (#417), and are placed and measured all the same.
     page = _loaded(chromium, record, width)
     try:
         shots.tab(page, "Player leaderboard")
@@ -363,9 +364,9 @@ def test_each_standings_row_draws_the_rank_range_it_states_on_the_real_record(
     finally:
         page.close()
 
-    places = int(re.search(r"of (\d+) contenders", caption).group(1))
+    places = int(re.search(r"of (\d+) ranked players", caption).group(1))
     rows = read["rows"]
-    assert len(rows) == 50
+    assert len(rows) == 100
     # One scale: every row's track starts at the same point and is the same length.
     assert len({(round(row["track"]["left"], 1), round(row["track"]["width"], 1))
                 for row in rows}) == 1
@@ -2089,16 +2090,16 @@ def test_no_table_runs_past_its_card_and_each_is_hairline_rows_and_set_numbers(
 
 @pytest.mark.parametrize("width", list(shots.VIEWPORTS))
 def test_no_table_runs_past_its_card_on_any_tab_of_the_real_record(chromium, record, width):
-    # The tables the suite's snapshot cannot fill or draw at all. At 390px the
-    # standings were 306px wide in a 284px card and the gems table ran 125 to 157px
-    # past its card (#314); a pilot's archetypes here run to a dozen and more, and a
-    # staple card's to over a hundred rows.
+    # The tables the suite's snapshot cannot fill or draw at all. At 390px the gems
+    # table ran 125 to 157px past its card (#314); a pilot's archetypes here run to a
+    # dozen and more, and a staple card's to over a hundred rows. The standings are
+    # the one table wider than a phone by design, and scroll inside a box of their
+    # own (#417): the test after this one is theirs.
     page = _loaded(chromium, record, width)
     try:
-        for tab in ("Hidden gems", "Player leaderboard"):
-            shots.tab(page, tab)
-            shots.wait(page, 500)
-            _assert_tables_fit_and_are_plain(page, tab)
+        shots.tab(page, "Hidden gems")
+        shots.wait(page, 500)
+        _assert_tables_fit_and_are_plain(page, "Hidden gems")
 
         shots.tab(page, "Pilots")
         shots.pick(page, "Pilot", shots.PILOT)
@@ -2112,6 +2113,257 @@ def test_no_table_runs_past_its_card_on_any_tab_of_the_real_record(chromium, rec
         shots.chip(page, "View", "Co-occurrence")
         _card_titled(page, "Co-occurrence").wait_for(timeout=30_000)
         _assert_tables_fit_and_are_plain(page, "Cards, co-occurrence")
+    finally:
+        page.close()
+
+
+# The standings' box on the open tab (#417): how far it runs past the inside of its
+# card, whether the table inside it is wider than it, and where the first three
+# cells of the headings and of a row are, before and after the box is scrolled
+# sideways by ``by``. And the fill of the two held cells, and each row's height.
+_HELD = "(by) => { const open = " + _OPEN_TAB + """;
+    const box = open.querySelector('.standings-box');
+    const card = box.closest('.insight-card');
+    const edge = card.getBoundingClientRect(), style = getComputedStyle(card);
+    const inside = {
+      left: edge.left + parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth),
+      right: edge.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth),
+    };
+    const at = el => { const r = el.getBoundingClientRect(); return [r.left, r.right]; };
+    const row = box.querySelector('table').tBodies[0].rows[5];
+    const cells = () => ({
+      head: [...box.querySelectorAll('thead tr:last-child th')].slice(0, 3).map(at),
+      row: [...row.cells].slice(0, 3).map(at),
+    });
+    const rect = box.getBoundingClientRect();
+    const before = cells();
+    box.scrollLeft = by;
+    return {
+      past: Math.max(0, rect.right - inside.right, inside.left - rect.left),
+      box: [rect.left, rect.right], wider: box.scrollWidth - box.clientWidth,
+      scrolled: box.scrollLeft, before, after: cells(),
+      fills: [...row.cells].slice(0, 2).map(cell => getComputedStyle(cell).backgroundColor),
+      heights: [...row.parentNode.rows].map(each => each.getBoundingClientRect().height),
+    }; }"""
+
+
+@pytest.mark.parametrize("width", list(shots.VIEWPORTS))
+def test_the_standings_scroll_inside_their_own_box_and_the_page_never_does_on_the_real_record(
+    chromium, record, width
+):
+    # Issue #417: eight columns do not fit a phone, and at 390px the old five were
+    # already 306px in a 284px card (#314). The table is as wide as its columns need,
+    # each row on one line, and scrolls sideways inside a box of its own, which fits
+    # its card, so the page
+    # itself never scrolls sideways. The rank and the name stay at the box's left
+    # edge as the other six columns pass under them, in the headings and in a row
+    # alike. On a desktop the table fits and nothing scrolls.
+    page = _loaded(chromium, record, width)
+    try:
+        shots.tab(page, "Player leaderboard")
+        (table,) = page.evaluate(_TABLES, _ACCENTS)
+        read = page.evaluate(_HELD, 240)
+        sideways = _sideways_scroll(page)
+    finally:
+        page.close()
+
+    assert read["past"] <= 0.5 and sideways <= 0
+    # Set as the one table is: numbers to the right in tabular figures, and nothing
+    # in the accent but a link. A held cell is painted in the card's own surface, or
+    # the columns passing under it would show through, and no other cell is filled.
+    assert table["numbers"] > 0 and table["aligned"] == ["right"]
+    assert table["figures"] == ["tabular-nums"] and set(table["accented"]) <= {"a"}
+    assert set(table["fills"]) == {"rgba(0, 0, 0, 0)", _rgb(TOKENS["surface"])}
+    assert read["fills"] == [_rgb(TOKENS["surface"])] * 2
+    # A row is one line at any width: left to wrap, 78 of the 100 took two at 390px.
+    assert len(read["heights"]) == 100
+    assert max(read["heights"]) < 1.5 * min(read["heights"])
+
+    if width != "phone":
+        assert read["wider"] <= 0 and read["scrolled"] == 0
+        return
+    assert read["wider"] > 240 and read["scrolled"] == 240
+    for cells in ("head", "row"):
+        before, after = read["before"][cells], read["after"][cells]
+        # The rank is at the box's left edge and the name starts where it ends.
+        assert after[0][0] == pytest.approx(read["box"][0], abs=0.5), cells
+        assert after[1][0] == pytest.approx(after[0][1], abs=0.5), cells
+        for held in (0, 1):
+            assert after[held] == pytest.approx(before[held], abs=0.5), cells
+        # The third column went under them, by as far as the box was scrolled.
+        assert after[2][0] == pytest.approx(before[2][0] - 240, abs=0.5), cells
+
+
+# The standings on the open tab (#417): the heading the board is sorted by, as its
+# place in the row and which way, each row of the board as what its cells read,
+# which of those rows are lit, and the rows found over the board, or null.
+_BOARD = "() => { const open = " + _OPEN_TAB + """;
+    const table = open.querySelector('.standings table');
+    const read = row => [...row.cells].map(
+      cell => cell.innerText.replace(/\\s+/g, ' ').trim());
+    const bodies = [...table.tBodies], board = bodies[bodies.length - 1];
+    return {
+      sorted: [...table.querySelectorAll('thead tr:last-child th')]
+        .map((heading, at) => [at, heading.getAttribute('aria-sort')])
+        .filter(([, way]) => way),
+      rows: [...board.rows].map(read),
+      lit: [...board.rows].flatMap((row, at) => row.classList.contains('lit') ? [at] : []),
+      found: bodies.length > 1 ? [...bodies[0].rows].map(read) : null,
+    }; }"""
+
+
+def _best_finish(cell: str) -> tuple[int, int]:
+    """What a "Best finish" cell sorts by: the place, and of two alike the one
+    reached at more events first. ``1st ×3`` is first place, three times."""
+    place, *times = (int(n) for n in re.findall(r"\d+", cell))
+    return place, -(times[0] if times else 1)
+
+
+# The four headings the test presses: the column's place in a row, the order a
+# first press gives, and what a cell sorts by, read off what the cell prints.
+_SORTS = {
+    "Score": (2, "descending", lambda cell: -float(cell)),
+    "Events": (4, "descending", lambda cell: -int(cell)),
+    "Top 8s": (5, "descending", lambda cell: -int(cell)),
+    "Best finish": (6, "ascending", _best_finish),
+}
+
+
+@pytest.mark.parametrize("width", ["phone", "desktop"])
+def test_a_heading_sorts_the_standings_and_level_rows_keep_their_standing_on_the_real_record(
+    chromium, record, width
+):
+    # Issue #417: a press on a heading sorts the listed rows by its column, Score,
+    # Events and Top 8s from the highest and Best finish from the best, and a second
+    # press turns the order round. Rows level on the column keep their standing
+    # order both ways. The table opens sorted by rank and the sorted heading says
+    # which way. The order expected is worked out here from what the rows print as
+    # the tab opens, with a sort that keeps level rows as they came. And it happens
+    # in the page: no press asks the server for anything.
+    page = _loaded(chromium, record, width)
+    try:
+        shots.tab(page, "Player leaderboard")
+        opened = page.evaluate(_BOARD)
+        standing = opened["rows"]
+        assert opened["sorted"] == [[0, "ascending"]]
+        assert len(standing) == 100
+        assert [int(row[0]) for row in standing] == sorted(int(row[0]) for row in standing)
+
+        asked = []
+        page.on("request", lambda request: asked.append(request.url))
+        headings = page.locator(".standings thead tr").last.locator("button")
+        for name, (at, first, key) in _SORTS.items():
+            heading = headings.nth(at)
+            assert heading.text_content().startswith(name)
+            keys = [key(row[at]) for row in standing]
+            assert len(set(keys)) < len(keys), name  # some rows are level on it
+            for way in (first, "ascending" if first == "descending" else "descending"):
+                (heading.tap if width == "phone" else heading.click)()
+                read = page.evaluate(_BOARD)
+                assert read["sorted"] == [[at, way]], name
+                assert read["rows"] == sorted(
+                    standing, key=lambda row: key(row[at]), reverse=way != first
+                ), (name, way)
+        # And the rank's own heading puts the board back as it opened.
+        (headings.first.tap if width == "phone" else headings.first.click)()
+        assert page.evaluate(_BOARD) == opened
+        assert asked == []
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("width", ["phone", "desktop"])
+def test_a_player_found_is_a_row_over_the_board_and_lit_where_listed_on_the_real_record(
+    chromium, record, width
+):
+    # Issue #417: the board is its top hundred, so anyone is found by name. Whoever
+    # stands 12th is listed: found, their row is over the board under "Found" with
+    # the same eight values, and their row in the board is lit. Whoever stands 20th
+    # from the foot is not listed: found, theirs is the one row added, with the rank
+    # and the range the leaderboard gives them, and the board is as it was. The
+    # finder says what it searches and names nobody.
+    from graph7ph.trends import player_leaderboard
+
+    conn = open_for_reading(artifact_path())
+    labels = {key: label for label, key in _distinguish(pilot_catalogue(conn))}
+    cells = list({cell.pilot: cell for cell in player_leaderboard(conn).cells}.values())
+    past = cells[len(cells) - 20]
+    assert past.rank > 100
+    finder = "Find players (up to six)"
+
+    page = _loaded(chromium, record, width)
+    try:
+        shots.tab(page, "Player leaderboard")
+        opened = page.evaluate(_BOARD)
+        standing = opened["rows"]
+        assert opened["found"] is None and opened["lit"] == []
+        assert _placeholders(page)[finder] == f"Search {len(labels):,} pilots"
+
+        def find(name: str, rows: int) -> dict:
+            shots.pick(page, finder, name)
+            page.keyboard.press("Escape")
+            page.wait_for_function(
+                "(rows) => document.querySelectorAll('.standings tr.found').length === rows",
+                arg=rows, timeout=30_000)
+            return page.evaluate(_BOARD)
+
+        assert standing[11][1] == labels[cells[11].pilot]
+        read = find(standing[11][1], 1)
+        assert read["found"] == [["Found"], standing[11], ["Top 100"]]
+        assert read["lit"] == [11] and read["rows"] == standing
+        # Lit is the accent at 15% over the card's surface, on every cell of the
+        # found row and of the listed one: one solid colour, so a held cell hides
+        # what passes under it.
+        tints = page.evaluate(
+            "() => [...document.querySelectorAll('.standings tr.found, .standings tr.lit')]"
+            ".map(row => [...new Set([...row.cells].map("
+            "cell => getComputedStyle(cell).backgroundColor))])")
+        assert tints == [["rgb(58, 37, 26)"]] * 2
+
+        read = find(labels[past.pilot], 2)
+        added = read["found"][2]
+        assert read["found"][:2] + read["found"][3:] == [["Found"], standing[11], ["Top 100"]]
+        assert added[:5] == [
+            str(past.rank), labels[past.pilot], f"{past.score:.2f}",
+            f"{past.rank_low}\u2013{past.rank_high}", str(past.majors)]
+        # And the three columns after them, as any row of the board has.
+        assert len(added) == 8 and all(added)
+        assert read["lit"] == [11] and read["rows"] == standing
+
+        # A sort leaves the rows found where they are, and a find draws the board
+        # again as it opens: in standing order, with the heading saying so.
+        events = page.locator(".standings thead tr").last.locator("button").nth(4)
+        (events.tap if width == "phone" else events.click)()
+        sorted_ = page.evaluate(_BOARD)
+        assert sorted_["sorted"] == [[4, "descending"]] and sorted_["rows"] != standing
+        assert sorted_["found"] == read["found"]
+        read = find(standing[0][1], 3)
+        assert read["sorted"] == [[0, "ascending"]] and read["rows"] == standing
+        assert read["lit"] == [0, 11]
+        assert _sideways_scroll(page) <= 0
+    finally:
+        page.close()
+
+
+def test_the_standings_open_an_archetypes_page_and_how_they_are_measured_on_the_real_record(
+    chromium, record
+):
+    # Issue #417: an archetype named in the standings is the way to its page, as a
+    # player's name is to theirs (the test above the gems' holds that one), and the
+    # card's "How this is measured" opens the entry on how the leaderboard is scored.
+    page = _loaded(chromium, record)
+    try:
+        shots.tab(page, "Player leaderboard")
+        address = _marked(page)
+        _card_titled(page, "Standings").locator("a.measured").click()
+        _assert_in_view_on_the_faq(page, "faq-race", address)
+
+        shots.tab(page, "Player leaderboard")
+        link = _names_on_show(page, "archetype", ".standings").first
+        archetype = link.inner_text()
+        link.click()
+        _assert_opened(page, "Archetypes", archetype, address)
+        _card_titled(page, "Finishes over time").wait_for(timeout=30_000)
     finally:
         page.close()
 
@@ -2913,7 +3165,7 @@ def test_in_tables_and_captions_only_a_link_is_in_the_accent(page):
 
 def test_only_a_link_is_in_the_accent_on_any_tab_of_the_real_record(chromium, record):
     # The tabs the suite's snapshot cannot fill: the landscape states a reading
-    # under its title, the gems a count, and the standings name 50 pilots.
+    # under its title, the gems a count, and the standings name a hundred pilots.
     page = _loaded(chromium, record)
     try:
         read = _accented_on(page, RECORD_WALK)
@@ -2929,7 +3181,7 @@ def test_only_a_link_is_in_the_accent_on_any_tab_of_the_real_record(chromium, re
 def test_a_pilot_in_the_standings_opens_their_page_on_the_real_record(
     chromium, record, width
 ):
-    # Issue #333: the 50 standings rows held no clickable name, so from the board to
+    # Issue #333: the standings rows held no clickable name, so from the board to
     # a pilot's page was the Pilots tab and the name typed in. The suite's snapshot
     # has no race, so this is the real record's, and whoever stands 30th there.
     page = _loaded(chromium, record, width)
@@ -2941,7 +3193,7 @@ def test_a_pilot_in_the_standings_opens_their_page_on_the_real_record(
         shots.tab(page, "Player leaderboard")
         address = _marked(page)
         names = _names_on_show(page, "pilot", ".data-table")
-        assert names.count() == 50
+        assert names.count() == 100
         name = names.nth(29)
         pilot = name.inner_text()
         name.scroll_into_view_if_needed()

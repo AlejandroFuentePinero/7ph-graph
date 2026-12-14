@@ -121,8 +121,8 @@ def test_a_table_sets_its_numbers_apart_and_escapes_its_names():
 
 def test_a_table_header_is_text_or_markup_the_app_has_built():
     # A header is escaped as a cell is, and like a cell it can be markup the app has
-    # already built: the standings head their last column with the scale its bars
-    # are drawn on (issue #336).
+    # already built: Metagame's list of the most played heads its history with the
+    # two years it runs between (issue #334).
     out = table(
         [Column("A <b>"), Column(Markup("<span class='scale'>1st</span>Range"), numeric=True)],
         [["x", "1 to 4"]],

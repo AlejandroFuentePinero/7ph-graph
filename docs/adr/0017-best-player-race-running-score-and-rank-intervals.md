@@ -141,3 +141,21 @@ A pilot's page now states their place on the leaderboard in the first box of its
 The box reads the leaderboard the app works out once at startup, the same cells the standings are drawn from, so a rank on a pilot's page cannot differ from its row on the tab, and no resampling runs when a pilot is drawn.
 
 A pilot the leaderboard does not rank (1,262 of 1,431) is told what it asks and not where they would stand: five pips filled for the major events they hold, with "3 of 5 major events" beside them, or "1 of 2 in the last twelve months" for the 30 who hold five and are short of recent ones. `trends.majors_held` counts both, and `player_leaderboard` gates its contenders on the same counts.
+
+## Amended 2026-12-14 (#417): the standings are a sortable table of the top 100, and anyone else is found by name
+
+#396's note left the standings to #393. #393 picked a table and no picture, and #417 built it. The owner looked at it on 2026-12-14 and it stands as built.
+
+What this ADR asks for is unchanged: no rank is shown without its interval. Every row still carries the bar from `rank_low` to `rank_high` and the tick at `rank`, on a track that is every place in the field, with the two numbers beside it. The column is headed "Could be" where it was "Rank CI", which named an interval to a reader who had to look the letters up.
+
+What changed, and what each change means for the claim the board makes:
+
+- **The table is the top 100 and never the field.** It was the top 50. The owner's ruling of 2026-12-14 on listing everyone: "I dont think i want all 169 players because then it can become toxic (people pointing to the last players)". A ranked player past the cut is found by name and shown alone, with their rank and range and nobody a place above or below them.
+- **The score is written to two decimals**, as every other finish in the app is, where the standings alone wrote three. Adjacent rows now print the same score, and the range beside each says how little parts them, which is this ADR's finding stated by the table itself and not hidden by a third decimal.
+- **A heading sorts its column.** The table opens in rank order, and the rank and its interval stay in every row whatever the order, so a sort by events or by top 8s is a count read off the record and not a second ranking. Rows level on a column keep their standing order.
+- **Four columns say what a player did at the major events:** events, top 8s, best finish and most-played archetype. They are counted over the events the score counts and no others (ADR 0021), so "Events" is their base. Two fields over 64 published only their top cut and are not major events: counted, they would raise the top 8s in 8 of the 100 rows and change the best finish in 2, and a row could then show a finish that is not among the events counted beside it. A pilot's own page counts every event (#412), so the two surfaces can differ for one person, and the FAQ says so.
+- **A pilot the leaderboard does not rank** is told what it asks and not where they would stand, in the words their own page uses (#412).
+
+The leaderboard is still worked out once, when the app starts. A find and a sort draw from it, and nothing is resampled.
+
+On the record it was built on (the 2026-12-12 snapshot): 169 ranked of 1,431 pilots, and 26 major events.

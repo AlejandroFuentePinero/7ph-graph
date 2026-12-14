@@ -13,6 +13,8 @@ tested in ``tests/test_app.py`` (the captions, the states, and the tab tree a bu
 import html
 import json
 from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from itertools import groupby
 from pathlib import Path
@@ -85,12 +87,12 @@ from graph7ph.trends import (
     MetaShareOverTime,
     NotEnoughHistory,
     PairAdoptionOverTime,
+    MAJOR_FIELD_SIZE,
     MIN_ARCHETYPE_EVENTS,
     MIN_CAREER_MAJORS,
     MIN_LISTED_SHARE,
     MIN_RECENT_MAJORS,
     PlayerLeaderboard,
-    RACE_INTERVAL,
     RACE_RECENCY_MONTHS,
     RaceCell,
     Series,
@@ -641,6 +643,8 @@ _HOW_MEASURED = {
     "Adoption over time": "faq-adoption",
     "Finishes": "faq-pilot-page",
     "Head-to-head timeline": "faq-head-to-head",
+    # No chart, and the one table with a score and a range to explain (issue #417).
+    "Standings": "faq-race",
 }
 
 
@@ -659,7 +663,7 @@ def _chart_heading(title: str, caption: str | None = None, caption_html: str | N
 
     A chart's title is followed by a small link to the FAQ entry that says how the
     chart is measured (:data:`_HOW_MEASURED`, issue #333), on the title's own line.
-    A heading over what is no chart, the standings table, has none."""
+    So is the standings table's, to how the leaderboard is scored (issue #417)."""
     head = f"<div class='t-result-title'>{html.escape(title)}</div>"
     if title in _HOW_MEASURED:
         head = (f"<div class='titled'>{head}<a class='measured' "
@@ -739,17 +743,33 @@ def _leaderboard_box(
             f"--rank:{ranked.rank}'><span class='rank-bar'></span>"
             f"<span class='rank-mark'></span></span><span>{_ordinal(places)}</span></div>"
         ))
+    return parts.Lead(label, parts.Markup(
+        f"<div class='lb-rank'>{_NOT_RANKED}</div>"
+        f"<div class='lb-short'>{_short_of(held)}</div>"
+    ))
+
+
+# What a pilot the leaderboard does not rank reads in place of a rank, on their own
+# page and where the leaderboard's finder finds them.
+_NOT_RANKED = "Not ranked yet"
+
+
+def _short_of(held: tuple[int, int]) -> str:
+    """What a pilot who is not ranked holds of what the leaderboard asks, as markup:
+    a pip for each major event of the five, filled for the ones they hold, and the
+    count beside them. With the five, what they are short of is the recent ones,
+    and the count is of those. ``held`` is :func:`trends.majors_held`'s pair.
+
+    One wording for the pilot's page (issue #412) and the leaderboard's finder
+    (issue #417), so the two cannot tell a pilot different things.
+    """
     career, recent = held
     pips = "".join(f"<span class='pip{' on' if at < career else ''}'></span>"
                    for at in range(MIN_CAREER_MAJORS))
     short = (f"{recent} of {MIN_RECENT_MAJORS} in the last "
              f"{_words(RACE_RECENCY_MONTHS)} months" if career >= MIN_CAREER_MAJORS
              else f"{career} of {MIN_CAREER_MAJORS} major events")
-    return parts.Lead(label, parts.Markup(
-        "<div class='lb-rank'>Not ranked yet</div>"
-        f"<div class='lb-short'><span class='pips' aria-hidden='true'>{pips}</span>"
-        f"{short}</div>"
-    ))
+    return f"<span class='pips' aria-hidden='true'>{pips}</span>{short}"
 
 
 def _pilot_tiles(
@@ -2362,7 +2382,20 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "fifteen is scored mostly on their own. That stops one good weekend from "
         "outranking a long, strong record.\n\n"
         "To be on the leaderboard a pilot needs five of these events, two of them in "
-        "the last year, so the leaderboard is who is playing now.",
+        "the last year, so the leaderboard is who is playing now.\n\n"
+        "The score is written to two decimals, as every other finish here is, so "
+        "pilots a few thousandths apart print the same score (see the question below "
+        "on how settled the order is).\n\n"
+        'The four columns under "At major events" are counted over those same events '
+        'and no others. "Events" is how many of them the pilot has a finish at, which '
+        'is what the score rests on. "Top 8s" is how many of those ended eighth or '
+        'better. "Best finish" is their best place at one, with a × and a count when '
+        "they reached it more than once, and a * where this project worked the place "
+        'out. "Most-played archetype" is the one they entered at the most of them, '
+        "with that count in brackets, and where several are level it is the first by "
+        "name. A pilot's own page counts every event, the top-eight-only ones "
+        'included (see the pilot\'s page question above), so its "Top 8s" and "Best '
+        'finish" can read better than the ones here.',
     ),
     (
         "faq-race-winning",
@@ -2382,20 +2415,25 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "faq-race-certainty",
         "Pilots",
         'How settled is the "Player leaderboard" order?',
-        "Less settled than three-decimal scores suggest. These are the biggest "
+        "Less settled than a numbered list suggests. These are the biggest "
         "events, so there are only a couple of dozen of them, and a typical contender "
-        "has played eight. That is not enough to separate pilots whose scores differ "
-        "in the thousandths.\n\n"
-        'The standings put a number on that. The "Rank CI" column (CI is short for '
-        "confidence interval, which is a range rather than a single number) is built by "
+        "has played eight. That is not enough to separate pilots whose scores are a "
+        "few hundredths apart, and many of them print the same score.\n\n"
+        'The "Could be" column puts a number on that. It is built by '
         "re-picking each pilot's own results at random, repeats allowed, rescoring the "
-        "whole leaderboard, and doing that a thousand times over. The column is the "
-        "band of places a pilot landed in across 900 of those thousand runs, and the "
-        "bar beside it draws that band on a line of every place on the leaderboard, "
+        "whole leaderboard, and doing that a thousand times over. The two numbers are "
+        "the band of places a pilot landed in across 900 of those thousand runs, so "
+        "1–25 is a rank that could sit anywhere from 1st to 25th. The "
+        "bar beside them draws that band on a line of every place on the leaderboard, "
         "first at its left end and last at its right, with a tick at the pilot's own "
         "rank. Near the "
         "top the bands are wide and overlap heavily, so read the leading group as a "
-        "group, not as a 1-2-3.",
+        "group, not as a 1-2-3.\n\n"
+        "The table lists the top 100 and never the whole leaderboard. Anyone else is "
+        'found by name: "Find players", above the table, shows a ranked pilot\'s row '
+        "wherever they stand, and tells a pilot who is not ranked how many major "
+        "events they hold of the five it takes. A ranked pilot's place is on their "
+        "own page too.",
     ),
     (
         "faq-adoption",
@@ -2753,12 +2791,11 @@ def _landscape_top(series: Series, top_n: int) -> list[LandscapeCell]:
 
 # How many contenders the standings list. A display cut the tool never sees, the same
 # division of labour as `_LANDSCAPE_TOP_N`: `player_leaderboard` returns every contender
-# and this picks what is tabled.
-_LEADERBOARD_ROWS = 50
-# The decimals the standings are written to. Three, not the charts' usual two, because
-# the board is separated by thousandths: at two, ranks 4, 5 and 6 all print 0.74 on the
-# current record and 7 and 8 both print 0.73.
-LEADERBOARD_SCORE_PLACES = 3
+# and this picks what is tabled. The top and never the field, by the owner's ruling of
+# 2026-12-14: a list that reaches the foot names the last players (issue #417).
+_LEADERBOARD_ROWS = 100
+# How many pilots the leaderboard's finder holds at once.
+_FIND_LIMIT = 6
 
 
 def _rgba(hex_colour: str, alpha: float) -> str:
@@ -3342,97 +3379,223 @@ def _adoption_figure(cards: list[tuple[str, Series]]) -> pgo.Figure:
 
 
 
-def _leaderboard_html(
-    series: Series, names: dict[str, str], rows: int, pages: Pages = _NO_PAGES,
-) -> str:
-    """The standings as a table: rank, pilot, score, the majors it rests on, and its width.
+@dataclass(frozen=True)
+class AtMajors:
+    """What a pilot did at the major events their score rests on (issue #417).
 
-    The table is the whole of the tab since #396. It sat over a chart of the leading
-    eight's running scores, and dotted those eight rows in their lines' hues; the
-    chart was removed (its movement was no finding, ADR 0017) and the dots with it,
-    since a hue with no line to find names nothing.
-
-    Majors sits beside the score because it *is* the score's sample, so the two are on
-    one span and a reader can see a high score resting on the fewest events allowed. The
-    score is written to three decimals rather than the charts' two: the top of the board
-    is separated by thousandths, and at two decimals a dozen contenders would print as
-    ties they are not.
-
-    The last column is what keeps the first one honest (ADR 0017). Three decimals of
-    score over a median eight majors invites a reader to take the order as settled, and
-    it is not: on the current record only about five of the top eight survive a resample
-    of their own results. So every row states the interval its rank really sits in,
-    beside the rank rather than in a footnote, because a rank of 4 that could be 17 is a
-    different claim from a rank of 4 and a reader has to see the two together. It is the
-    one column that can say the table is less certain than it looks.
-
-    The interval is drawn as well as written (issue #336): a bar from the low rank to
-    the high one, on a track that runs from first place to last of the whole field.
-    Fifty ranges written down a column do not show that the top ranks overlap, and
-    fifty bars on one scale do. The bar is placed by the two ranks the cell states
-    beside it (``.rank-bar`` in the stylesheet), so the two cannot disagree, and the
-    scale is set once, on the element the table sits in, so no row can be on another.
-
-    A bar alone was not readable (the maintainer's look): nothing said what the track
-    was, or where on it the pilot stood. So the column's header names the track's two
-    ends, set over the tracks, and each row marks the pilot's own rank on its track
-    with a tick. The tick is where they stand and the bar is how far that could move.
-
-    Display names are free text from the source, so they are escaped. Each is the
-    way to its pilot's page (issue #333).
+    An event is counted once, at the better place where the pilot entered two decks.
+    ``top8s`` is the events placed 8th or better, ``best`` the best place and
+    ``times`` the events it was reached at. ``imputed`` says every finish at that
+    place is one this project worked out. ``archetype`` is the primary archetype
+    played at the most of those events, ``archetype_events`` how many, and where
+    several are level it is the first by name, so it never moves between runs.
     """
-    def row(cell: RaceCell) -> list[str]:
-        return [
-            str(cell.rank),
-            pages.link("pilot", cell.pilot, names[cell.pilot]),
-            f"{cell.score:.{LEADERBOARD_SCORE_PLACES}f}",
-            str(cell.majors),
-            parts.Markup(
-                "<span class='rank-track' aria-hidden='true' "
-                f"style='--low:{cell.rank_low};--high:{cell.rank_high};--rank:{cell.rank}'>"
-                "<span class='rank-bar'></span><span class='rank-mark'></span></span>"
-                f"<span class='rank-numbers'>{cell.rank_low}&ndash;{cell.rank_high}</span>"
-            ),
-        ]
 
-    contenders = list({cell.pilot: cell for cell in series.cells}.values())
-    table = parts.table(
-        [
-            parts.Column("#", numeric=True, quiet=True), parts.Column("Pilot"),
-            parts.Column("Score", numeric=True),
-            parts.Column("Major events", numeric=True),
-            parts.Column(parts.Markup(
-                "<span class='rank-ends' aria-hidden='true'><span>1st</span>"
-                f"<span>{_ordinal(len(contenders))}</span></span>"
-                "<span class='rank-numbers'>Rank CI</span>"
-            ), numeric=True, quiet=True),
-        ],
-        [row(cell) for cell in contenders[:rows]],
+    top8s: int
+    best: int
+    times: int
+    imputed: bool
+    archetype: str | None
+    archetype_events: int
+
+
+def _at_majors(record: Sequence[PilotDeck], majors: frozenset[str]) -> AtMajors:
+    """What a pilot's ``record`` holds at the events in ``majors``: the read behind
+    the standings' last four columns.
+
+    A deck counts where it has a finish at a major event, which is what the score
+    counts (:func:`trends.player_leaderboard`), so "Events" beside these columns is
+    their base and the archetype's count can never pass it. An event that
+    published only its top cut is no major event (ADR 0021), so a top 8 there is
+    not counted here, though a pilot's own page counts it (issue #412).
+
+    For a pilot with a finish at one major event or more, which every ranked one is.
+    """
+    placed = [deck for deck in record
+              if deck.event in majors and deck.placement is not None]
+    best_at: dict[str, int] = {}
+    for deck in placed:
+        best_at[deck.event] = min(deck.placement, best_at.get(deck.event, deck.placement))
+    best = min(best_at.values())
+    played_at = Counter(archetype for archetype, _ in {
+        (deck.archetype, deck.event) for deck in placed if deck.archetype})
+    archetype = min(played_at, key=lambda name: (-played_at[name], name), default=None)
+    return AtMajors(
+        top8s=sum(place <= 8 for place in best_at.values()),
+        best=best,
+        times=sum(place == best for place in best_at.values()),
+        imputed=all(deck.placement_imputed is not None
+                    for deck in placed if deck.placement == best),
+        archetype=archetype,
+        archetype_events=played_at[archetype] if archetype else 0,
     )
-    return f"<div class='standings' style='--places:{len(contenders)}'>{table}</div>"
 
 
-def _standings_caption(series: Series, rows: int) -> str:
-    """The standings table's caption: how much of the field it holds, and in what order.
+def _leaderboard_html(
+    standing: Mapping[str, RaceCell], names: Mapping[str, str],
+    did: Mapping[str, AtMajors], rows: int, pages: Pages = _NO_PAGES,
+    found: Sequence[str] = (), held: Mapping[str, tuple[int, int]] | None = None,
+) -> str:
+    """The standings as one sortable table of the leading players (issue #417).
 
-    Stated as the rule the table applied rather than as the number of lines it drew, the
-    same two readings :func:`_landscape_caption` keeps apart: a field larger than the cap
-    is a top-N of it, and a field smaller than the cap was never cut at all and must not
-    claim a ranking it did not apply.
+    ``standing`` is each contender's cell of the leaderboard in standing order, and
+    ``did`` what each did at the major events. The first ``rows`` are listed and the
+    rest are not in the markup at all: the board is its top and never the field.
 
-    Then what the last column's numbers are, since "Rank CI" names an interval but not
-    its confidence level, and a range with no confidence attached is not one. The same
-    qualifier reads the drawing beside the numbers, which mark is the rank and what
-    the bar is, since the bar alone was not understood (the maintainer's look, #336).
-    It is still one claim and one qualifier (§14); the track's two ends are named in
-    the column's header.
+    Eight columns. The rank, the name as the way to the pilot's page (issue #333),
+    and the score on the app's own scale, two decimals with the sense said once in
+    the heading. It was written to three so that close ranks would not print as a
+    tie; they do now, beside the range that says how little parts them.
+
+    "Could be" is what keeps the rank honest (ADR 0017): the interval the rank
+    landed in across the resamples, on every row and never in a footnote, drawn as
+    a bar on a track of every place in the field with a tick at the rank, and
+    written beside it. The bar is placed by the two ranks the cell states, so the
+    two cannot disagree, and the scale is set once, on the element the table sits
+    in, so no row can be on another. The heading names the track's two ends.
+
+    The last four are read off the major events the score counts, said once in a
+    heading that spans them: how many, the top 8s among them, the best finish with
+    how often when more than once, and the archetype played at the most of them.
+
+    A heading sorts the listed rows by its column (``theme.STANDINGS_JS``): each
+    cell carries what it sorts by in ``data-v``, each heading whether its column is
+    a number and which end comes first, and each row its place in the standing
+    order, which is the order rows level on a column keep.
+
+    ``found`` is the pilots the finder holds, by key. Each is a row of their own in
+    a body headed "Found", above the board, which is then headed by what it lists.
+    A ranked player's is the row the board has or would have for them, and where
+    the board lists them that row is lit. They are shown alone, with nobody a place
+    above or below, since near the foot that would name the last players. A pilot
+    who is not ranked reads what they hold of what the leaderboard asks
+    (:func:`_short_of`), from ``held``, :func:`trends.majors_held`'s count for each
+    pilot with a major event. The board is the table's last body, which is the one
+    a heading sorts, so the found rows stay where they are.
+
+    The imputed mark's legend is under the table when a best finish on it wears
+    the mark, and only then (§14).
+
+    Display names are free text from the source, so they are escaped.
     """
-    contenders = len({cell.pilot for cell in series.cells})
-    held = (f"top {rows:,} of {contenders:,} contenders" if contenders > rows
-            else f"all {contenders:,} contenders")
-    return (f"{held}, best first · the tick is a pilot's rank, and the bar and the "
-            "Rank CI beside it are where that rank landed in "
-            f"{RACE_INTERVAL:.0%} of a thousand redraws of their own record")
+    def cell(key, shown: str, classes: str = "") -> str:
+        return (f"<td{f' class={classes!r}' if classes else ''} "
+                f"data-v='{html.escape(str(key), quote=True)}'>{shown}</td>")
+
+    def row(one: RaceCell, opening: str) -> str:
+        done = did[one.pilot]
+        finish = _ordinal(done.best) + (numfmt.IMPUTED_MARK if done.imputed else "")
+        if done.times > 1:
+            finish += f" <span class='times'>&times;{done.times}</span>"
+        played = (
+            f"{pages.named('archetype', done.archetype)} "
+            f"<span class='times'>({done.archetype_events})</span>"
+            if done.archetype else _NOTHING)
+        return (
+            opening
+            + cell(one.rank, str(one.rank), "num quiet")
+            + cell(names[one.pilot].casefold(),
+                   pages.link("pilot", one.pilot, names[one.pilot]))
+            # The key is the score as written, so two rows that print alike are level.
+            + cell(numfmt.score(one.score, sense=False),
+                   numfmt.score(one.score, sense=False), "num score")
+            + cell(one.rank_low,
+                   "<span class='rank-track' aria-hidden='true' "
+                   f"style='--low:{one.rank_low};--high:{one.rank_high};--rank:{one.rank}'>"
+                   "<span class='rank-bar'></span><span class='rank-mark'></span></span>"
+                   f"<span class='rank-numbers'>{one.rank_low}&ndash;{one.rank_high}</span>",
+                   "num quiet")
+            + cell(one.majors, str(one.majors), "num")
+            + cell(done.top8s, str(done.top8s), "num")
+            # Best first, and of two alike the one reached more often.
+            + cell(done.best * 1000 - done.times, finish, "num")
+            + cell((done.archetype or "").casefold(), played)
+            + "</tr>")
+
+    def heading(label: str, kind: str, first: str, classes: str = "",
+                sorted_now: bool = False) -> str:
+        return (f"<th{f' class={classes!r}' if classes else ''} data-sort='{kind}' "
+                f"data-first='{first}'{' aria-sort=' + repr('ascending') if sorted_now else ''}>"
+                f"<button type='button'>{label}</button></th>")
+
+    contenders = list(standing.values())
+    head = (
+        "<tr class='over'><td colspan='4'></td>"
+        "<th colspan='4' scope='colgroup'>At major events</th></tr><tr>"
+        + heading("#", "num", "low", "num quiet", sorted_now=True)
+        + heading("Player", "text", "low")
+        + heading("Score <span class='sense'>1 = first</span>", "num", "high", "num")
+        + heading("<span class='rank-ends' aria-hidden='true'><span>1st</span>"
+                  f"<span>{_ordinal(len(contenders))}</span></span>"
+                  "<span class='rank-numbers'>Could be</span>", "num", "low", "num quiet")
+        + heading("Events", "num", "high", "num")
+        + heading("Top 8s", "num", "high", "num")
+        + heading("Best finish", "num", "low", "num")
+        + heading("Most-played archetype", "text", "low")
+        + "</tr>")
+
+    def not_ranked(pilot: str) -> str:
+        return (
+            "<tr class='found'><td class='num quiet'>&ndash;</td>"
+            f"<td>{pages.link('pilot', pilot, names[pilot])}</td>"
+            f"<td class='short' colspan='6'>{_NOT_RANKED} <span class='short-of'>"
+            f"{_short_of((held or {}).get(pilot, (0, 0)))}</span></td></tr>")
+
+    def group(label: str) -> str:
+        return (f"<tr class='group'><th colspan='8' scope='rowgroup'>"
+                f"<span>{label}</span></th></tr>")
+
+    listed = contenders[:rows]
+    lit = " class='lit'"
+    pinned = ""
+    if found:
+        over = (f"Top {rows:,}" if len(contenders) > rows else f"All {len(contenders):,}")
+        pinned = "<tbody class='found'>" + group("Found") + "".join(
+            row(standing[pilot], "<tr class='found'>") if pilot in standing
+            else not_ranked(pilot) for pilot in found
+        ) + group(over) + "</tbody>"
+    board = "".join(
+        row(one, f"<tr{lit if one.pilot in found else ''} data-at='{at}'>")
+        for at, one in enumerate(listed))
+    marked = any(did[one.pilot].imputed for one in listed) or any(
+        did[pilot].imputed for pilot in found if pilot in standing)
+    legend = (f"<div class='facts-note'>{html.escape(_IMPUTED_LEGEND)}.</div>"
+              if marked else "")
+    return (
+        f"<div class='standings' style='--places:{len(contenders)}'>"
+        "<div class='standings-box'><table class='data-table'>"
+        f"<thead>{head}</thead>{pinned}<tbody>{board}</tbody></table></div>"
+        f"{legend}</div>")
+
+
+def _standings_head(ranked: int, rows: int, pilots: int) -> str:
+    """The head of the standings card (issue #417): its title, with the way to how
+    the leaderboard is scored, and two captions.
+
+    ``ranked`` is how many players the leaderboard ranks, ``rows`` how many the
+    table lists at most, and ``pilots`` every pilot on record.
+
+    The first caption is how much of the board the table holds, stated as the rule
+    it applied, the two readings :func:`_landscape_caption` keeps apart: a field
+    larger than the cap is its top, and a field smaller than the cap was never cut
+    and must not claim a ranking it did not apply. Then what the drawing in the
+    fourth column is, and the reading ADR 0017 asks for.
+
+    The second, set back, is who is ranked at all, what a major event is, and how
+    many pilots are not on the board, so a pilot who is not listed can tell which
+    of the two they are. Its numbers are the record's and the gates' own.
+    """
+    listed = parts.caption(
+        "{} ranked players. The tick is a player's rank and the bar is where it could "
+        "sit, so read the leading group as a group, not as a 1-2-3.",
+        f"The top {rows:,} of {ranked:,}" if ranked > rows else f"All {ranked:,}")
+    who = parts.caption(
+        f"{ranked:,} players are ranked: {_words(MIN_CAREER_MAJORS)} major events or "
+        f"more, {_words(MIN_RECENT_MAJORS)} of them in the last "
+        f"{_words(RACE_RECENCY_MONTHS)} months. A major event has a field over "
+        f"{MAJOR_FIELD_SIZE} and published its standings. {pilots - ranked:,} other "
+        "pilots are not ranked yet.")
+    return _chart_heading("Standings", caption_html=listed + who)
 
 
 def _landscape_caption(
@@ -4582,14 +4745,14 @@ def build_app(artifact: Path) -> gr.Blocks:
             gr.update(visible=False),
         )
 
-    # The race is field-wide and carries no control at all, so it is computed once here
-    # rather than behind a callback: one query at startup, and the tab below is the
-    # three values it produced. Exactly one of the table and the note is ever set.
+    # The race is field-wide, so it is computed once here rather than behind a
+    # callback: one query at startup, and the tab below is what it produced. Exactly
+    # one of the table and the note is ever set.
+    race_standing: dict[str, RaceCell] = {}
+    race_did: dict[str, AtMajors] = {}
     try:
         race = run_series(catalogue, PlayerLeaderboard())
     except NotEnoughHistory as e:
-        race_table = race_standings = None
-        race_standing = {}
         # One short line in the app's voice (#114, §14), phrased from the count the
         # refusal carries, so a graph one contender short reads differently from one
         # holding no major at all.
@@ -4599,13 +4762,29 @@ def build_app(artifact: Path) -> gr.Blocks:
             else f"Only {e.found} pilots have"
         ) + " enough major events to rank here yet."
     else:
-        race_table = _leaderboard_html(race, pilot_labels, _LEADERBOARD_ROWS, pages)
-        race_standings = _standings_caption(race, _LEADERBOARD_ROWS)
         race_note = None
-        # Each contender's own cell, by pilot: what a pilot's head states their rank
-        # and its range from (#412), so the page and this tab cannot disagree. Every
-        # cell of a pilot carries the same career standing.
+        # Each contender's own cell, by pilot and in standing order: what the
+        # standings list, and what a pilot's head states their rank and its range
+        # from (#412), so the page and this tab cannot disagree. Every cell of a
+        # pilot carries the same career standing.
         race_standing = {cell.pilot: cell for cell in race.cells}
+        # What each ranked player did at the major events (#417), off the record
+        # their own page is drawn from. Read once, for all of them: a player past
+        # the table's cut is drawn when found, and a find reads nothing.
+        race_did = {pilot: _at_majors(pilot_record(catalogue, pilot), majors)
+                    for pilot in race_standing}
+
+    def find_players(found: list[str] | None) -> str:
+        # The standings with the pilots the finder holds (#417), drawn from what
+        # was worked out above. The keys arrive from the browser: one the record
+        # does not hold names nobody, and the finder's own limit is held here too.
+        return _leaderboard_html(
+            race_standing, pilot_labels, race_did, _LEADERBOARD_ROWS, pages,
+            found=[pilot for pilot in found or [] if pilot in pilot_labels][:_FIND_LIMIT],
+            held=held)
+
+    race_table = find_players(None) if race_standing else None
+    race_head = _standings_head(len(race_standing), _LEADERBOARD_ROWS, len(pilot_labels))
 
     def graph_card(view: str, values: dict, subgraph: Subgraph) -> str:
         # A query's result as its insight card. Apart from `run_graph` so a view that
@@ -4880,24 +5059,41 @@ def build_app(artifact: Path) -> gr.Blocks:
             # one row: the measure is repo-wide.
             # It used to promise "how they rose and fell", and then "how long the
             # record took to say so": both described the "Score over time" chart, whose
-            # movement measured as noise (ADR 0017) and which is gone (#396). The
-            # second half now names what the table does carry, the Rank CI column.
+            # movement measured as noise (ADR 0017) and which is gone (#396). It names
+            # what the table carries: the players, and what each did (#417).
             gr.Markdown(
-                "Who the leading pilots are, and how settled each rank is.",
+                "The leading players of the biggest events, and what each has done at them.",
                 elem_classes="t-lede",
             )
             # Above the standings, since this is the one surface that ranks named
             # people against each other, and the reader it is written for is whoever
             # finds themselves on it.
             _privacy_line()
+            # The finder (#417): the board is its top and never the field, so anyone
+            # else is found by name, ranked or not. Over every pilot, as the Pilots
+            # tab's search is, and empty until someone is looked for: it offers no
+            # name. Not `search`'s clearable field: a field that holds several has
+            # Gradio's own clear. A find draws the table again from what was worked
+            # out at startup.
+            with gr.Group(elem_classes="control-panel", visible=race_table is not None):
+                placeholders["find-players"] = _search_placeholder(len(pilots), "pilots")
+                find = gr.Dropdown(
+                    choices=pilots, value=[], multiselect=True, max_choices=_FIND_LIMIT,
+                    label=f"Find players (up to {_words(_FIND_LIMIT)})",
+                    elem_id="find-players",
+                )
+                find._skip_api = True
             # The standings are the tab (#396 took out the chart that sat under them).
             # In their own card, and only when there is a race to stand in: a refused
             # race leaves no empty bordered table behind it (§12, the timeline card's
             # precedent), only the line that says so, in a card of its own.
-            with gr.Group(elem_classes="insight-card", visible=race_table is not None):
-                gr.HTML(value=_chart_heading("Standings", race_standings),
-                        padding=False)
-                gr.HTML(value=race_table, padding=False)
+            with gr.Group(elem_classes=["insight-card", "standings-card"],
+                          visible=race_table is not None):
+                gr.HTML(value=race_head, padding=False)
+                standings = gr.HTML(value=race_table, padding=False,
+                                    js_on_load=theme.STANDINGS_JS)
+            find.change(find_players, inputs=find, outputs=standings,
+                        show_progress="hidden")
             with gr.Group(elem_classes="insight-card", visible=race_note is not None):
                 gr.Markdown(value=race_note)
 
