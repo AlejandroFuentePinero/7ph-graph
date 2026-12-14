@@ -8,10 +8,11 @@ exploration and analytics.
 
 ## What it does
 
-Pick a view (two pilots' head-to-head, or a card's usage or co-occurrence), set
-filters, and see the result as an interactive graph. Click a node for its details;
-a deck links out to Moxfield. A pilot's own page is their finishes over time and
-what they specialise in, as charts and a table. Hidden gems is the one view
+Pick a view (a card's usage or co-occurrence), set filters, and see the result as
+an interactive graph. Click a node for its details; a deck links out to Moxfield.
+A pilot's own page is their finishes over time and what they specialise in, as
+charts and a table, and two pilots' head-to-head is their finishes at the events
+both entered, as one chart. Hidden gems is the one view
 with nothing to pick: it draws the whole format's rare-but-concentrated cards at
 once, and recalculates as decks are added.
 

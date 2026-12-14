@@ -318,6 +318,11 @@ def recipes() -> list[Shot]:
         tab(page, "Hidden gems")
         wait(page, 1500)
 
+    def gems_node_details(page):
+        # The one graph left that draws decks, since the head-to-head's went (#422).
+        gems(page)
+        click_a_node(page)
+
     def pilots_nothing_picked(page):
         tab(page, "Pilots")
 
@@ -350,10 +355,6 @@ def recipes() -> list[Shot]:
         pick(page, "Pilot", PILOT_RIVAL)
         pick(page, "Second pilot (required)", PILOT_B)
         draw(page, settle=8000)
-
-    def pilots_node_details(page):
-        pilots_head_to_head(page)
-        click_a_node(page)
 
     def pilots_same_pilot(page):
         tab(page, "Pilots")
@@ -390,12 +391,12 @@ def recipes() -> list[Shot]:
         Shot("cards-overview", "Cards, a card's usage graph and adoption trend", cards_overview),
         Shot("cards-cooccurrence", "Cards, co-occurrence of a pair", cards_cooccurrence),
         Shot("gems-drawn", "Hidden gems, the whole format's gems, drawn on open", gems),
+        Shot("gems-node-details", "Hidden gems, a deck node clicked: its facts in the panel and its Moxfield link", gems_node_details),
         Shot("pilots-nothing-picked", "Pilots, nothing picked yet", pilots_nothing_picked),
         Shot("pilots-running", "Pilots, mid-query: progress while a pick draws", pilots_running),
         Shot("pilots-overview", "Pilots, a pilot's player card, finishes and specialisation", pilots_overview),
         Shot("pilots-thin-history", "Pilots, a pilot with too little history to chart", pilots_thin_history),
-        Shot("pilots-head-to-head", "Pilots, a rivalry drawn", pilots_head_to_head),
-        Shot("pilots-node-details", "Pilots, a deck node clicked: its facts in the panel and its Moxfield link", pilots_node_details),
+        Shot("pilots-head-to-head", "Pilots, two pilots' finishes at the events both entered", pilots_head_to_head),
         Shot("pilots-same-pilot", "Pilots, the same pilot picked twice", pilots_same_pilot),
         Shot("pilots-never-met", "Pilots, a pair who never met (refusal)", pilots_never_met),
         Shot("leaderboard", "Player leaderboard, the standings", leaderboard),

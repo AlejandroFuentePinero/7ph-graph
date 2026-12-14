@@ -45,12 +45,12 @@ contrast pass and the findings further down are from the two-width run of #118.
 | `cards-overview` | A card's usage graph and its adoption trend |
 | `cards-cooccurrence` | A pair's co-occurrence graph and both adoption lines |
 | `gems-drawn` | The whole format's gems, drawn on open |
+| `gems-node-details` | A deck node clicked: its facts in the panel beside the graph, and its Moxfield link (`pilots-node-details` until #422, on the head-to-head's graph since #411) |
 | `pilots-nothing-picked` | Pilots before a pick |
 | `pilots-running` | Mid-query: the progress feedback while a pick draws (a Draw, until #328) |
 | `pilots-overview` | A pilot's player card, finishes and specialisation (a neighbourhood, affinity and performance until #411; no player card until #412; the affinity graph until #419) |
-| `pilots-node-details` | A deck node clicked: its facts in the panel beside the graph, and its Moxfield link (on the head-to-head since #411) |
 | `pilots-thin-history` | A pilot with too little history to chart: the leaderboard box alone and the facts of each event (the refusal, until #411) |
-| `pilots-head-to-head` | A rivalry drawn |
+| `pilots-head-to-head` | Two pilots' boxes, the shared events box and the finishes at the events both entered (a graph and a timeline until #422) |
 | `pilots-same-pilot` | The same pilot picked twice |
 | `pilots-never-met` | A pair who never met: the refusal |
 | `leaderboard` | The player leaderboard: the standings (added by #324, reordered by #336; the chart under them was removed by #396) |

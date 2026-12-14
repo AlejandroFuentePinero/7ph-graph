@@ -30,6 +30,7 @@ from graph7ph.app import (
     _drawn_card,
     _finishes_card,
     _graph_list,
+    _head_to_head,
     _node_facts,
     _pair_tiles,
     _pair_years_card,
@@ -56,7 +57,6 @@ from graph7ph.query import (
     deck_records,
     pilot_classes,
     pilot_record,
-    pilot_subgraph,
 )
 from graph7ph.trends import (
     AdoptionCell,
@@ -723,6 +723,389 @@ def test_every_class_the_finishes_card_emits_is_one_the_stylesheet_draws():
         assert f".{name}" in css, name
 
 
+# --- The pilots' head-to-head (issue #422) ---
+
+
+_PAIR = (("ann", "Ann Q"), ("bob", "Bob R"))
+
+
+def _met(*places: tuple[int | None, int | None], field: int = 9,
+         **changed) -> tuple[list[PilotDeck], list[PilotDeck]]:
+    """Two pilots' records over the same events, a week apart, each handed over as a
+    record is: newest first. Each of ``places`` is one event, oldest first: the first
+    pilot's place there, then the second's, in a field of ``field``."""
+    def record(side: str, at: int) -> list[PilotDeck]:
+        return [
+            _deck(event=f"E{i}", deck_id=f"{side}{i}", placement=pair[at], field_size=field,
+                  date=datetime(2024, 1, 1) + timedelta(weeks=i), **changed)
+            for i, pair in enumerate(places)
+        ][::-1]
+    return record("a", 0), record("b", 1)
+
+
+def _h2h(*places, boxes=None, **kwargs) -> tuple[str, str]:
+    """The head and the card of Ann's head-to-head with Bob over ``places``."""
+    boxes = boxes or (_leaderboard_box(None, 169, (1, 0)), _leaderboard_box(None, 169, (2, 0)))
+    return _head_to_head(_PAIR, _met(*places), boxes, **kwargs)
+
+
+def _text(markup: str) -> str:
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", markup))).strip()
+
+
+def _boxes(head: str) -> list[str]:
+    """Each box of a head-to-head's head, in the order drawn, as its markup."""
+    return re.split(r"(?=<div class='tile lead)", head)[1:]
+
+
+def _middle(head: str) -> dict | None:
+    """What the box between the two pilots states, or ``None`` where there is none:
+    its label, its figure line, the counts at the ends of its bar, and the bar's
+    parts as its style states them."""
+    found = [box for box in _boxes(head) if "h2h-split" in box]
+    if not found:
+        return None
+    box = found[0]
+    ends = re.search(r"<div class='lb-track'[^>]*><span>([^<]*)</span>.*<span>([^<]*)</span></div>",
+                     box)
+    return {
+        "about": _text(re.search(r"<div class='h2h-about'>(.*?)</div>", box)[1]),
+        "label": _text(re.search(r"<div class='tile-label'>(.*?)</div>", box)[1]),
+        "figure": _text(re.search(r"<div class='lb-rank'>(.*?)</div>", box)[1]),
+        "ends": (ends[1], ends[2]),
+        "bar": _stated(re.search(r"<span class='h2h-split'[^>]*>", box)[0]),
+    }
+
+
+@pytest.mark.parametrize("places, figure, ends, bar", [
+    # Every event both finished: Ann placed better at two of four.
+    ([(1, 2), (3, 2), (2, 5), (4, 1)], "50% of 4 events", ("2", "2"),
+     {"--a": "2", "--b": "2", "--n": "4"}),
+    # Bob has no finish at one: it is out of the count, which says so.
+    ([(1, 2), (1, None), (2, 1)], "50% of 2 events both finished", ("1", "1"),
+     {"--a": "1", "--b": "1", "--n": "2"}),
+    # A level finish counts for neither, and is the ground between the two parts.
+    ([(1, 1), (1, 2), (3, 2)], "33% of 3 events", ("1", "1"),
+     {"--a": "1", "--b": "1", "--n": "3"}),
+    # Ahead at every event, and at none.
+    ([(1, 2), (1, 3), (2, 3)], "100% of 3 events", ("3", "0"),
+     {"--a": "3", "--b": "0", "--n": "3"}),
+    ([(2, 1), (3, 1), (3, 2)], "0% of 3 events", ("0", "3"),
+     {"--a": "0", "--b": "3", "--n": "3"}),
+])
+def test_the_middle_box_is_the_share_of_events_both_finished_the_first_placed_better_at(
+        places, figure, ends, bar):
+    # The owner's ruling of 2026-12-14, which reverses that of 2026-11-15: the pair
+    # is stated as a count between the two, always the first pilot against the
+    # second, as a share of the events both finished.
+    head, _ = _h2h(*places)
+
+    assert _middle(head) == {"about": "Shared events",
+                             "label": "Ann Q finished ahead of Bob R",
+                             "figure": figure, "ends": ends, "bar": bar}
+
+
+def test_the_head_is_the_first_pilots_box_the_shared_events_then_the_seconds():
+    from graph7ph import palette
+
+    ranked = _leaderboard_box(_ranked(94, 29, 151, majors=19), places=169, held=(19, 4))
+    unranked = _leaderboard_box(None, places=169, held=(3, 1))
+    pages = Pages(pilots=dict(_PAIR))
+
+    head, _ = _h2h((1, 2), (2, 1), (3, 4), boxes=(ranked, unranked), pages=pages)
+
+    first, middle, second = _boxes(head)
+    assert "h2h-split" in middle
+    # Each pilot's box is their leaderboard box, under their name in their hue,
+    # the name the way to their page.
+    for box, lead, (key, name), hue in ((first, ranked, _PAIR[0], palette.CATEGORICAL[0]),
+                                        (second, unranked, _PAIR[1], palette.CATEGORICAL[1])):
+        about = re.search(r"<div class='h2h-about'>(.*?)</div>", box)[1]
+        assert f"background:{hue}" in about
+        assert _opened(about) == [("pilot", key, name)]
+        assert (f"</div><div class='tile-label'>Player leaderboard</div>{lead.body}</div>"
+                in box)
+
+
+@pytest.mark.parametrize("events", [1, 2])
+def test_under_three_shared_events_the_head_is_the_two_pilots_boxes(events):
+    head, _ = _h2h(*[(1, 2)] * events)
+
+    assert len(_boxes(head)) == 2 and _middle(head) is None
+    assert "tiles h2h-head two" in head
+
+
+def test_a_pair_who_share_no_event_have_no_head_and_one_sentence():
+    head, card = _head_to_head(_PAIR, (_season((1, 9)), [_deck(event="Elsewhere")]),
+                               (_leaderboard_box(None, 169, (0, 0)),) * 2)
+
+    assert head == ""
+    assert _text(card) == "Ann Q and Bob R have never met."
+
+
+def _pair_dots(card: str) -> list[dict]:
+    """Each dot of a head-to-head's chart, in the order drawn: the event it is at,
+    its name, its classes and what its style states."""
+    return [
+        {"at": tag["data-at"], "name": tag["aria-label"],
+         "classes": tag["class"].split(), **_stated(raw)}
+        for raw in re.findall(r"<button[^>]*class='fin-dot[^>]*>", card)
+        for tag in [_attributes(raw)]
+    ]
+
+
+def _meeting_facts(card: str) -> list[dict]:
+    """Each shared event's facts in a head-to-head's card, in the order written:
+    the event it is, whether it is on show, its name and day, and for each pilot
+    their name and rows."""
+    found = []
+    for opening, body in re.findall(
+            r"(<div class='fin-facts' data-at[^>]*>)(.*?)(?=<div class='fin-facts|"
+            r"<div class='fin-step'|</div><div class='facts-note'|$)", card):
+        sides = re.findall(r"<div class='h2h-about'>(.*?)</div><dl class='facts'>(.*?)</dl>",
+                           body)
+        found.append({
+            "at": _attributes(opening).get("data-at"),
+            "shown": " hidden" not in opening,
+            "name": _text(re.search(r"<div class='node-name'>(.*?)</div>", body)[1]),
+            "when": _text(re.search(r"<div class='h2h-when'>(.*?)</div>", body)[1]),
+            "sides": [(about, re.findall(r"<dt>(.*?)</dt><dd>(.*?)</dd>", rows))
+                      for about, rows in sides],
+            "noted": "facts-note" in body,
+        })
+    return found
+
+
+def test_from_three_shared_events_the_card_is_a_chart_of_two_dots_an_event():
+    from graph7ph import palette
+
+    _, card = _h2h((1, 2), (9, 5), (3, 9), (5, 9))
+
+    assert "<div class='t-result-title'>Finishes at shared events</div>" in card
+    assert "href='#faq-head-to-head'>How this is measured</a>" in card
+    assert "<div class='fin-xtitle'>Shared events, oldest to newest</div>" in card
+    assert "<div class='fin-ytitle'>Place in the field</div>" in card
+    assert "style='--n:4'" in card
+    dots = _pair_dots(card)
+    # One vertical line an event: both its dots state its place, the first pilot's
+    # in the first hue and the second's in the second.
+    assert [(dot["at"], dot["--at"]) for dot in dots] == [
+        (str(at), str(at)) for at in range(4) for _ in range(2)]
+    assert [dot["--c"] for dot in dots] == list(palette.CATEGORICAL[:2]) * 4
+    assert [float(dot["--score"]) for dot in dots[:4]] == [1, 0.875, 0, 0.5]
+    assert [dot["name"] for dot in dots[:2]] == ["Ann Q at E0, 1 / 9", "Bob R at E0, 2 / 9"]
+    # The two dots of an event are joined, from the lower to the higher.
+    joins = [_stated(tag) for tag in re.findall(r"<span class='h2h-join'[^>]*>", card)]
+    assert [(j["--at"], float(j["--lo"]), float(j["--hi"])) for j in joins][:2] == [
+        ("0", 0.875, 1), ("1", 0, 0.5)]
+    # The head is the key to the two hues: the card's holds no pilot.
+    assert "<span class='key-chip'>" not in card
+    # Selected: the newest event.
+    assert [dot["at"] for dot in dots if "picked" in dot["classes"]] == ["3", "3"]
+    assert "No finish" not in card
+
+
+def test_a_major_event_is_two_diamonds_and_the_only_thing_the_key_counts():
+    _, card = _h2h((1, 2), (2, 1), (3, 4), majors=frozenset({"E1", "Elsewhere"}))
+
+    assert [dot["at"] for dot in _pair_dots(card) if "major" in dot["classes"]] == ["1", "1"]
+    assert re.findall(r"<span class='key-dot major'></span>(.*?)</span>", card) == [
+        "Major event (1)"]
+    assert "major" not in _h2h((1, 2), (2, 1), (3, 4))[1].lower()
+
+
+@pytest.mark.parametrize("places, field, halved", [
+    # A level finish (team mates share a place).
+    ((4, 4), 9, True),
+    # Two places apart in a field of a hundred: 0.0202 of the scale.
+    ((10, 12), 100, True),
+    # Three apart: 0.0303, drawn whole.
+    ((10, 13), 100, False),
+])
+def test_two_finishes_closer_than_the_dots_can_part_are_two_half_dots(places, field, halved):
+    # 5,213 of the 29,065 pairs with a chart have such an event on the 2026-12-12
+    # record: one dot would cover the other. Each is half a dot on the event's
+    # line, the first pilot's the left.
+    _, card = _head_to_head(_PAIR, _met((1, 9), (9, 1), places, field=field),
+                            (_leaderboard_box(None, 169, (0, 0)),) * 2)
+
+    last = [dot for dot in _pair_dots(card) if dot["at"] == "2"]
+    assert [[c for c in dot["classes"] if c.startswith("level")] for dot in last] == (
+        [["level-a"], ["level-b"]] if halved else [[], []])
+    assert not [dot for dot in _pair_dots(card) if dot["at"] != "2"
+                and any(c.startswith("level") for c in dot["classes"])]
+
+
+def test_a_pilot_with_no_finish_sits_on_the_no_finish_row_and_the_row_is_there_only_then():
+    _, card = _h2h((1, 2), (1, None), (None, None), (2, 1))
+
+    dots = _pair_dots(card)
+    assert [(dot["at"], "unplaced" in dot["classes"]) for dot in dots] == [
+        ("0", False), ("0", False), ("1", False), ("1", True),
+        ("2", True), ("2", True), ("3", False), ("3", False)]
+    assert all("--score" not in dot for dot in dots if "unplaced" in dot["classes"])
+    assert dots[3]["name"] == "Bob R at E1, no finish"
+    # Neither finished: two half dots on the row.
+    assert [[c for c in dot["classes"] if c.startswith("level")] for dot in dots[4:6]] == [
+        ["level-a"], ["level-b"]]
+    # No line joins a finish to a missing one.
+    assert [_stated(tag)["--at"] for tag in re.findall(
+        r"<span class='h2h-join'[^>]*>", card)] == ["0", "3"]
+    assert "<i>No finish</i>" in card and "fin-plot has-unplaced" in card
+    assert "No finish" not in _h2h((1, 2), (2, 1), (3, 4))[1]
+
+
+def test_the_panel_opens_on_the_newest_shared_event_with_both_pilots_facts():
+    from graph7ph import palette
+
+    pages = Pages(pilots=dict(_PAIR), archetypes={"grixis": "Grixis"})
+    _, card = _h2h((1, 2), (9, 5), (3, None), boxes=None, pages=pages)
+
+    facts = _meeting_facts(card)
+    assert [(event["at"], event["shown"]) for event in facts] == [
+        ("0", False), ("1", False), ("2", True)]
+    newest = facts[2]
+    assert newest["name"] == "E2" and newest["when"] == "Registered 15 Jan 2024"
+    (ann, ann_rows), (bob, bob_rows) = newest["sides"]
+    assert f"background:{palette.CATEGORICAL[0]}" in ann and _opened(ann) == [
+        ("pilot", "ann", "Ann Q")]
+    assert f"background:{palette.CATEGORICAL[1]}" in bob and _opened(bob) == [
+        ("pilot", "bob", "Bob R")]
+    assert [label for label, _ in ann_rows] == ["Archetype", "Finish", "Decklist"]
+    assert dict(ann_rows)["Finish"] == "3 / 9"
+    assert dict(bob_rows)["Finish"] == "No finish on record"
+    assert dict(ann_rows)["Decklist"] == (
+        "<a href='https://moxfield.com/decks/a2' target='_blank' rel='noopener'>Open</a>")
+    assert "moxfield.com/decks/b2'" in dict(bob_rows)["Decklist"]
+    assert "<div class='panel-eyebrow'>Selected</div>" in card
+    assert re.search(
+        r"<button type='button' data-step='-1'>[^<]*Older</button>"
+        r"<span class='fin-at'>3 of 3</span>"
+        r"<button type='button' data-step='1' disabled>Newer[^<]*</button>", card)
+
+
+def test_an_archetype_is_written_as_its_family_and_opens_its_page():
+    pages = Pages(archetypes={"grixis": "Grixis"})
+    records = _met((1, 2), (2, 1), (3, 4), archetype="Grixis")
+
+    _, card = _head_to_head(_PAIR, records, (_leaderboard_box(None, 169, (0, 0)),) * 2, pages)
+
+    rows = dict(_meeting_facts(card)[0]["sides"][0][1])
+    assert _opened(rows["Archetype"]) == [("archetype", "grixis", "Grixis")]
+
+
+def test_the_marks_legend_follows_a_shared_event_whose_finish_carries_it():
+    legend = "this project worked out"
+    mine, theirs = _met((1, 2), (2, 1), (3, 4))
+    theirs[1] = _deck(event="E1", deck_id="b1", placement=1, field_size=9,
+                      placement_imputed="title", date=theirs[1].date)
+
+    _, card = _head_to_head(_PAIR, (mine, theirs), (_leaderboard_box(None, 169, (0, 0)),) * 2)
+
+    assert [event["noted"] for event in _meeting_facts(card)] == [False, True, False]
+    assert card.count(legend) == 1
+    assert legend not in _h2h((1, 2), (2, 1), (3, 4))[1]
+
+
+def test_one_or_two_shared_events_are_their_facts_newest_first_and_no_chart():
+    legend = "this project worked out"
+    mine, theirs = _met((12, 3), (None, 5), field=31)
+    mine[1] = _deck(event="E0", deck_id="a0", placement=12, field_size=31,
+                    field_imputed="floor", date=mine[1].date)
+
+    _, card = _head_to_head(_PAIR, (mine, theirs), (_leaderboard_box(None, 169, (0, 0)),) * 2)
+
+    assert _pair_dots(card) == [] and "fin-plot" not in card and "fin-step" not in card
+    assert "Selected" not in card
+    assert re.findall(r"<div class='caption'>(.*?)</div>", card) == ["2 shared events."]
+    facts = _meeting_facts(card)
+    assert [(event["name"], event["shown"]) for event in facts] == [("E1", True), ("E0", True)]
+    assert [[dict(rows)["Finish"] for _, rows in event["sides"]] for event in facts] == [
+        ["No finish on record", "5 / 31"], [f"12 / 31{numfmt.IMPUTED_MARK}", "3 / 31"]]
+    # Every block is on screen at once, so the legend is said once, under them.
+    assert card.count(legend) == 1 and card.index(legend) > card.rindex("fin-facts")
+    assert re.findall(r"<div class='caption'>(.*?)</div>",
+                      _h2h((1, 2))[1]) == ["1 shared event."]
+
+
+def test_every_class_the_head_to_head_emits_is_one_the_stylesheet_draws():
+    from graph7ph import theme
+
+    places = ((1, 1), (None, None), (1, None), (3, 2))
+    markup = "".join(_h2h(*places, majors=frozenset({"E3"}))) + "".join(_h2h((1, 2)))
+    css = theme.build_css()
+
+    classes = {name for group in re.findall(r"class='([^']+)'", markup)
+               for name in group.split()}
+    assert {"h2h-head", "h2h-split", "h2h-join", "h2h-band", "level-a", "level-b",
+            "two"} <= classes
+    for name in classes:
+        assert f".{name}" in css, name
+
+
+@pytest.fixture(scope="module")
+def live_demo(live_graph):
+    """The app built over the real record (it skips with :func:`live_graph`)."""
+    from graph7ph.db import artifact_path
+
+    return build_app(artifact_path())
+
+
+def _shared_on_record(conn) -> dict[tuple[str, str], list[bool]]:
+    """Each pair of pilots who entered one event together, by key in order, and for
+    each such event whether both have a finish there. Off the graph's raw rows."""
+    from collections import defaultdict
+    from itertools import combinations
+
+    entered: dict[str, dict[str, bool]] = defaultdict(dict)
+    for pilot, event, place in rows(conn.execute(
+        "MATCH (p:Pilot)<-[:PILOTED_BY]-(d:Deck)-[:PLAYED_AT]->(e:Event) "
+        "RETURN p.pilot, e.event, d.placement")):
+        entered[event][pilot] = place is not None
+    pairs: dict = defaultdict(list)
+    for at in entered.values():
+        for a, b in combinations(sorted(at), 2):
+            pairs[a, b].append(at[a] and at[b])
+    return pairs
+
+
+def test_each_pilots_box_in_a_head_to_head_is_the_box_of_their_own_page(live_graph, live_demo):
+    # Issue #422: the leaderboard box of a pilot's page (#412), in every state that
+    # box has. A ranked pilot against one who is not, who share three events or more.
+    standing = {cell.pilot for cell in player_leaderboard(live_graph).cells}
+    pair = min((a, b) for (a, b), met in _shared_on_record(live_graph).items()
+               if len(met) >= 3 and (a in standing) != (b in standing))
+
+    _, _, head, _ = _drawn(live_demo, "draw_head_to_head_view", *pair)
+    shown = {}
+    for pilot in pair:
+        own, *_ = _drawn(live_demo, "draw_pilots", "pilot_overview", pilot)
+        shown[pilot] = re.search(
+            r"<div class='tile-label'>Player leaderboard</div>(.*?)</div>"
+            r"(?=<div class='tile'>|</div>$)", own)[1]
+    assert "ranked players" in "".join(shown.values())
+    assert "Not ranked yet" in "".join(shown.values())
+    first, *_, second = re.split(r"(?=<div class='tile lead'>)", head)[1:]
+    for box, pilot in ((first, pair[0]), (second, pair[1])):
+        assert f"<div class='tile-label'>Player leaderboard</div>{shown[pilot]}</div>" in box
+
+
+def test_a_pair_who_share_an_event_see_it_even_where_a_finish_is_missing(live_graph, live_demo):
+    # On main 43 pairs who share one event read "have never met", and 8 who share
+    # two read "share only 1 event": the timeline counted only meetings it could
+    # compare. Each shared event is now stated, a finish or not.
+    shared = _shared_on_record(live_graph)
+    misread = sorted(pair for pair, met in shared.items() if len(met) <= 2 and not all(met))
+    assert len(misread) > 40
+    for pair in misread[:12] + misread[-12:]:
+        _, _, head, card = _drawn(live_demo, "draw_head_to_head_view", *pair)
+        said = _text(card)
+        assert "never met" not in said and "share only" not in said, pair
+        assert said.startswith("Finishes at shared events How this is measured "
+                               f"{len(shared[pair])} shared event"), (pair, said)
+        assert head.count("<div class='tile lead'>") == 2, pair
+
+
 def _every_pilot(conn):
     return [key for (key,) in rows(conn.execute("MATCH (p:Pilot) RETURN p.pilot"))]
 
@@ -916,7 +1299,7 @@ def _package(*partners: tuple[str, int], decks: int = 1560) -> Subgraph:
 
 def _played_with(cooccurrence: Subgraph) -> str:
     """The co-occurrence panel's list, whose title is always the same."""
-    title, body = _graph_list("card_cooccurrence", cooccurrence, {})
+    title, body = _graph_list("card_cooccurrence", cooccurrence)
     assert title == "Played with"
     return body
 
@@ -1461,46 +1844,6 @@ def _on_record(conn, subgraph: Subgraph) -> dict:
                                if n.kind == "Deck"])
 
 
-def test_a_clicked_deck_answers_with_its_event_finish_date_and_list(
-    tmp_path, snapshot_dir, built_graph
-):
-    # The details line read "Kind: Deck, Name: Grixis". A deck now says what a reader
-    # asks next: who played it, where, how it finished and when, with its list one
-    # click away. Read off the fixture's decks.json: Jordan C's Grixis, 12th of the
-    # 31 at PogNov25, an event first registered on 1 December 2025, and the one
-    # event Jordan C shares with AmberTealViper (drawn as Tom S), who was 21st there.
-    conn = built_graph(tmp_path, snapshot_dir)
-    neighbourhood = pilot_subgraph(conn, "Jordan C", "AmberTealViper")
-    deck_id = "pkUbzmgN3UeqaWdYQYRgRg"
-
-    said = _answers("pilot_neighbourhood", neighbourhood, _on_record(conn, neighbourhood))
-
-    deck = said[f"deck:{deck_id}"]
-    assert (deck.kind, deck.label) == ("Deck", "Grixis")
-    assert list(deck.rows) == [
-        ("Pilot", "Jordan C"), ("Event", "PogNov25"), ("Finish", "12 / 31"),
-        ("Registered", "1 Dec 2025"), ("Archetype", "Grixis"),
-    ]
-    assert f"href='https://moxfield.com/decks/{deck_id}'" in deck.link
-    # Its placement is a node of its own, and answers for the same deck.
-    placement = said[f"placement:{deck_id}"]
-    assert list(placement.rows) == [
-        ("Deck", "Grixis"), ("Event", "PogNov25"), ("Finish", "12 / 31"),
-        ("Registered", "1 Dec 2025"),
-    ]
-    assert placement.link == deck.link
-    # An event says when and how big, and names what hangs off it.
-    event = said["event:PogNov25"]
-    assert list(event.rows) == [("Registered", "1 Dec 2025"), ("Field size", "31")]
-    hangs_off = [(other.label, other.note) for other in event.linked]
-    assert len(hangs_off) == 4
-    assert {("Jordan C", ""), ("Grixis", "12 / 31"), ("Tom S", "")} < set(hangs_off)
-    assert "21 / 31" in {note for _, note in hangs_off}
-    # And each pilot counts the events the two share.
-    assert list(said["pilot:Jordan C"].rows) == [("Shared events", "1")]
-    assert list(said["pilot:AmberTealViper"].rows) == [("Shared events", "1")]
-
-
 def _gem_graph() -> tuple[Subgraph, dict]:
     """One gem of one archetype and a deck running it, with that deck's record."""
     graph = Subgraph(
@@ -1516,16 +1859,31 @@ def _gem_graph() -> tuple[Subgraph, dict]:
     return graph, {"d1": record}
 
 
+def test_a_clicked_deck_answers_with_its_event_finish_date_and_list():
+    # The details line read "Kind: Deck, Name: Grixis". A deck now says what a reader
+    # asks next: who played it, where, how it finished and when, with its list one
+    # click away. The gem view's decks since the pair graph went (#422).
+    gems, decks = _gem_graph()
+
+    deck = _answers("meta_gems", gems, decks)["deck:d1"]
+
+    assert list(deck.rows) == [
+        ("Pilot", "Ada L"), ("Event", "PogMay26"), ("Finish", f"3 / 40{numfmt.IMPUTED_MARK}"),
+        ("Registered", "2 May 2026"), ("Archetype", "Lands"),
+    ]
+    assert "href='https://moxfield.com/decks/d1'" in deck.link
+
+
 def test_no_node_of_any_view_answers_with_only_its_kind_and_name(
     tmp_path, snapshot_dir, built_graph
 ):
     # "Kind: Macro, Name: combo" was the whole answer for some nodes. Every node of
-    # every view the app draws states at least one fact of its own, over all eight
-    # kinds: the fixture's graphs, and a gem graph, which the fixture cannot draw.
+    # every view the app draws states at least one fact of its own, over every kind
+    # it still draws: the fixture's graphs, and a gem graph, which the fixture cannot
+    # draw. (Pilots, events and placements were the pilots' graphs', #419 and #422.)
     conn = built_graph(tmp_path, snapshot_dir)
     gems, gem_decks = _gem_graph()
     drawn = [
-        ("pilot_neighbourhood", pilot_subgraph(conn, "Jordan C", "AmberTealViper"), None),
         ("card_usage", card_usage_subgraph(conn, "brainstorm"), None),
         ("card_cooccurrence", card_cooccurrence_subgraph(conn, "brainstorm", top_n=5), None),
         ("card_cooccurrence",
@@ -1542,8 +1900,7 @@ def test_no_node_of_any_view_answers_with_only_its_kind_and_name(
             assert facts.rows, (view, node.kind, node.label)
             assert all(label and value for label, value in facts.rows), (view, facts)
             kinds.add(node.kind)
-    assert kinds == {"Deck", "Pilot", "Card", "Archetype", "Macro", "Event",
-                     "Placement", "Intersection"}
+    assert kinds == {"Deck", "Card", "Archetype", "Macro", "Intersection"}
 
 
 def _drawn_to_stand_out(card: str) -> set[str]:
@@ -1553,20 +1910,17 @@ def _drawn_to_stand_out(card: str) -> set[str]:
     return {node["id"] for node in nodes if node.get("size", 25) > 25}
 
 
-def test_each_view_marks_the_pilot_or_card_it_was_asked_about(
+def test_each_view_marks_the_card_it_was_asked_about(
     tmp_path, snapshot_dir, built_graph
 ):
     # Issue #331: the card a usage graph was asked about was one dot among 106 of the
-    # same size. Every view that is about a pilot or a card draws that node to stand
-    # out: the pilot, or both of a head-to-head; the card, or both of a pair. The gem
-    # view is about the whole format, so it marks nothing.
+    # same size. Every view that is about a card draws that node to stand out: the
+    # card, or both of a pair. The gem view is about the whole format, so it marks
+    # nothing.
     conn = built_graph(tmp_path, snapshot_dir)
     gems, gem_decks = _gem_graph()
-    pair = {"pilot": "Jordan C", "pilot2": "AmberTealViper"}
     lands = {"cooccur_drop_lands": False}
     drawn = [
-        ("pilot_neighbourhood", pair, pilot_subgraph(conn, "Jordan C", "AmberTealViper"),
-         None, {"pilot:Jordan C", "pilot:AmberTealViper"}),
         ("card_usage", {}, card_usage_subgraph(conn, "brainstorm"), None,
          {"card:brainstorm"}),
         ("card_cooccurrence", lands, card_cooccurrence_subgraph(conn, "brainstorm", top_n=5),
@@ -1603,130 +1957,30 @@ def test_a_gem_and_its_archetype_state_the_claim_in_the_apps_one_count_form():
 
 def test_the_imputed_mark_is_explained_exactly_where_the_panel_draws_one():
     # A number this project worked out carries a mark, and the mark its legend
-    # (issue #166). The panel prints a finish or a field for every deck drawn, most
-    # of them the source's own, so the legend rides the facts that carry a mark and
-    # not the whole card: a legend for an asterisk nobody can see is chrome (§14).
+    # (issue #166). The panel prints a finish for every deck drawn, most of them the
+    # source's own, so the legend rides the facts that carry a mark and not the
+    # whole card: a legend for an asterisk nobody can see is chrome (§14).
     legend = f"{numfmt.IMPUTED_MARK} marks a number this project worked out, " \
              "not one the source recorded."
-    recorded, placed_by_us, unranked = (
-        DeckRecord("Event 0", datetime(2025, 1, 1), "Grixis", 3, None, 40, None, "d0", "Ada L"),
-        DeckRecord("Event 1", datetime(2025, 1, 8), "Grixis", 5, "title", 24, None, "d1", "Ada L"),
-        DeckRecord("Event 2", datetime(2025, 1, 15), "Grixis", None, None, 30, "cohort", "d2",
-                   "Ada L"),
-    )
-    decks = _met_by(recorded, placed_by_us, unranked)
-    graph = _drawing(decks)
+    gems, _ = _gem_graph()
+    gems.nodes += [Node("deck:d2", "Ada L", "Deck", event="E2"),
+                   Node("deck:d3", "Ada L", "Deck", event="E3")]
+    gems.edges += [Edge(f"deck:{d}", "card:lands:port", "CONTAINS:Main") for d in ("d2", "d3")]
+    decks = {
+        "d1": DeckRecord("PogMay26", datetime(2026, 5, 2), "Lands", 3, None, 40, None,
+                         "d1", "Ada L"),
+        "d2": DeckRecord("E2", datetime(2026, 5, 9), "Lands", 5, "title", 24, None, "d2",
+                         "Ada L"),
+        "d3": DeckRecord("E3", datetime(2026, 5, 16), "Lands", None, None, 30, "cohort",
+                         "d3", "Ada L"),
+    }
 
-    said = _answers("pilot_neighbourhood", graph, decks)
+    said = _answers("meta_gems", gems, decks)
 
-    assert ("Finish", "3 / 40") in said["deck:d0"].rows and said["deck:d0"].note is None
-    assert ("Finish", "5* / 24") in said["deck:d1"].rows and said["deck:d1"].note == legend
-    # An event names its deck with that deck's finish, so it carries the mark too.
-    assert said["event:Event 0"].note is None
-    assert "5* / 24" in [other.note for other in said["event:Event 1"].linked]
-    assert said["event:Event 1"].note == legend
+    assert ("Finish", "3 / 40") in said["deck:d1"].rows and said["deck:d1"].note is None
+    assert ("Finish", "5* / 24") in said["deck:d2"].rows and said["deck:d2"].note == legend
     # A deck with no finish on record prints no field, so it has no mark to explain.
-    # Its event does print the field, which here is one the project worked out.
-    assert said["deck:d2"].note is None
-    assert ("Field size", "30*") in said["event:Event 2"].rows
-    assert said["event:Event 2"].note == legend
-
-    # And the list says it once, when one of the finishes it lists is marked.
-    _, marked = _graph_list("pilot_neighbourhood", graph, decks)
-    _, clean = _graph_list("pilot_neighbourhood", _drawing(_met_by(recorded)),
-                           _met_by(recorded))
-    assert f"<div class='caption'>{legend}</div>" in marked
-    assert legend not in clean
-
-
-def test_one_card_explains_the_imputed_mark_once():
-    # One wording for one mark, and one place for it on a card (§14). A placement
-    # this project decided is marked on the graph's own label, so the card's head
-    # carries the legend and the panel does not repeat it over its list or under a
-    # node's facts. With no mark on the graph, the list carries it if it prints
-    # one, and a node's facts only when nothing above them has.
-    legend = f"{numfmt.IMPUTED_MARK} marks a number this project worked out"
-    ours = DeckRecord("Event 1", datetime(2025, 1, 8), "Grixis", 5, "title", 24, None,
-                      "d1", "Ada L")
-    fielded = DeckRecord("Event 2", datetime(2025, 1, 15), "Grixis", None, None, 30,
-                         "cohort", "d2", "Ada L")
-    values = {"pilot": "Ada L", "pilot2": "Bob C"}
-
-    on_the_graph = _drawing(_met_by(ours))
-    on_the_graph.nodes.append(Node("placement:d1", "5th*", "Placement"))
-    on_the_graph.edges.append(Edge("deck:d1", "placement:d1", "PLACED"))
-    card = _drawn_card("pilot_neighbourhood", values, on_the_graph, _met_by(ours))
-    assert card.count(legend) == 1 and card.index(legend) < card.index("graph-split")
-
-    in_the_list = _drawn_card("pilot_neighbourhood", values, _drawing(_met_by(ours)),
-                              _met_by(ours))
-    assert in_the_list.count(legend) == 1
-    assert in_the_list.index("class='panel-list'") < in_the_list.index(legend)
-
-    # A deck with no finish is listed with none, so only its event prints a mark.
-    in_the_facts = _drawn_card("pilot_neighbourhood", values, _drawing(_met_by(fielded)),
-                               _met_by(fielded))
-    assert in_the_facts.count(legend) == 1
-    assert f"<div class='facts-note'>{legend}" in in_the_facts
-
-
-# --- The list each graph's panel carries (issue #330) ---
-
-
-def _drawing(decks: dict) -> Subgraph:
-    """A head-to-head drawing ``decks``, as `pilot_subgraph` shapes one: each deck
-    hangs off its event and is tinted by the pilot who played it."""
-    nodes, edges = [], []
-    for name in dict.fromkeys(deck.pilot for deck in decks.values()):
-        nodes.append(Node(f"pilot:{name}", name, "Pilot", group=f"pilot:{name}"))
-    for event in dict.fromkeys(deck.event for deck in decks.values()):
-        nodes.append(Node(f"event:{event}", event, "Event"))
-    for deck_id, deck in decks.items():
-        nodes.append(Node(f"deck:{deck_id}", "Grixis", "Deck", group=f"pilot:{deck.pilot}"))
-        edges += [Edge(f"pilot:{deck.pilot}", f"event:{deck.event}", "PLAYED_AT"),
-                  Edge(f"event:{deck.event}", f"deck:{deck_id}", "ENTERED")]
-    return Subgraph(nodes=nodes, edges=edges)
-
-
-def _met_by(*decks: DeckRecord) -> dict:
-    """``decks`` of one pilot, with a second pilot's deck at each of their events:
-    15th where the first has a finish and none where they have none, so the second
-    pilot's rows print a mark only where the event's own field carries one."""
-    both = {deck.deck_id: deck for deck in decks}
-    for deck in decks:
-        both[f"{deck.deck_id}-bob"] = DeckRecord(
-            deck.event, deck.date, "Grixis", 15 if deck.placement else None, None,
-            deck.field_size, deck.field_imputed, f"{deck.deck_id}-bob", "Bob C")
-    return both
-
-
-def test_a_head_to_heads_panel_lists_the_shared_events_with_each_pilots_finish():
-    ada, bob = "pilot:ada", "pilot:bob"
-    nodes = [Node(ada, "Ada L", "Pilot", group=ada), Node(bob, "Bob C", "Pilot", group=bob)]
-    edges, decks = [], {}
-    for i, (when, a_place, b_place) in enumerate([(3, 1, 9), (20, 5, None)]):
-        event = f"Event {i}"
-        nodes.append(Node(f"event:{event}", event, "Event"))
-        for who, name, place in ((ada, "Ada L", a_place), (bob, "Bob C", b_place)):
-            deck_id = f"{who[-3:]}{i}"
-            nodes.append(Node(f"deck:{deck_id}", "Grixis", "Deck", group=who))
-            edges += [Edge(who, f"event:{event}", "PLAYED_AT"),
-                      Edge(f"event:{event}", f"deck:{deck_id}", "ENTERED")]
-            decks[deck_id] = DeckRecord(event, datetime(2025, 3, when), "Grixis", place,
-                                        None, 24, None, deck_id, name)
-
-    title, body = _graph_list("pilot_neighbourhood", Subgraph(nodes=nodes, edges=edges), decks)
-
-    assert title == "Shared events"
-    header = re.findall(r"<th(?: [^>]*)?>(.*?)</th>", body.split("<tbody>")[0])
-    assert header == ["Event", "Ada L", "Bob C"]
-    # Newest first, each pilot's finish under their own name, and none where no
-    # finish is on record. A row names its event, the node the two chains meet at.
-    assert _table_rows(body) == [
-        ["Event 1<span class='sub'>20 Mar 2025</span>", "5 / 24", ""],
-        ["Event 0<span class='sub'>3 Mar 2025</span>", "1 / 24", "9 / 24"],
-    ]
-    assert _named_rows(body) == ["event:Event 1", "event:Event 0"]
+    assert said["deck:d3"].note is None
 
 
 def test_a_cards_panel_lists_the_ten_archetypes_running_it_most_and_points_at_the_rest():
@@ -1740,7 +1994,7 @@ def test_a_cards_panel_lists_the_ten_archetypes_running_it_most_and_points_at_th
         edges.append(Edge("macro:tempo", f"arch:a{i}", f"{i}%", visible=True,
                           decks=i + 1, total_decks=20))
 
-    title, body = _graph_list("card_usage", Subgraph(nodes=nodes, edges=edges), {})
+    title, body = _graph_list("card_usage", Subgraph(nodes=nodes, edges=edges))
 
     assert title == "Archetypes by share"
     rows = _table_rows(body)
@@ -1749,14 +2003,14 @@ def test_a_cards_panel_lists_the_ten_archetypes_running_it_most_and_points_at_th
     assert "top 10 of <span class='figure'>13</span> archetypes.</div>" in body
 
     # A card no archetype runs has a line and no empty table.
-    _, none = _graph_list("card_usage", Subgraph(nodes=nodes[:1], edges=[]), {})
+    _, none = _graph_list("card_usage", Subgraph(nodes=nodes[:1], edges=[]))
     assert "<table" not in none and "No archetype runs it" in none
 
 
 def test_the_gems_panel_is_the_gem_table_with_each_row_naming_its_gem():
     gems, decks = _gem_graph()
 
-    title, body = _graph_list("meta_gems", gems, decks)
+    title, body = _graph_list("meta_gems", gems)
 
     assert title == "The gems"
     header = re.findall(r"<th(?: [^>]*)?>(.*?)</th>", body.split("<tbody>")[0])
@@ -2469,7 +2723,9 @@ def test_every_caption_on_the_pilot_and_card_pages_follows_the_caption_rule(demo
     )
 
     captions = _captions(pages)
-    assert len(captions) >= 10
+    # The five draws hold nine since #422, which took the pair graph off the
+    # head-to-head; its card has one caption.
+    assert len(captions) >= 9
     for caption in captions:
         said = re.sub(r"<[^>]+>", "", caption)
         assert caption.count("class='figure'") <= 1, said
@@ -2539,7 +2795,7 @@ def test_an_archetype_listed_on_a_cards_page_is_the_way_to_its_page():
                     total_decks=10)],
     )
 
-    _, by_share = _graph_list("card_usage", usage, {}, pages=pages)
+    _, by_share = _graph_list("card_usage", usage, pages=pages)
     under_the_plots = _archetype_card(usage, pages)
 
     assert _opened(by_share) == _opened(under_the_plots) == [("archetype", "storm", "Storm")]
@@ -2578,14 +2834,14 @@ def test_a_clicked_node_names_the_subjects_it_can_open():
 
 
 def test_a_page_never_links_to_itself(tmp_path, snapshot_dir, built_graph):
-    # A graph names its own subject over and over: the pilot at the hub and on every
-    # deck's facts, the card a usage graph is about. On the subject's own page, its
+    # A graph names its own subject over and over: the card a usage graph is about,
+    # at its hub. On the subject's own page, its
     # tab's first view, a link there would open what is already open, so the subject
     # is text and every other subject drawn beside it is a link.
     #
-    # The other view of each tab is not the subject's page. A head-to-head names two
-    # pilots and a co-occurrence graph starts from a card, and there each is a link
-    # like any other name: the click opens that pilot's or that card's overview.
+    # The other view of each tab is not the subject's page. A co-occurrence graph
+    # starts from a card, and there it is a link like any other name: the click opens
+    # that card's overview.
     conn = built_graph(tmp_path, snapshot_dir)
     pages = Pages(pilots={"Jordan C": "Jordan C", "AmberTealViper": "Tom S"},
                   cards={"brainstorm": "Brainstorm", "daze": "Daze", "ponder": "Ponder"},
@@ -2597,18 +2853,13 @@ def test_a_page_never_links_to_itself(tmp_path, snapshot_dir, built_graph):
 
     usage = opened("card_usage", {"card": "brainstorm", "card_board": ""},
                    card_usage_subgraph(conn, "brainstorm"))
-    rivals = opened("pilot_neighbourhood", {"pilot": "Jordan C", "pilot2": "AmberTealViper"},
-                    pilot_subgraph(conn, "Jordan C", "AmberTealViper"))
     beside = opened("card_cooccurrence",
                     {"card": "brainstorm", "cooccur_card2": None, "cooccur_top_n": 5,
                      "cooccur_drop_lands": False},
                     card_cooccurrence_subgraph(conn, "brainstorm", top_n=120))
 
     grixis, storm = ("archetype", "grixis", "Grixis"), ("archetype", "storm", "Storm")
-    jordan, tom = ("pilot", "Jordan C", "Jordan C"), ("pilot", "AmberTealViper", "Tom S")
-    # Jordan C's decks are Grixis; the pair's shared event has Tom S's Storm as well.
     assert usage == {grixis, storm}
-    assert rivals == {grixis, storm, jordan, tom}
     assert beside == {("card", "brainstorm", "Brainstorm"), ("card", "daze", "Daze"),
                       ("card", "ponder", "Ponder")}
     # The subject is not a link, but it has a page, the one open: it is not set in

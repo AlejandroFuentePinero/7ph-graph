@@ -59,8 +59,8 @@ def kind_name(kind: str) -> str:
 
 
 # Grouped views colour by group instead of by kind, so the groups read apart at
-# a glance: a head-to-head tints each player's chain, and card co-occurrence
-# tints each seed card and its shared partners. Slots 1-3 of the shared set, the
+# a glance: card co-occurrence tints each seed card and its shared partners (and
+# `query.pilot_subgraph`, which the app no longer draws, each pilot's chain). Slots 1-3 of the shared set, the
 # trio that stays distinct under adjacency (§7); up to three groups present (two
 # seeds and their partners).
 _GROUP_COLOURS = CATEGORICAL[:3]
@@ -147,8 +147,8 @@ def _nothing_from_outside(doc: str) -> str:
 
 # A group whose members are a set rather than one named thing, named for what the set
 # means. The co-occurrence view buckets every partner card under one group value, so
-# there is nothing in it to take a name from; the head-to-head and single-seed groups
-# both name themselves (below) and need no entry.
+# there is nothing in it to take a name from; an anchored group and a single-seed
+# one both name themselves (below) and need no entry.
 _GROUP_NAMES = {"cooccur": "Played alongside"}
 
 
@@ -158,8 +158,8 @@ def _group_name(group: str, nodes: list[Node]) -> str | None:
     A group's value is an internal id, never a thing to show a reader, so the key has
     to recover a name for it. Three cases, in order:
 
-    - Its **anchor node**, the member whose id *is* the group value: the pilot in a
-      head-to-head, whose display name is the group's name.
+    - Its **anchor node**, the member whose id *is* the group value: the pilot of a
+      chain in `query.pilot_subgraph`, whose display name is the group's name.
     - Its **sole member**, for a group with no anchor but only one thing in it: a
       co-occurrence ``seed:`` bucket holds exactly the seed card, so the card names it.
     - A **written name** for a bucket that is a set, from :data:`_GROUP_NAMES`.
@@ -217,23 +217,9 @@ def colour_key(subgraph: Subgraph) -> list[tuple[str, str]]:
     return [(kind_name(k), _KIND_COLOURS[k]) for k in _KIND_ORDER if k in kinds_present]
 
 
-def _tied(subgraph: Subgraph, subjects: Collection[str]) -> set[str]:
-    """The subjects the layout pulls onto another subject: those that share a
-    neighbour with one, as the two pilots of a head-to-head share every event. They
-    are the ones given weight (:data:`SUBJECT_MASS`). Two subjects with nothing
-    between them, two cards that share no deck, are held near by nothing, and weight
-    would only throw them apart."""
-    around: dict[str, set[str]] = {subject: set() for subject in subjects}
-    for edge in subgraph.edges:
-        for end, other in ((edge.source, edge.target), (edge.target, edge.source)):
-            if end in around:
-                around[end].add(other)
-    return {a for a in around for b in around if a != b and around[a] & around[b]}
-
-
 def render_subgraph(subgraph: Subgraph, subjects: Collection[str] = ()) -> str:
     """The graph as a document. ``subjects`` are the ids of the nodes the graph was
-    asked about (a pilot, a card), which are drawn to stand out (:data:`SUBJECT_SIZE`).
+    asked about (a card, two cards), which are drawn to stand out (:data:`SUBJECT_SIZE`).
     """
     # Both dimensions are the frame's, not a number of our own: `_DOC_STYLE` lays the
     # document out as a full-height flex column and the graph fills it, so the height
@@ -245,7 +231,6 @@ def render_subgraph(subgraph: Subgraph, subjects: Collection[str] = ()) -> str:
     palette = _group_palette(subgraph.nodes)
     colours = node_colours(subgraph)
     group_by_id = {n.id: n.group for n in subgraph.nodes}
-    heavy = _tied(subgraph, subjects)
     for node in subgraph.nodes:
         # A shape override (e.g. "circle") draws the label inside the node; vis.js
         # then sizes it to the text.
@@ -258,8 +243,6 @@ def render_subgraph(subgraph: Subgraph, subjects: Collection[str] = ()) -> str:
             else {}
         )
         marked = {"size": SUBJECT_SIZE} if node.id in subjects else {}
-        if node.id in heavy:
-            marked["mass"] = SUBJECT_MASS
         net.add_node(
             node.id,
             label=node.label,
@@ -352,19 +335,6 @@ PATH_PX = 2.5
 # `LABEL_PX`.
 SUBJECT_SIZE = 40
 SUBJECT_PX = 15
-
-# The weight a subject is given where the layout pulls it onto another (`_tied`),
-# against the 1 of every other node. The two pilots of a head-to-head came to rest 27px apart, one dot over the
-# other: every event they share is tied to both, so the layout pulls the pair to one
-# point. Where they start makes no difference (measured from 300, 600 and 1200 units
-# apart, with and without vis.js's own pre-layout: 23px each time), and a pin would
-# take them out of the simulation, which ADR 0018 rules out. A heavier node pushes
-# harder on every other, the second subject included, so the two rest apart with
-# physics live and each still answers a drag. Measured on a 72-node head-to-head in
-# the frame beside the panel: 31px apart at 3, 61px at 12, 120px at 25, and 190px at
-# 50, by which point the events have bunched into two clumps. Two cards' co-occurrence
-# is fully pinned, so physics is off there and the weight does nothing.
-SUBJECT_MASS = 25
 
 # vis.js draws a label in canvas units and multiplies by the zoom, then drops the label
 # entirely once that product falls under a floor of its own (`scaling.label.drawThreshold`

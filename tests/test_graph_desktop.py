@@ -278,23 +278,6 @@ def pilot_neighbourhood(events: int = 22) -> Subgraph:
     return Subgraph(nodes=nodes, edges=edges)
 
 
-def head_to_head() -> Subgraph:
-    """Two pilots' chains meeting at shared events, the head-to-head view's shape."""
-    nodes = [Node("pilot:a", "Ariel M", "Pilot", group="pilot:a"),
-             Node("pilot:b", "Ben F", "Pilot", group="pilot:b")]
-    edges = []
-    for i in range(8):
-        event = f"event:e{i}"
-        nodes.append(Node(event, f"SydneyShowdown{i}", "Event"))
-        for who in ("a", "b"):
-            deck, place = f"deck:{who}{i}", f"placement:{who}{i}"
-            nodes += [Node(deck, "Jeskai Control", "Deck", group=f"pilot:{who}"),
-                      Node(place, f"{i + 1}th", "Placement", group=f"pilot:{who}")]
-            edges += [Edge(f"pilot:{who}", event, "PLAYED_AT"),
-                      Edge(event, deck, "ENTERED"), Edge(deck, place, "PLACED")]
-    return Subgraph(nodes=nodes, edges=edges)
-
-
 def card_cooccurrence(shared: int = 15) -> Subgraph:
     """The two-seed co-occurrence view's composed layout, at the size it ships at.
 
@@ -330,7 +313,7 @@ def hidden_gems() -> Subgraph:
 def test_drawing_a_graph_asks_no_other_host_for_anything(browser):
     """Every request the drawn document makes goes to the app (issue #312). Asked of the
     browser, not read off the markup: what a document fetches is decided when it runs."""
-    server, url = _serve(render_subgraph(head_to_head()))
+    server, url = _serve(render_subgraph(pilot_neighbourhood()))
     page = browser.new_page(viewport=DESKTOP)
     try:
         asked = []
@@ -400,7 +383,6 @@ def test_labels_are_drawn_in_the_apps_face_and_measured_only_once_it_is_in(brows
 @pytest.mark.parametrize("view", [
     pytest.param(pilot_neighbourhood(), id="pilot-overview-67"),
     pytest.param(pilot_neighbourhood(83), id="densest-assess-250"),
-    pytest.param(head_to_head(), id="head-to-head"),
     pytest.param(hidden_gems(), id="hidden-gems"),
 ])
 def test_every_node_carries_a_legible_label_at_desktop_width(drawn, view):
@@ -726,26 +708,6 @@ _GAP = """
           pinned: [one, other].some((n) => n.options.fixed.x || n.options.fixed.y)};
 }
 """
-
-
-def test_the_two_pilots_of_a_head_to_head_rest_clear_of_one_another(browser):
-    """Issue #331: the two pilots of a head-to-head came to rest 27px apart at the
-    centre, one dot lying over the other, because every event they share pulls both
-    to the same point.
-
-    They rest with clear ground between them, at least a dot's width of it. Neither
-    is pinned and physics is live (ADR 0018), so each still answers a drag.
-    """
-    pilots = ["pilot:a", "pilot:b"]
-    with _settled(browser, render_subgraph(head_to_head(), subjects=pilots)) as page:
-        seen = page.evaluate(_GAP, pilots)
-
-    assert seen["gap"] >= seen["dot"], (
-        f"the two pilots rest {seen['gap']:.0f}px apart, edge to edge, and a dot is "
-        f"{seen['dot']:.0f}px wide"
-    )
-    assert seen["physics"], "physics was turned off to hold them apart (ADR 0018)"
-    assert not seen["pinned"], "a pilot was pinned to hold the two apart"
 
 
 # Everything the widget would paint right now: each node's fill and the ink of its

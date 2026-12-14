@@ -130,31 +130,17 @@ def test_the_deck_and_pilot_figures_count_decks_tags_and_names_offered(tmp_path)
     assert figures["pilots_offered"] == 28
 
 
-def test_the_head_to_head_figures_classify_every_pair_the_chart_will_draw(tmp_path):
-    # The head-to-head answer's four counts (ADR 0024). A pair is drawn once the
-    # record can compare it at two meetings: both scored, or one scored at an
-    # event whose tail is bounded. It is "bounded" if such a meeting is among
-    # them, and "keeps the break" if a meeting had one side unscored where no
-    # bound exists or both sides unscored, and no bounded meeting at all; the two
-    # are disjoint and "affected" is their sum. By hand over the corpus above:
-    # ann-bob compare at E1 and E2 and break at the bracket E3 (bob unscored);
-    # ann-cy and bob-cy compare at E1 and at the bounded E2, and so are bounded
-    # whatever E3 did to them; dee shares E1 with everyone and the bracket E3
-    # unscored, which is one comparable meeting, so none of dee's pairs draw;
-    # fillers meet anyone once at most.
-    figures = _figures(tmp_path)
-
-    assert figures["h2h_pairs_drawn"] == 3
-    assert figures["h2h_pairs_bounded"] == 2
-    assert figures["h2h_pairs_break"] == 1
-    assert figures["h2h_pairs_affected"] == 3
+def test_no_head_to_head_figure_is_sealed_now_nothing_quotes_one(tmp_path):
+    # Issue #422: the four counts of pairs drawn, bounded and broken were quoted by
+    # the timeline's FAQ answer and nowhere else, and left the build with it.
+    assert not [key for key in _figures(tmp_path) if key.startswith("h2h")]
 
 
 def test_the_finish_figures_average_the_brackets_apart_and_name_each_bounded_event(
     tmp_path,
 ):
     # The finish answer's "misleadingly high" comparison and the "16 of its 28"
-    # event the rivalry answers name. A finish is the app's score, one minus the
+    # event the archetype timeline's answer names. A finish is the app's score, one minus the
     # norm, averaged over scored decks at the bracket events (E3, E5 floored to 24
     # and E6 corrected to 30, all under half their field on record) against the
     # rest. By hand after the build's rescaling: the brackets' 13 scored decks sum

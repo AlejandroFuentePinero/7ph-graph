@@ -119,15 +119,6 @@ def opens(kind: str, key: str, text: str) -> Markup:
     )
 
 
-def folded(text: str, sub: str) -> Markup:
-    """A cell with a second line that shows only on a narrow screen.
-
-    How a table keeps a column's content on a phone without the column: the column
-    is ``wide_only``, and the cell beside it folds the value in under its own.
-    """
-    return Markup(f"{html.escape(text)}<span class='sub'>{html.escape(sub)}</span>")
-
-
 def with_base(figure: str, base: str) -> Markup:
     """A figure with what it rests on in parentheses after it, set back: a share
     and its counts as ``70.53% (146 / 207)``."""

@@ -9,7 +9,7 @@ import re
 from graph7ph import theme
 from graph7ph.parts import (
     Column, Facts, Group, Lead, Linked, Markup, Row, Tile, beside_graph, caption,
-    card_head, folded, link, opens, page_head, table, tiles,
+    card_head, link, opens, page_head, table, tiles,
 )
 
 
@@ -137,19 +137,16 @@ def test_a_table_header_is_text_or_markup_the_app_has_built():
     assert "<th class='num'><span class='scale'>1st</span>Range</th>" in header
 
 
-def test_a_table_cell_can_carry_a_link_and_a_line_a_phone_folds_in():
+def test_a_table_cell_can_carry_a_link_and_a_column_can_leave_a_phone():
     out = table(
         [Column("Event"), Column("Date", wide_only=True), Column("Decklist")],
-        [[folded("SSWam", "12 Mar 2025"), "12 Mar 2025",
-          link("Open", "https://moxfield.com/decks/a&b")]],
+        [["SSWam", "12 Mar 2025", link("Open", "https://moxfield.com/decks/a&b")]],
     )
 
     header, row = _rows(out)
-    # The date has a column of its own on a wide screen, and rides under the event
-    # on a narrow one, where that column is left out.
+    # The date has a column of its own on a wide screen, left out on a narrow one.
     assert "<th class='wide-only'>Date</th>" in header
     assert "<td class='wide-only'>12 Mar 2025</td>" in row
-    assert "SSWam<span class='sub'>12 Mar 2025</span>" in row
     # A link is markup the table leaves alone, with its address escaped.
     assert "<a href='https://moxfield.com/decks/a&amp;b'" in row and ">Open</a>" in row
     assert "target='_blank'" in row and "rel='noopener'" in row
@@ -188,7 +185,7 @@ def test_every_class_the_parts_emit_is_one_the_stylesheet_draws():
             [Column("Event"), Column("Date", wide_only=True),
              Column("Finish", numeric=True, quiet=True), Column("Decklist")],
             [Group("2025"), Group("2026", ["", "1 / 2", ""]),
-             [folded("SSWam", "12 Mar 2025"), "12 Mar 2025", "3 / 24", link("Open", "#")]],
+             ["SSWam", "12 Mar 2025", "3 / 24", link("Open", "#")]],
         )
     )
     css = theme.build_css()
@@ -224,7 +221,7 @@ def _beside() -> str:
                   linked=[Linked("deck:d1", "Grixis <Tempo>", "#111111", "12 / 31")],
                   more=3),
         ],
-        list_title="Shared events",
+        list_title="Played with",
         list_body="<table class='data-table'></table>",
     )
 
@@ -235,7 +232,7 @@ def test_a_graph_sits_beside_a_panel_of_its_key_its_nodes_facts_and_a_list():
     # The frame, then the panel: the key, the answer to a click, the list.
     order = [out.index(mark) for mark in (
         "<iframe>", "class='graph-panel'", "class='panel-key'", "class='panel-answer'",
-        "class='panel-list'", "Shared events", "<table class='data-table'>")]
+        "class='panel-list'", "Played with", "<table class='data-table'>")]
     assert order == sorted(order)
     # The key names each colour beside its swatch, the name escaped.
     assert "style='background:#222222'></span>A &lt;b&gt; pilot</span>" in out

@@ -38,10 +38,7 @@ from graph7ph.app import (
     _gem_caption,
     _graph_captions,
     _gem_table,
-    _head_to_head_caption,
-    _head_to_head_figure,
     _IMPUTED_LEGEND,
-    _imputed_placement_note,
     _confidence_size,
     _landscape_caption,
     _landscape_figure,
@@ -79,7 +76,6 @@ from graph7ph.trends import (
     RACE_RECENCY_MONTHS,
     AdoptionCell,
     ArchetypeTimelinePoint,
-    HeadToHeadPoint,
     LandscapeCell,
     RaceCell,
     Series,
@@ -480,12 +476,11 @@ def test_the_gem_view_takes_no_archetype(tmp_path, snapshot_dir):
 def test_every_underlying_query_still_has_a_plot_heading():
     # The views collapse but the queries do not: one Draw now fans out to several
     # plots, each titled by the plot it draws rather than by the view it sits in.
-    # Every graph query the two-view shape still reaches (neighbourhood, usage,
-    # co-occurrence, gems) must keep a heading label, so the "all queries
-    # preserved" AC cannot silently drop one. A pilot's archetypes are no graph
-    # since #419: the Specialisation card states them.
+    # Every graph query the two-view shape still reaches (usage, co-occurrence,
+    # gems) must keep a heading label, so the "all queries preserved" AC cannot
+    # silently drop one. A pilot's archetypes are no graph since #419 (the
+    # Specialisation card states them), and two pilots' events none since #422.
     assert set(_PLOT_LABELS) == {
-        "pilot_neighbourhood",
         "card_usage", "card_cooccurrence",
         "meta_gems",
     }
@@ -509,13 +504,13 @@ def test_a_graph_caption_counts_what_the_picture_holds_and_reduces_to_the_singul
         (caption,) = _graph_captions(view, values, Subgraph(nodes=list(nodes), edges=[]))
         return re.sub(r"<[^>]+>", "", caption)
 
-    pair = {"pilot": "p", "pilot2": "q"}
-    # A head-to-head draws only the events both played, and says so.
-    assert said("pilot_neighbourhood", pair, Node("event:a", "A", "Event")) == (
-        "1 event both pilots played, with each pilot's deck and finish.")
-    assert said("pilot_neighbourhood", pair, Node("event:a", "A", "Event"),
-                Node("event:b", "B", "Event"), Node("deck:d", "D", "Deck")).startswith(
-        "2 events both pilots played, ")
+    values = {"cooccur_drop_lands": False}
+    seed = Node("card:a", "A", "Card", group="seed:a")
+    assert said("card_cooccurrence", values, seed, Node("card:x", "X", "Card", group="cooccur")) == (
+        "The 1 card most often beside it on the same board.")
+    assert said("card_cooccurrence", values, seed, Node("card:x", "X", "Card", group="cooccur"),
+                Node("card:y", "Y", "Card", group="cooccur")) == (
+        "The 2 cards most often beside it on the same board.")
 
 
 def test_a_name_in_a_graph_caption_is_escaped():
@@ -530,34 +525,6 @@ def test_a_name_in_a_graph_caption_is_escaped():
 
     assert "B<b>" not in caption
     assert "No deck runs it with B&lt;b&gt;." in caption
-
-
-def test_the_neighbourhood_explains_a_decided_placement_only_where_one_is_drawn():
-    # Issue #199: a rank this project decided now carries the app's imputed mark, and
-    # the mark alone does not say what it means. One legend line for
-    # the whole picture, and only when the picture actually carries a mark: the
-    # head-to-head's rule (§14), applied to the graph card.
-    def sub(*labels):
-        return Subgraph(
-            nodes=[Node(f"placement:d{i}", lbl, "Placement")
-                   for i, lbl in enumerate(labels)],
-            edges=[],
-        )
-
-    note = _imputed_placement_note(sub("5th", f"12th{numfmt.IMPUTED_MARK}"))
-    assert note is not None and note.startswith(numfmt.IMPUTED_MARK)
-
-    assert _imputed_placement_note(sub("5th", "12th")) is None
-    assert _imputed_placement_note(Subgraph(nodes=[], edges=[])) is None
-
-    # The line lands under the caption as a caption of its own, so the legend never
-    # reads as part of what the picture is said to hold.
-    marked = Subgraph(nodes=[Node("event:e", "E", "Event"),
-                             *sub("5th", f"12th{numfmt.IMPUTED_MARK}").nodes], edges=[])
-    held, legend = _graph_captions(
-        "pilot_neighbourhood", {"pilot": "p", "pilot2": "q"}, marked)
-    assert "1</span> event" in held and "worked out" not in held
-    assert note in legend
 
 
 # Eight events with a field of 66, each a major once its field is on record, and the
@@ -1248,18 +1215,11 @@ def test_every_range_control_is_one_plain_strip_with_no_instruction_and_no_tint(
     # range filter (drag to slice)". It is a neutral strip that says nothing: about
     # half as tall, since the prototype's 12px was ruled too easy to miss and the slab
     # too much. AC (#366): the landscape kept the slab and now carries the same strip,
-    # so this reads all four charts that have a range control, the three timelines and
+    # so this reads every chart that has a range control, the archetype timelines and
     # the landscape, and holds them to each other as well as to the ruling: a second
-    # look for one of them fails here.
-    series = Series(cells=[
-        _h2h_point(event="GP", date=datetime(2024, 3, 1), field_size=100,
-                        placement_a=1, norm_a=0.0, placement_b=50, norm_b=0.5),
-        _h2h_point(event="PT", date=datetime(2024, 6, 1), field_size=80,
-                        placement_a=40, norm_a=0.5, placement_b=1, norm_b=0.0),
-    ])
+    # look for one of them fails here. (The pilots' timeline left with #422.)
     neutral = _rgba(theme.TOKENS["text-dim"], 1).removesuffix(", 1)")
     timelines = (
-        _head_to_head_figure("Ada L", "Bob C", series),
         _archetype_timeline_figure(
             "Storm", "Lands", _timeline_points((1, 0.2, 3, 0.4, 2), (2, 0.6, 1, 0.3, 4)),
         ),
@@ -1294,7 +1254,7 @@ def test_every_range_control_is_one_plain_strip_with_no_instruction_and_no_tint(
         # is added to rather than absorbed, and the one the landscape carried left
         # 55px of empty card under the axis title.
         assert fig.layout.margin.b == 8
-    # One fill, one edge, one edge width between the four.
+    # One fill, one edge, one edge width between them.
     assert len(looks) == 1
     for fig in timelines:
         # The legend takes the room above the plot while the shared styler's tight
@@ -1304,57 +1264,6 @@ def test_every_range_control_is_one_plain_strip_with_no_instruction_and_no_tint(
         assert fig.layout.margin.t == 48
 
 
-def test_head_to_head_gives_each_pilot_a_colour_of_their_own():
-    # AC (§5-6): head-to-head is two lines, ≤8, so each pilot takes a direct colour
-    # from the shared eight-hue set (slot 1, slot 2), not a position in a long
-    # recycled wheel. Colour follows the entity: the pilot named first is blue.
-    series = Series(cells=[
-        _h2h_point(event="GP", date=datetime(2024, 3, 1), field_size=100,
-                        placement_a=1, norm_a=0.0, placement_b=50, norm_b=0.5),
-        _h2h_point(event="PT", date=datetime(2024, 6, 1), field_size=80,
-                        placement_a=40, norm_a=0.5, placement_b=1, norm_b=0.0),
-    ])
-    fig = _head_to_head_figure("Ada L", "Bob C", series)
-    by_name = {t.name: t for t in fig.data if t.name in ("Ada L", "Bob C")}
-
-    assert by_name["Ada L"].marker.line.color == palette.CATEGORICAL[0]
-    assert by_name["Bob C"].marker.line.color == palette.CATEGORICAL[1]
-
-
-def _h2h_point(
-    event, date, field_size, placement_a=3, norm_a=2 / 23,
-    placement_b=5, norm_b=4 / 23, **decided,
-) -> HeadToHeadPoint:
-    """A shared event's point, every value the source's own unless ``decided`` says.
-
-    The point requires a rule beside each of its three numbers, since a null there
-    is the claim that the source's own value stands rather than an absence (ADR
-    0016). Only the provenance tests have anything to say about them, so this
-    spells the null case once for the rest.
-    """
-    return HeadToHeadPoint(
-        event=event, date=date, field_size=field_size,
-        placement_a=placement_a, norm_a=norm_a,
-        placement_b=placement_b, norm_b=norm_b,
-        **{"field_imputed": None, "placement_imputed_a": None,
-           "norm_imputed_a": None, "placement_imputed_b": None,
-           "norm_imputed_b": None, **decided},
-    )
-
-
-def _h2h_provenance_series() -> Series:
-    # One event of each kind. At PBB the field is Rule B's floor of 24, Ada's third
-    # place was read off her deck's title, and neither norm was scored by the source,
-    # so all three of her numbers are the project's. SSWam's 88 is the source's own
-    # count and every number on that point is the source's.
-    return Series(cells=[
-        _h2h_point("PBB", datetime(2024, 3, 1), 24,
-                   field_imputed="B", placement_imputed_a="title-range",
-                   norm_imputed_a="minted", norm_imputed_b="minted"),
-        _h2h_point("SSWam", datetime(2024, 6, 1), 88),
-    ])
-
-
 def _caption_lines(caption: str | None) -> list[str]:
     """The caption's legends, one per rendered line.
 
@@ -1362,46 +1271,6 @@ def _caption_lines(caption: str | None) -> list[str]:
     separate lines is the thing under test: HTML collapses the whitespace between them.
     """
     return re.findall(r"<div class='caption'>(.*?)</div>", caption or "")
-
-
-def test_head_to_head_hover_marks_the_numbers_the_project_decided():
-    # AC (#166): a value the project decided renders identically to a counted one, so
-    # the hover asserts a domain rule as a measurement. The mark lands on each decided
-    # number and only on it, PBB carrying all three and SSWam none.
-    fig = _head_to_head_figure("Ada L", "Bob C", _h2h_provenance_series())
-    ada = next(t for t in fig.data if t.name == "Ada L")
-    bob = next(t for t in fig.data if t.name == "Bob C")
-
-    assert list(ada.customdata[0]) == ["0.91* (1 = 1st)", "3* / 24*"]
-    assert list(ada.customdata[1]) == ["0.91 (1 = 1st)", "3 / 88"]
-    # Bob's placement at PBB is the source's own, so only his score and the field
-    # they share carry a mark: the three numbers are decided one at a time.
-    assert list(bob.customdata[0]) == ["0.83* (1 = 1st)", "5 / 24*"]
-
-
-def test_head_to_head_caption_explains_the_mark_only_where_one_is_drawn():
-    # One legend line for the whole plot, and only when the plot actually carries a
-    # mark: a caption explaining an asterisk nobody can see is chrome (§14).
-    caption = _head_to_head_caption(_h2h_provenance_series())
-    assert caption is not None
-    assert re.sub(r"<[^>]+>", "", caption).startswith(numfmt.IMPUTED_MARK)
-
-    clean = Series(cells=[_h2h_point("SSWam", datetime(2024, 6, 1), 88)])
-    assert _head_to_head_caption(clean) is None
-
-
-def test_head_to_head_caption_ignores_a_mark_on_a_point_that_never_draws():
-    # A value no rule could recover is `none` on a null norm: the point is a gap in
-    # the line, so it puts no mark on screen and must not summon a legend for one.
-    unscored = Series(cells=[
-        HeadToHeadPoint(event="GGWAD", date=datetime(2024, 6, 1), field_size=28,
-                        field_imputed="A",
-                        placement_a=None, norm_a=None,
-                        placement_b=None, norm_b=None,
-                        placement_imputed_a="none", norm_imputed_a="none",
-                        placement_imputed_b="none", norm_imputed_b="none"),
-    ])
-    assert _head_to_head_caption(unscored) is None
 
 
 def test_adoption_colours_each_card_by_entity_from_the_shared_palette():
@@ -1502,17 +1371,13 @@ def test_every_charts_hover_box_is_set_in_the_app_face_and_tokens():
     # the colour of the trace under it, outlines and letters it in whichever of dark
     # grey and white contrasts with that, and sets it in Arial whatever the figure's
     # own font is. The running page holds the drawn box for the chart Meta opens on
-    # (`tests/test_explorer_page.py`); this holds what all five charts ask for.
+    # (`tests/test_explorer_page.py`); this holds what all four charts ask for.
     figures = [
         _trend_figure(_meta_series(("aggro", 2024, 0.3)), {"aggro"}),
         _adoption_figure([("Sol Ring", Series(cells=[
             AdoptionCell(year=2024, count=30, share=0.03, year_total=1000),
         ]))]),
         _landscape_figure(_landscape_cells(("grixis", 30, 0.45), ("storm", 20, 0.4))),
-        _head_to_head_figure("Ada L", "Bob C", Series(cells=[
-            _h2h_point("SSWam", datetime(2024, 3, 1), 88),
-            _h2h_point("PBB", datetime(2024, 6, 1), 24),
-        ])),
         _archetype_timeline_figure(
             "Storm", "Lands", _timeline_points((1, 0.2, 3, 0.4, 2), (2, 0.6, 1, 0.3, 4)),
         ),
@@ -1577,8 +1442,8 @@ def test_observation_markers_carry_a_surface_ring_over_a_thin_dashed_join():
 
 
 def test_the_markers_that_sit_on_a_tinted_fill_drop_their_opaque_ring():
-    # AC (#172): the surface fill only reads as hollow over bare surface. The two
-    # rivalry charts paint a tint under their points (the band between two lines), as
+    # AC (#172): the surface fill only reads as hollow over bare surface. The rivalry
+    # charts painted a tint under their points (the band between two lines), as
     # the solo timeline did while it was filled to the axis, and there the fill
     # punched a surface-coloured hole in it: 0 of 6 band-facing half-discs matched the band on the pilot chart, 1 of 67
     # on the archetype one, median channel delta 36. Those points go fully transparent
@@ -1588,10 +1453,6 @@ def test_the_markers_that_sit_on_a_tinted_fill_drop_their_opaque_ring():
         return {t.marker.color for t in fig.data if "markers" in (t.mode or "")}
 
     transparent = {"rgba(0,0,0,0)"}
-    assert marker_fills(_head_to_head_figure("Ada L", "Bob C", Series(cells=[
-        _h2h_point("SSWam", datetime(2024, 3, 1), 88),
-        _h2h_point("PBB", datetime(2024, 6, 1), 24),
-    ]))) == transparent
     assert marker_fills(_archetype_timeline_figure(
         "Storm", "Lands", _timeline_points((1, 0.2, 3, 0.4, 2), (2, 0.6, 1, 0.3, 4)),
     )) == transparent
@@ -2036,12 +1897,8 @@ def test_a_range_control_keeps_its_own_depth_whatever_the_height_of_its_chart():
     # Both are the 24px strip since #366.
     landscape = _landscape_figure(
         _landscape_cells(("grixis", 30, 0.45), ("storm", 20, 0.4)))
-    timeline = _head_to_head_figure("Ada L", "Bob C", Series(cells=[
-        _h2h_point(event="GP", date=datetime(2024, 3, 1), field_size=100,
-                        placement_a=1, norm_a=0.0, placement_b=50, norm_b=0.5),
-        _h2h_point(event="PT", date=datetime(2024, 6, 1), field_size=80,
-                        placement_a=40, norm_a=0.5, placement_b=1, norm_b=0.0),
-    ]))
+    timeline = _archetype_timeline_figure(
+        "Storm", "Lands", _timeline_points((1, 0.2, 3, 0.4, 2), (2, 0.6, 1, 0.3, 4)))
 
     def band(fig):
         # Plotly's own rule for the band: `thickness` of the plot the margins leave.
@@ -2313,16 +2170,13 @@ def test_a_solo_timeline_is_its_events_as_points_against_the_middle_of_the_field
 
 
 def _pair_figures(dates):
-    """Both pair charts, two archetypes' and two pilots', over shared events on
-    ``dates``, handed over in the order given."""
+    """The pair chart, two archetypes', over shared events on ``dates``, handed over
+    in the order given. (Two pilots' was the other until #422.)"""
     return (
         _archetype_timeline_figure("Storm", "Lands", Series(cells=[
             ArchetypeTimelinePoint(event=f"E{at}", date=date, mean_norm_a=0.2,
                                    decks_a=1, mean_norm_b=0.4, decks_b=1)
             for at, date in enumerate(dates)
-        ])),
-        _head_to_head_figure("Ada L", "Bob C", Series(cells=[
-            _h2h_point(f"E{at}", date, 24) for at, date in enumerate(dates)
         ])),
     )
 
@@ -2398,17 +2252,7 @@ def test_a_bound_keeps_a_mark_large_enough_to_read_apart_in_a_long_pair():
             bound_a=0.7 if at == 3 else None)
         for at, day in enumerate(days)
     ])
-    h2h = Series(cells=[
-        _h2h_point(f"E{at}", day, 24) if at != 3 else
-        HeadToHeadPoint(event="E3", date=day, field_size=24, field_imputed=None,
-                        placement_a=None, norm_a=None, placement_b=5, norm_b=4 / 23,
-                        placement_imputed_a="none", norm_imputed_a="none",
-                        placement_imputed_b=None, norm_imputed_b=None,
-                        bound_a=16 / 23, bound_b=None)
-        for at, day in enumerate(days)
-    ])
-    for fig in (_archetype_timeline_figure("Storm", "Lands", timeline),
-                _head_to_head_figure("Ada L", "Bob C", h2h)):
+    for fig in (_archetype_timeline_figure("Storm", "Lands", timeline),):
         bounded, scored = (t for t in fig.data if "markers" in (t.mode or ""))
         assert bounded.marker.symbol[3] == _BOUND_SYMBOL
         assert list(bounded.marker.size) == [6, 6, 6, 9, *[6] * 36]
@@ -2489,26 +2333,12 @@ def test_the_bound_caret_is_drawn_by_the_hollow_mechanism_the_rings_use():
     # invisible to every assertion about y and symbol.
     #
     # The invariant is the pairing, not the glyph: a symbol that takes its stroke from
-    # the fill cannot sit on a transparent fill. Asserted on both charts, since both
-    # set that fill and both read the one constant.
+    # the fill cannot sit on a transparent fill. (The pilots' timeline set it too,
+    # until #422.)
     timeline = _timeline_points(
         (1, 0.2, 3, 0.4, 2), (2, None, 0, 0.3, 1), bounds={2: 0.7},
     )
-    h2h = Series(cells=[
-        _h2h_point("E1", datetime(2024, 3, 1), 12, placement_a=1, norm_a=0.0,
-                   placement_b=2, norm_b=1 / 11),
-        HeadToHeadPoint(event="E2", date=datetime(2024, 6, 1), field_size=12,
-                        field_imputed=None,
-                        placement_a=None, norm_a=None,
-                        placement_b=3, norm_b=2 / 11,
-                        placement_imputed_a="none", norm_imputed_a="none",
-                        placement_imputed_b=None, norm_imputed_b=None,
-                        bound_a=9 / 11, bound_b=None),
-    ])
-    figures = (
-        _archetype_timeline_figure("Storm", "Lands", timeline),
-        _head_to_head_figure("Ada L", "Bob C", h2h),
-    )
+    figures = (_archetype_timeline_figure("Storm", "Lands", timeline),)
     for fig in figures:
         drawn = next(t for t in fig.data
                      if t.fill != "toself" and _BOUND_SYMBOL in list(t.marker.symbol or []))
@@ -2529,13 +2359,7 @@ def test_a_bounded_first_point_keeps_the_ring_on_the_legend_swatch():
     timeline = _timeline_points(
         (1, None, 0, 0.3, 1), (2, 0.2, 3, 0.4, 2), bounds={1: 0.7},
     )
-    h2h = Series(cells=[
-        _h2h_point("E1", datetime(2024, 3, 1), 12, placement_a=None, norm_a=None,
-                   placement_imputed_a="none", norm_imputed_a="none", bound_a=9 / 11),
-        _h2h_point("E2", datetime(2024, 6, 1), 12),
-    ])
-    for fig in (_archetype_timeline_figure("Storm", "Lands", timeline),
-                _head_to_head_figure("Ada L", "Bob C", h2h)):
+    for fig in (_archetype_timeline_figure("Storm", "Lands", timeline),):
         drawn = next(t for t in fig.data
                      if t.fill != "toself" and _BOUND_SYMBOL in list(t.marker.symbol or []))
         assert drawn.marker.symbol[0] == _BOUND_SYMBOL
@@ -2615,8 +2439,7 @@ def test_a_solo_timeline_keeps_its_break_rather_than_bounding_the_gap():
 
 
 def test_the_timeline_caption_explains_the_caret_only_where_one_is_drawn():
-    # The rule `_head_to_head_caption` follows for the asterisk: a legend line only
-    # where the plot carries the mark it explains (§14).
+    # A legend line only where the plot carries the mark it explains (§14).
     bounded = _timeline_points(
         (1, 0.2, 3, 0.4, 2), (2, None, 0, 0.3, 1), (3, 0.1, 2, 0.5, 1), bounds={2: 0.7},
     )
@@ -2682,74 +2505,10 @@ def test_the_coin_gate_reads_the_denominator_the_headline_prints():
     assert "a split a coin could produce" not in caption
 
 
-def test_a_pilot_with_no_finish_at_a_bounded_meeting_draws_at_the_bound():
-    # The same rule on the pilot chart, off the same helper, so the two rivalry charts
-    # cannot drift apart in when a line breaks (ADR 0024).
-    series = Series(cells=[
-        _h2h_point("E1", datetime(2024, 3, 1), 12, placement_a=1, norm_a=0.0,
-                   placement_b=2, norm_b=1 / 11),
-        HeadToHeadPoint(event="E2", date=datetime(2024, 6, 1), field_size=12,
-                        field_imputed=None,
-                        placement_a=None, norm_a=None,
-                        placement_b=3, norm_b=2 / 11,
-                        placement_imputed_a="none", norm_imputed_a="none",
-                        placement_imputed_b=None, norm_imputed_b=None,
-                        bound_a=9 / 11, bound_b=None),
-    ])
-    fig = _head_to_head_figure("Ada L", "Bob C", series)
-    ada = next(t for t in fig.data if t.name == "Ada L")
-
-    assert list(ada.y) == [pytest.approx(1.0), pytest.approx(2 / 11)]
-    assert list(ada.marker.symbol) == ["circle", _BOUND_SYMBOL]
-    assert list(ada.customdata[1]) == [f"≤ {numfmt.score(2 / 11)}", "no finish published"]
-    # And the caption owes the caret its line, beside nothing else here: no number on
-    # this series is one the project decided.
-    assert _caption_lines(_head_to_head_caption(series)) == [f"{_BOUND_LEGEND}."]
-
-
-def test_a_bound_off_a_decided_field_is_marked_like_every_other_decided_number():
-    # A bound is `last published slot / (fieldSize - 1)`, so where the field is the
-    # project's the bound is too. GGWAD's 28 is Rule A's, which is why the scored side
-    # of that meeting hovers "9 / 28*", and the bounded side hovered a bare "≤ 0.41"
-    # directly beneath a legend saying marked numbers are ours (ADR 0016, issue #166).
-    #
-    # Not the ADR 0024 distinction returning: ▽ and ≤ say "this is a bound", and * says
-    # where the number inside it came from. Different claims, both earned here.
-    decided = Series(cells=[
-        _h2h_point("E1", datetime(2024, 3, 1), 12, placement_a=1, norm_a=0.0,
-                   placement_b=2, norm_b=1 / 11),
-        HeadToHeadPoint(event="E2", date=datetime(2024, 6, 1), field_size=12,
-                        field_imputed="A",
-                        placement_a=None, norm_a=None,
-                        placement_b=3, norm_b=2 / 11,
-                        placement_imputed_a="none", norm_imputed_a="none",
-                        placement_imputed_b=None, norm_imputed_b=None,
-                        bound_a=9 / 11, bound_b=None),
-    ])
-    ada = next(t for t in _head_to_head_figure("Ada L", "Bob C", decided).data
-               if t.name == "Ada L")
-
-    assert list(ada.customdata[1]) == [
-        f"≤ {numfmt.score(2 / 11, imputed=True)}", "no finish published",
-    ]
-    assert numfmt.IMPUTED_MARK in ada.customdata[1][0]
-
-    # And a field the source counted leaves the bound unmarked: the mark tracks the
-    # field's provenance, not the mere fact of being a bound.
-    counted = Series(cells=[
-        decided.cells[0],
-        replace(decided.cells[1], field_imputed=None),
-    ])
-    bare = next(t for t in _head_to_head_figure("Ada L", "Bob C", counted).data
-                if t.name == "Ada L")
-
-    assert numfmt.IMPUTED_MARK not in bare.customdata[1][0]
-
-
 def test_an_archetype_bound_off_a_decided_field_is_marked_too():
-    # The same provenance rule on the archetype chart, which shipped without it: every
-    # archetype caret is drawn off GGWAD, whose 28 is Rule A's, so a bare "≤ 0.41"
-    # there made the same false claim the pilot chart just stopped making.
+    # A bound is `last published slot / (fieldSize - 1)`, so where the field is the
+    # project's the bound is too (ADR 0016, issue #166). Every archetype caret is drawn
+    # off GGWAD, whose 28 is Rule A's, so a bare "≤ 0.41" there made a false claim.
     series = _timeline_points(
         (1, 0.2, 3, 0.4, 2), (2, None, 0, 0.3, 1), bounds={2: 0.7},
     )
@@ -2762,40 +2521,15 @@ def test_an_archetype_bound_off_a_decided_field_is_marked_too():
         f"≤ {numfmt.score(0.3, imputed=True)}", "no finish published",
     ]
 
-    # And a field the source counted leaves the bound bare, as on the pilot chart.
+    # And a field the source counted leaves the bound bare.
     bare = next(t for t in _archetype_timeline_figure("Storm", "Lands", series).data
                 if t.name == "Storm")
     assert numfmt.IMPUTED_MARK not in bare.customdata[1][0]
 
 
-def test_the_two_head_to_head_legends_stand_on_their_own_lines():
-    # Regression: the caption joined its legends with two spaces into one escaped div,
-    # and HTML collapses that to a single space, so the asterisk's sentence ran straight
-    # into the caret's and the pair read as one legend about the asterisk. Reported on
-    # Sophie P vs Brandon O, whose 06 Dec 2024 meeting carries both marks at once.
-    #
-    # Asserted as whole lines rather than substrings: "the legend is in the caption
-    # somewhere" is exactly what was true while the bug was on screen.
-    series = Series(cells=[
-        _h2h_point("PBB", datetime(2024, 3, 1), 24, field_imputed="B"),
-        HeadToHeadPoint(event="GGWAD", date=datetime(2024, 6, 1), field_size=28,
-                        field_imputed=None,
-                        placement_a=None, norm_a=None,
-                        placement_b=3, norm_b=2 / 27,
-                        placement_imputed_a="none", norm_imputed_a="none",
-                        placement_imputed_b=None, norm_imputed_b=None,
-                        bound_a=16 / 27, bound_b=None),
-    ])
-    lines = _caption_lines(_head_to_head_caption(series))
-
-    assert len(lines) == 2
-    assert lines[0].startswith(numfmt.IMPUTED_MARK)
-    assert lines[1] == f"{_BOUND_LEGEND}."
-
-
-def _drawn_head_to_head(tmp_path, snapshot_dir) -> tuple:
-    """What the built app's own head-to-head handler hands the page for two pilots who
-    met twice, one meeting of them bounded: Ann finished ahead of Bob at both."""
+def _head_to_head_handler(tmp_path, snapshot_dir):
+    """The built app's own head-to-head handler, over the fixture and two pilots who
+    met twice: Ann finished ahead of Bob at one, and Bob has no finish at the other."""
     import shutil
 
     from graph7ph.app import build_app
@@ -2840,46 +2574,38 @@ def _drawn_head_to_head(tmp_path, snapshot_dir) -> tuple:
     build_graph(load_snapshot(snap), artifact)
     demo = build_app(artifact)
 
-    handler = next(f.fn for f in demo.fns.values()
-                   if getattr(f.fn, "__name__", "") == "draw_head_to_head_view")
-    return handler("AnnQPilotX", "BobRPilotX")
+    return next(f.fn for f in demo.fns.values()
+                if getattr(f.fn, "__name__", "") == "draw_head_to_head_view")
 
 
-def test_the_head_to_head_caption_reaches_the_page_as_markup_not_text(tmp_path, snapshot_dir):
-    # The other half of the legends fix. `_head_to_head_caption` returns real divs, and
-    # they render as lines only if the call site hands them to `_chart_heading` as
-    # `caption_html`; passed positionally they are escaped, and the page shows literal
-    # "<div class='caption'>" text over the plot while every unit test above stays
-    # green. So this drives the built app's own handler, over a snapshot holding a
-    # bounded meeting, and asserts on the value the page is handed.
-    _subject, _stack, _nb, heading, plot, note, _card = _drawn_head_to_head(
-        tmp_path, snapshot_dir)
+def test_a_drawn_head_to_head_is_its_subject_line_its_head_and_its_card(tmp_path, snapshot_dir):
+    # Issue #422: the pair graph, its table and the timeline are gone. A pair is a
+    # subject line, a head of boxes and one card.
+    draw = _head_to_head_handler(tmp_path, snapshot_dir)
 
-    assert heading["visible"] and plot["visible"] and not note["visible"]
-    assert "<div class='caption'>" in heading["value"]
-    assert _BOUND_LEGEND in heading["value"]
-    assert "&lt;div" not in heading["value"]
+    subject, stack, head, card = draw("AnnQPilotX", "BobRPilotX")
 
-
-def test_the_pilot_head_to_head_states_no_tally(tmp_path, snapshot_dir):
-    # AC (#332): the archetype comparison counts who finished better and the pilot
-    # one does not. ADR 0013 keeps this view as individual events, since two pilots
-    # usually share one or two a year, and a count would be a scoreboard between two
-    # named people. Ann finished ahead of Bob at both of their meetings, and nothing
-    # the view hands the page says "2 of 2" or who finished better.
-    subject, _stack, neighbourhood, heading, plot, _note, _card = _drawn_head_to_head(
-        tmp_path, snapshot_dir)
-
-    assert plot["visible"]
-    # All the view says in words: who the two are, and what the chart's one mark
-    # means. A sentence counting meetings would be a third thing.
+    assert subject["visible"] and stack["visible"] and head["visible"]
     assert re.sub(r"<[^>]+>", "", subject["value"]) == "Head-to-head Ann Q vs Bob R"
-    assert _caption_lines(heading["value"].split("</div>", 1)[1]) == [f"{_BOUND_LEGEND}."]
-    # And the panel beside the graph lists each meeting with each finish, no count.
-    said = re.sub(r"<[^>]+>", " ", html.unescape(neighbourhood["value"]))
-    assert "Ann Q" in said and "Bob R" in said
-    assert not re.search(r"\b\d+ of \d+\b", said)
-    assert not re.search(r"finished better|finished ahead|beat ", said)
+    # Two shared events: each pilot's leaderboard box, no box between, and the two
+    # events' facts, newest first. The one Bob has no finish at is there all the
+    # same.
+    assert head["value"].count("<div class='tile lead'>") == 2
+    assert head["value"].count("Player leaderboard") == 2
+    said = re.sub(r"<[^>]+>", " ", html.unescape(card["value"]))
+    assert "Finishes at shared events" in said and "2 shared events." in said
+    assert said.index("TestCut") < said.index("TestOpen")
+    assert "No finish on record" in said
+
+    # A pair who never met: the subject line and one sentence, no head.
+    subject, stack, head, card = draw("AnnQPilotX", "Jordan C")
+    assert subject["visible"] and stack["visible"] and not head["visible"]
+    assert re.sub(r"<[^>]+>", "", card["value"]) == "Ann Q and Jordan C have never met."
+
+    # The same pilot twice: the one message, under no subject line.
+    subject, stack, head, card = draw("AnnQPilotX", "AnnQPilotX")
+    assert not subject["visible"] and stack["visible"] and not head["visible"]
+    assert re.sub(r"<[^>]+>", "", card["value"]) == "Pick two different pilots to compare."
 
 
 def _tab_blocks(demo, label):
@@ -4041,8 +3767,6 @@ _FIGURES_2026_11_04 = {
     "archetype_pairs_drawn": 5824, "archetype_pairs_bounded": 68,
     "leaderboard_pilots": 144,
     "gems_listed": 3, "gems_expected_by_luck": 0.83,
-    "h2h_pairs_drawn": 46155, "h2h_pairs_bounded": 164, "h2h_pairs_break": 55,
-    "h2h_pairs_affected": 219,
 }
 
 
@@ -4077,16 +3801,36 @@ def test_the_faq_rendered_from_the_figures_reads_as_the_prose_it_replaced():
     assert ("Most pilots are not ranked: the leaderboard ranks 144 of the 1,310 "
             "pilots on record.") in answers["faq-pilot-page"]
 
-    h2h = answers["faq-head-to-head"]
-    assert ("At the one event that published 16 of its 28 finishes, the missing pilot "
-            "finished below all 16") in h2h
-    assert ("Of the 219 pairs affected out of the 46,155 the chart will draw, 164 are "
-            "drawn and 55 keep the break.") in h2h
-
     assert "(3,399 of 6,065)" in answers["faq-affinity"]
     assert "tagged on 236 decks and is the engine of 15." in answers["faq-usage"]
     assert ("lets some cards through on luck alone: about one of the three on the "
             "list today, and nothing says which ones.") in answers["faq-gems-certainty"]
+
+
+def test_the_head_to_head_answer_is_about_the_card_it_explains():
+    # Issue #422: the timeline is gone, and its answer with it. What it said of a
+    # shared event, its order, a placement and the mark stays; what the card
+    # draws is new.
+    ((question, answer),) = [(q, a) for eid, _, q, a in faq_entries(_FIGURES_2026_11_04)
+                             if eid == "faq-head-to-head"]
+
+    assert question == 'On a "Head-to-head", how is "Finishes at shared events" built?'
+    for kept in ("an event both pilots entered, whether or not either has a finish there",
+                 "oldest first by the date each event's first deck was registered",
+                 "evenly spaced",
+                 "one real placement, not an average, so the top-eight-only events",
+                 "at a teams event it counts teams",
+                 "3* / 24 is such a placement"):
+        assert kept in answer, kept
+    for gained in ("three shared events or more",
+                   "the shared events both pilots finished, and is the share of them "
+                   "where the first pilot named finished ahead of the second",
+                   "A level finish counts for neither",
+                   '"No finish" row',
+                   "half a dot"):
+        assert gained in answer, gained
+    for lost in ("hover", "\u25bd", "breaks", "pairs", "two meetings", "▽"):
+        assert lost not in answer, lost
 
 
 def test_the_sentences_whose_wording_depends_on_the_number_choose_it_themselves():
@@ -4851,7 +4595,7 @@ def test_each_chart_is_headed_with_the_way_to_how_it_is_measured():
         "Finishes over time": "faq-archetype-timeline",
         "Adoption over time": "faq-adoption",
         "Finishes": "faq-pilot-page",
-        "Head-to-head timeline": "faq-head-to-head",
+        "Finishes at shared events": "faq-head-to-head",
         # No chart, and the one table whose numbers take an entry to explain (#417).
         "Standings": "faq-race",
     }

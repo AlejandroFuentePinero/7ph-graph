@@ -1,5 +1,7 @@
 # Temporal trends: a Series return type, a decoupled trend tab, and four agent tools
 
+> Amended by issue #422: the head-to-head is no longer drawn as a timeline, and it states a count between the two pilots ([amendment](#amended-2026-12-14-422-the-head-to-head-is-a-finishes-chart-for-two-and-states-a-count)).
+
 > Amended by issue #145: a fifth tool, `archetype_landscape`, joins the four ([amendment](#amendment-a-fifth-tool-archetype_landscape-and-a-floor-on-the-field-rather-than-the-value-issue-145)).
 
 > **Amended by [ADR 0022](0022-an-archetypes-finish-is-read-only-from-events-that-published-a-field.md).**
@@ -395,3 +397,13 @@ Its "Events played" tile, and the single archetype's fourth tile, count the even
 The #175 amendment counts a pilot's performance chart among the surfaces that draw a mean `placementNorm`, each with its interval. #411 took that chart off a pilot's page and kept one figure from it, a career average in the first line of the Finishes card ("Finishes ahead of 59% of the field on average"), stated with no interval. #412 takes that figure off too. A pilot's page now states no mean of any kind: its head is a player card of counts (events played, top 8s, best finish, most-played archetype) beside the pilot's place on the player leaderboard, and the Finishes card draws single placements. So the rule that a mean is never stated without its interval has nothing to govern on that page, and the bare average is not an exception to it but gone. This note stands on its own: #411 wrote no amendment here.
 
 `pilot_performance_over_time` stays in the series surface and no part of the app reads it. The pilot head-to-head timeline is untouched.
+
+## Amended 2026-12-14 (#422): the head-to-head is a finishes chart for two, and states a count
+
+The head-to-head is no longer a timeline of two lines. #397 picked a card in its place and #422 built it. The owner looked at it on 2026-12-14 and it stands as built. A pair is a head of three boxes over one card, "Finishes at shared events": a pilot's own Finishes chart with two dots an event, one a pilot, on one vertical line.
+
+**It states a count between the two pilots, by the owner's ruling of 2026-12-14, which reverses the one of 2026-11-15.** This ADR kept the head-to-head "not as an aggregated trend: as a timeline of the individual shared events", and the view held no tally. The box between the two pilots now states the share of the shared events both finished where the first pilot finished ahead of the second ("29% of 41 events"), with the two counts at the ends of a bar. A level finish counts for neither. The individual events stay on the chart under it, each one real placement, and a pair with one or two shared events sees those events stated and no count.
+
+**What the date is stands.** The events run oldest to newest at even spacing, ordered by registration, and the panel says "Registered" beside the day. The event is not dated.
+
+`head_to_head_timeline` joins `pilot_performance_over_time` as a series no part of the app reads. It stays in the series surface, with `HeadToHeadTimeline`, `MIN_SHARED_EVENTS` and their baseline cases.
