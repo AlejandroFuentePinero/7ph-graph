@@ -51,7 +51,6 @@ from graph7ph.query import (
     CardUsage,
     Coverage,
     HiddenGems,
-    PilotNeighbourhood,
     DeckRecord,
     Node,
     PilotDeck,
@@ -83,7 +82,6 @@ from graph7ph.trends import (
     ArchetypeLandscape,
     ArchetypeTimeline,
     CardAdoptionOverTime,
-    HeadToHeadTimeline,
     LandscapeCell,
     MetaShareOverTime,
     NotEnoughHistory,
@@ -170,8 +168,8 @@ _NO_PAGES = Pages()
 
 
 def _keyed(node_id: str) -> str:
-    """The key a node's id carries after its kind: a pilot's, a card's canon, an
-    archetype's tag. What the subject's picker knows it by."""
+    """The key a node's id carries after its kind: a card's canon, an archetype's
+    tag. What the subject's picker knows it by."""
     return node_id.partition(":")[2]
 
 
@@ -181,8 +179,6 @@ def _page_of(view: str, node: Node) -> tuple[str, str] | None:
     archetype it was found in ahead of its card's canon, since one card can be a
     gem in two archetypes."""
     match node.kind:
-        case "Pilot":
-            return "pilot", _keyed(node.id)
         case "Archetype":
             return "archetype", _keyed(node.id)
         case "Card":
@@ -385,12 +381,11 @@ _EXAMPLE_ARCHETYPES = 5
 
 # The reader-language name of each graph plot, keyed by its query id. A view now
 # holds several plots (#126), so a drawn subgraph is titled by the plot it draws
-# (neighbourhood, usage, co-occurrence, gems), not by the view it sits in.
+# (usage, co-occurrence, gems), not by the view it sits in.
 # The trend plots title themselves through `_chart_heading`. These ids double as the
 # query keys `_spec` and `_graph_captions` dispatch on, so every query the two-view shape
 # reaches keeps a heading here.
 _PLOT_LABELS: dict[str, str] = {
-    "pilot_neighbourhood": "Neighbourhood",
     "card_usage": "Usage",
     "card_cooccurrence": "Co-occurrence",
     "meta_gems": "Hidden gems",
@@ -398,37 +393,13 @@ _PLOT_LABELS: dict[str, str] = {
 
 
 # What the app's one imputed mark means, wherever a surface draws one: the
-# neighbourhood's placements, the record's finishes and fields, the head-to-head's
-# hover. One wording for one mark (§14). It says the number is ours and not which
-# rule produced it, which only the record can hold (issue #166).
+# record's finishes and fields, a pilot's and a pair's. One wording for one mark
+# (§14). It says the number is ours and not which rule produced it, which only the
+# record can hold (issue #166).
 _IMPUTED_LEGEND = (
     f"{numfmt.IMPUTED_MARK} marks a number this project worked out, "
     "not one the source recorded"
 )
-
-
-def _imputed_placement_note(subgraph: Subgraph) -> str | None:
-    """The legend for a drawn placement's imputed mark, or ``None`` where none is drawn.
-
-    The graph views' counterpart to :func:`_head_to_head_caption`, and there for the
-    same reason (issue #166): a rank this project decided has to read apart from one
-    the source counted, and the mark alone does not say which it is. Issue #199 is that
-    the neighbourhood was the one surface printing a placement with neither, so 27 of
-    4,591 decks over 26 pilots showed an undisclosed decided rank to anyone clicking
-    through nodes. Twenty-seven, not the 51 decks carrying a rule: the other 24 are
-    ``none``, a rule that recovered nothing, so they hold no placement and draw no node.
-
-    Judged off the drawn labels rather than off the record, so the line appears exactly
-    when a mark is on screen: a legend for an asterisk nobody can see is chrome (§14),
-    and reading the labels is what makes the two agree by construction.
-    """
-    marked = any(
-        node.kind == "Placement" and node.label.endswith(numfmt.IMPUTED_MARK)
-        for node in subgraph.nodes
-    )
-    if not marked:
-        return None
-    return f"{_IMPUTED_LEGEND}."
 
 
 def _seeds(cooccurrence: Subgraph) -> list:
@@ -438,12 +409,9 @@ def _seeds(cooccurrence: Subgraph) -> list:
 
 def _subjects(view: str, subgraph: Subgraph) -> list[str]:
     """The nodes a graph was asked about, by id, which it draws to stand out (#331):
-    the pilot or the two of a head-to-head, the card, the one or two cards a
-    co-occurrence graph starts from. The gem view is about the whole format and has
-    none."""
+    the card, or the one or two cards a co-occurrence graph starts from. The gem
+    view is about the whole format and has none."""
     match view:
-        case "pilot_neighbourhood":
-            return [node.id for node in subgraph.nodes if node.kind == "Pilot"]
         case "card_usage":
             return [node.id for node in subgraph.nodes if node.kind == "Card"]
         case "card_cooccurrence":
@@ -455,21 +423,14 @@ def _graph_captions(view: str, values: dict, subgraph: Subgraph) -> list[str]:
     """A drawn graph's captions: what the picture holds, in a sentence (issue #329).
 
     Read off the subgraph being drawn, so the caption counts what is on screen: the
-    events two pilots share, the cards beside a card. A filter is said in the
-    sentence (a second card, lands left out) and never as a fragment of its own.
-    The gem view has no caption here; its own line follows its title.
+    cards beside a card. A filter is said in the sentence (a second card, lands left
+    out) and never as a fragment of its own. The gem view has no caption here; its
+    own line follows its title.
     """
     def count(kind: str) -> int:
         return sum(node.kind == kind for node in subgraph.nodes)
 
     match view:
-        case "pilot_neighbourhood":
-            events = count("Event")
-            said = ("{} event" + ("" if events == 1 else "s")
-                    + " both pilots played, with each pilot's deck and finish.")
-            captions = [parts.caption(said, f"{events:,}")]
-            note = _imputed_placement_note(subgraph)
-            return captions + ([parts.caption(note)] if note else [])
         case "card_usage":
             # The board is said once, in the page's descriptor (§14).
             return [parts.caption(
@@ -635,7 +596,7 @@ _HOW_MEASURED = {
     "Adoption over time": "faq-adoption",
     "Finishes": "faq-pilot-page",
     "Specialisation": "faq-affinity",
-    "Head-to-head timeline": "faq-head-to-head",
+    "Finishes at shared events": "faq-head-to-head",
     # No chart, and the one table with a score and a range to explain (issue #417).
     "Standings": "faq-race",
 }
@@ -904,6 +865,61 @@ def _event_facts(deck: PilotDeck, pages: Pages, *, shown: bool = True,
     )
 
 
+def _finishes_frame(years_of: list[int], unplaced: bool, plotted: str, x_title: str,
+                    key: str, facts: str) -> str:
+    """What a Finishes chart is drawn in, the pilot's (:func:`_finishes_chart`) and a
+    head-to-head's (:func:`_pair_chart`) alike, so the two cannot drift apart: the
+    plot's lines and year marks round ``plotted``, the axis titles, the ``key``, and
+    the panel of ``facts`` with the steps, the newest selected. ``years_of`` is each
+    event's year, oldest first, and ``unplaced`` whether any dot is on the row of
+    no finish."""
+    n = len(years_of)
+    # A year's run of events: a rule and a tick where each later year starts, and
+    # its name under the middle of its run. A year whose run is under a tenth of
+    # the axis is marked by its rule alone, since its name ran into its neighbour's
+    # at phone width (as #335 found for the pair timeline).
+    runs: dict[int, list[int]] = {}
+    for at, year in enumerate(years_of):
+        runs.setdefault(year, []).append(at)
+    starts = "".join(
+        f"<span class='fin-rule' style='--at:{run[0]}'></span>"
+        f"<span class='fin-tick' style='--at:{run[0]}'></span>"
+        for run in list(runs.values())[1:])
+    years = "".join(
+        f"<span class='fin-year' style='--at:{(run[0] + run[-1] + 1) / 2:g}'>{year}</span>"
+        for year, run in runs.items() if len(run) >= n / 10)
+
+    def line(score: float, label: str = "") -> str:
+        named = f"<i>{label}</i>" if label else ""
+        return (f"<span class='fin-grid{'' if label else ' quarter'}' "
+                f"style='--score:{score:g}'>{named}</span>")
+
+    lines = (line(1, "1st") + line(0.75) + line(0.5, "Mid field") + line(0.25)
+             + line(0, "Last")
+             + ("<span class='fin-grid none'><i>No finish</i></span>" if unplaced else ""))
+    return (
+        f"<div class='finishes' data-n='{n}'><div class='fin-chart' style='--n:{n}'>"
+        "<div class='fin-ytitle'>Place in the field</div>"
+        f"<div class='fin-plot{' has-unplaced' if unplaced else ''}'>"
+        f"{lines}{starts}{plotted}</div>"
+        f"<div class='fin-years'>{years}</div>"
+        f"<div class='fin-xtitle'>{x_title}</div>"
+        f"<div class='key-chips fin-key'>{key}</div></div>"
+        "<aside class='fin-panel'><div class='panel-eyebrow'>Selected</div>"
+        f"{facts}"
+        "<div class='fin-step'><button type='button' data-step='-1'>‹ Older</button>"
+        f"<span class='fin-at'>{n} of {n}</span>"
+        "<button type='button' data-step='1' disabled>Newer ›</button></div>"
+        "</aside></div>"
+    )
+
+
+def _major_chip(held: int) -> str:
+    """The key's chip for the major events a chart draws as diamonds, if any."""
+    return ("<span class='key-chip'><span class='key-dot major'></span>"
+            f"Major event ({held:,})</span>" if held else "")
+
+
 def _finishes_chart(played: list[PilotDeck], pages: Pages, majors: frozenset[str]) -> str:
     """The chart of a Finishes card and the panel that answers it, for a record
     handed over oldest first.
@@ -944,31 +960,6 @@ def _finishes_chart(played: list[PilotDeck], pages: Pages, majors: frozenset[str
             f"style='--at:{at};{height}--c:{hue.get(deck.archetype, neutral)}'></button>"
         )
 
-    # A year's run of events: a rule and a tick where each later year starts, and
-    # its name under the middle of its run. A year whose run is under a tenth of
-    # the axis is marked by its rule alone, since its name ran into its neighbour's
-    # at phone width (as #335 found for the pair timeline).
-    runs: dict[int, list[int]] = {}
-    for at, deck in enumerate(played):
-        runs.setdefault(deck.date.year, []).append(at)
-    starts = "".join(
-        f"<span class='fin-rule' style='--at:{run[0]}'></span>"
-        f"<span class='fin-tick' style='--at:{run[0]}'></span>"
-        for run in list(runs.values())[1:])
-    years = "".join(
-        f"<span class='fin-year' style='--at:{(run[0] + run[-1] + 1) / 2:g}'>{year}</span>"
-        for year, run in runs.items() if len(run) >= n / 10)
-
-    def line(score: float, label: str = "") -> str:
-        named = f"<i>{label}</i>" if label else ""
-        return (f"<span class='fin-grid{'' if label else ' quarter'}' "
-                f"style='--score:{score:g}'>{named}</span>")
-
-    unplaced = any(deck.placement is None for deck in played)
-    lines = (line(1, "1st") + line(0.75) + line(0.5, "Mid field") + line(0.25)
-             + line(0, "Last")
-             + ("<span class='fin-grid none'><i>No finish</i></span>" if unplaced else ""))
-
     def chip(colour: str, said: str) -> str:
         return (f"<span class='key-chip'><span class='key-dot' "
                 f"style='background:{colour}'></span>{html.escape(said)}</span>")
@@ -979,27 +970,12 @@ def _finishes_chart(played: list[PilotDeck], pages: Pages, majors: frozenset[str
     if others:
         key += chip(neutral, _counted(len(others), "other archetype") + (
             "" if carded else f" ({sum(counts[name] for name in others):,})"))
-    held = sum(deck.event in majors for deck in played)
-    if held:
-        key += ("<span class='key-chip'><span class='key-dot major'></span>"
-                f"Major event ({held:,})</span>")
-
-    return (
-        f"<div class='finishes'><div class='fin-chart' style='--n:{n}'>"
-        "<div class='fin-ytitle'>Place in the field</div>"
-        f"<div class='fin-plot{' has-unplaced' if unplaced else ''}'>"
-        f"{lines}{starts}{''.join(dots)}</div>"
-        f"<div class='fin-years'>{years}</div>"
-        "<div class='fin-xtitle'>Events, oldest to newest</div>"
-        f"<div class='key-chips fin-key'>{key}</div></div>"
-        "<aside class='fin-panel'><div class='panel-eyebrow'>Selected</div>"
-        + "".join(_event_facts(deck, pages, shown=at == n - 1)
-                  for at, deck in enumerate(played))
-        + "<div class='fin-step'><button type='button' data-step='-1'>‹ Older</button>"
-        f"<span class='fin-at'>{n} of {n}</span>"
-        "<button type='button' data-step='1' disabled>Newer ›</button></div>"
-        "</aside></div>"
-    )
+    key += _major_chip(sum(deck.event in majors for deck in played))
+    return _finishes_frame(
+        [deck.date.year for deck in played], any(deck.placement is None for deck in played),
+        "".join(dots), "Events, oldest to newest", key,
+        "".join(_event_facts(deck, pages, shown=at == n - 1)
+                for at, deck in enumerate(played)))
 
 
 def _finishes_card(record: list[PilotDeck], pages: Pages = _NO_PAGES,
@@ -1226,6 +1202,193 @@ def _specialisation_card(
            f"{said}<div class='spec-bars'>{bars}</div>{pie}</aside>")
     return (f"<div class='specialisation'>{head}<div class='spec-split'>"
             f"<div>{strip}{table}</div>{box}</div></div>")
+
+
+# The two pilots of a head-to-head, each in a hue of their own: the first in the
+# picker takes the first chart hue, and the second the second.
+_PAIR_HUES = palette.CATEGORICAL[:2]
+
+
+@dataclass(frozen=True)
+class _SharedEvent:
+    """One event both pilots of a head-to-head entered, with each one's deck there."""
+
+    event: str
+    date: datetime
+    decks: tuple[PilotDeck, PilotDeck]
+
+
+def _shared_events(records: tuple[list[PilotDeck], list[PilotDeck]]) -> list[_SharedEvent]:
+    """The events both records hold, whether or not either pilot has a finish there,
+    oldest first as the Finishes card runs. No pilot on record entered one event
+    twice, so a record holds one deck an event."""
+    theirs = {deck.event: deck for deck in records[1]}
+    return sorted(
+        (_SharedEvent(deck.event, deck.date, (deck, theirs[deck.event]))
+         for deck in records[0] if deck.event in theirs),
+        key=lambda meeting: (meeting.date, meeting.event))
+
+
+def _swatch(colour: str) -> str:
+    return f"<span class='key-dot' style='background:{colour}'></span>"
+
+
+def _pair_head(meetings: list[_SharedEvent], names: tuple[str, str], labels: tuple[str, str],
+               boxes: tuple[parts.Lead, parts.Lead]) -> str:
+    """The head of a head-to-head (issue #422): one row of boxes built alike, each
+    what it is about, a label, a figure with what it is of, and a track.
+
+    Each pilot's box is the leaderboard box of their own page (#412), under their
+    name in their hue. From :data:`_FINISHES_CHART_FLOOR` shared events a box between
+    them states how often the first pilot finished ahead of the second, as a share
+    of the shared events both finished, by the owner's ruling of 2026-12-14. A level
+    finish counts for neither: it is the ground between the bar's two parts.
+    """
+    def pilot(at: int) -> str:
+        return (f"<div class='tile lead'><div class='h2h-about'>"
+                f"{_swatch(_PAIR_HUES[at])}{names[at]}</div>"
+                f"<div class='tile-label'>{html.escape(boxes[at].label)}</div>"
+                f"{boxes[at].body}</div>")
+
+    both = [m for m in meetings if None not in (m.decks[0].placement, m.decks[1].placement)]
+    middle = ""
+    if len(meetings) >= _FINISHES_CHART_FLOOR and both:
+        ahead = sum(m.decks[0].placement < m.decks[1].placement for m in both)
+        behind = sum(m.decks[0].placement > m.decks[1].placement for m in both)
+        of = _counted(len(both), "event") + ("" if len(both) == len(meetings)
+                                             else " both finished")
+        said = html.escape(
+            f"{labels[0]} finished ahead at {ahead:,}, {labels[1]} at {behind:,}"
+            + (f", level at {len(both) - ahead - behind:,}" if ahead + behind < len(both)
+               else ""), quote=True)
+        middle = (
+            "<div class='tile lead'><div class='h2h-about'>Shared events</div>"
+            f"<div class='tile-label'>{html.escape(labels[0])} finished ahead of "
+            f"{html.escape(labels[1])}</div>"
+            f"<div class='lb-rank'><span class='tile-value'>"
+            f"{numfmt.share(ahead / len(both))}</span> of {of}</div>"
+            f"<div class='lb-track' title='{said}'><span>{ahead:,}</span>"
+            f"<span class='h2h-split' role='img' aria-label='{said}' "
+            f"style='--a:{ahead};--b:{behind};--n:{len(both)}'><i></i><i></i></span>"
+            f"<span>{behind:,}</span></div></div>")
+    return (f"<div class='tiles h2h-head{'' if middle else ' two'}'>"
+            f"{pilot(0)}{middle}{pilot(1)}</div>")
+
+
+def _head_to_head(
+    pilots: tuple[tuple[str, str], tuple[str, str]],
+    records: tuple[list[PilotDeck], list[PilotDeck]],
+    boxes: tuple[parts.Lead, parts.Lead],
+    pages: Pages = _NO_PAGES,
+    majors: frozenset[str] = frozenset(),
+) -> tuple[str, str]:
+    """Two pilots' head-to-head (issue #422): its head and its card, as markup.
+
+    ``pilots`` is each pilot's key and name, the first in the picker first, and
+    ``records`` and ``boxes`` each one's record (newest first, as
+    :func:`graph7ph.query.pilot_record` hands it) and leaderboard box. Everything
+    is the first pilot against the second. A pair who share no event has no head,
+    and a card that says so.
+    """
+    labels = (pilots[0][1], pilots[1][1])
+    # A name is the way to that pilot's page (issue #333).
+    names = tuple(pages.link("pilot", key, label) for key, label in pilots)
+    meetings = _shared_events(records)
+    if not meetings:
+        return "", _state_message(f"{labels[0]} and {labels[1]} have never met.")
+    title = "Finishes at shared events"
+    if len(meetings) >= _FINISHES_CHART_FLOOR:
+        card = _chart_heading(title) + _pair_chart(meetings, names, labels, pages, majors)
+    else:
+        blocks = "".join(_meeting_facts(at, m, names, pages, explained=True)
+                         for at, m in reversed(list(enumerate(meetings))))
+        legend = (f"<div class='facts-note'>{html.escape(_IMPUTED_LEGEND)}.</div>"
+                  if any(_finish_is_imputed(d) for m in meetings for d in m.decks) else "")
+        card = (_chart_heading(title, caption_html=parts.caption(
+                    f"{_counted(len(meetings), 'shared event')}."))
+                + f"<div class='finishes few'>{blocks}</div>{legend}")
+    return _pair_head(meetings, names, labels, boxes), card
+
+
+def _meeting_facts(at: int, meeting: _SharedEvent, names: tuple[str, str], pages: Pages, *,
+                   shown: bool = True, explained: bool = False) -> str:
+    """One shared event, as the panel states it: its name and the day its first deck
+    was registered, then under each pilot's name the archetype, the finish and the
+    decklist. The imputed mark's legend follows where a finish carries the mark,
+    unless the card has ``explained`` it elsewhere. Hidden unless ``shown``."""
+    def side(index: int, deck: PilotDeck) -> str:
+        archetype = (pages.named("archetype", deck.archetype) if deck.archetype
+                     else html.escape(_NOTHING))
+        return (
+            f"<div class='h2h-about'>{_swatch(_PAIR_HUES[index])}{names[index]}</div>"
+            "<dl class='facts'>"
+            f"<dt>Archetype</dt><dd>{archetype}</dd>"
+            f"<dt>Finish</dt><dd>{html.escape(_finish_of(deck) or 'No finish on record')}</dd>"
+            f"<dt>Decklist</dt><dd>{parts.link('Open', moxfield_url(deck.deck_id))}</dd></dl>"
+        )
+
+    note = (f"<div class='facts-note'>{html.escape(_IMPUTED_LEGEND)}.</div>"
+            if not explained and any(_finish_is_imputed(d) for d in meeting.decks) else "")
+    return (
+        f"<div class='fin-facts' data-at='{at}'{'' if shown else ' hidden'}>"
+        f"<div class='node-name'>{html.escape(meeting.event)}</div>"
+        f"<div class='h2h-when'>Registered {_day(meeting.date)}</div>"
+        + "".join(side(index, deck) for index, deck in enumerate(meeting.decks))
+        + f"{note}</div>"
+    )
+
+
+# Two finishes this close on the place scale would be one dot over the other. Each
+# keeps the event's line and is drawn as half a dot, the first pilot's the left.
+_LEVEL_GAP = 0.025
+
+
+def _pair_chart(meetings: list[_SharedEvent], names: tuple[str, str], labels: tuple[str, str],
+                pages: Pages, majors: frozenset[str]) -> str:
+    """The chart of a head-to-head's card and the panel that answers it: the
+    Finishes card's chart (:func:`_finishes_chart`) with two dots an event, one a
+    pilot, on the event's vertical line and joined, each in its pilot's hue.
+
+    Placed as that chart is, by what the markup states: ``--n`` events, an event's
+    place in order (``--at``) and the share of the field a dot beat (``--score``).
+    A selected event has both its dots marked, a band up its column and its facts
+    in the panel; the card opens on the newest (``theme.HEAD_TO_HEAD_JS``).
+    """
+    n = len(meetings)
+    marks = []
+    for at, meeting in enumerate(meetings):
+        scores = [_field_beaten(deck) for deck in meeting.decks]
+        placed = [score for score in scores if score is not None]
+        if len(placed) == 2:
+            marks.append(f"<span class='h2h-join' style='--at:{at};--lo:{min(placed):.4f};"
+                         f"--hi:{max(placed):.4f}'></span>")
+        # Level, too close to part, or neither finished: two halves on the line.
+        halved = scores[0] == scores[1] or (
+            len(placed) == 2 and abs(placed[0] - placed[1]) < _LEVEL_GAP)
+        major = meeting.event in majors
+        for index, deck in enumerate(meeting.decks):
+            score = scores[index]
+            said = html.escape(
+                f"{labels[index]} at {meeting.event}, {_finish_of(deck) or 'no finish'}"
+                + (", major event" if major else ""), quote=True)
+            classes = ("fin-dot" + ("" if score is not None else " unplaced")
+                       + (" major" if major else "") + (" picked" if at == n - 1 else "")
+                       + (f" level-{'ab'[index]}" if halved else ""))
+            height = f"--score:{score:.4f};" if score is not None else ""
+            marks.append(
+                f"<button type='button' class='{classes}' data-at='{at}' title='{said}' "
+                f"aria-label='{said}' style='--at:{at};{height}--c:{_PAIR_HUES[index]}'>"
+                "</button>")
+
+    # The head is the key to the two hues: this one holds only the mark it cannot.
+    key = _major_chip(sum(meeting.event in majors for meeting in meetings))
+    return _finishes_frame(
+        [meeting.date.year for meeting in meetings],
+        any(deck.placement is None for m in meetings for deck in m.decks),
+        f"<span class='h2h-band' style='--at:{n - 1}'></span>{''.join(marks)}",
+        "Shared events, oldest to newest", key,
+        "".join(_meeting_facts(at, m, names, pages, shown=at == n - 1)
+                for at, m in enumerate(meetings)))
 
 
 def _adoption_tiles(adoption: Series, this_year: str) -> list[parts.Tile]:
@@ -1588,18 +1751,12 @@ def _archetype_card(usage: Subgraph, pages: Pages = _NO_PAGES) -> str:
 _PANEL_ROWS = 10
 
 
-def _graph_list(
-    view: str, subgraph: Subgraph, decks: dict[str, DeckRecord], explained: bool = False,
-    pages: Pages = _NO_PAGES,
-) -> tuple[str, str]:
+def _graph_list(view: str, subgraph: Subgraph, pages: Pages = _NO_PAGES) -> tuple[str, str]:
     """The list a graph's panel carries: its title, and its body as markup (#330).
 
     The readable answer beside the picture, and on a phone ahead of it. Every row
     names the node it is about, so a click on it selects that node in the graph.
-    A list that prints an imputed mark carries the mark's legend, unless the card's
-    head has already ``explained`` it.
 
-    - A head-to-head: the events both played, with each pilot's finish.
     - A card's usage: the ten archetypes running it most, by share. The archetype
       table under the plots holds them all.
     - A co-occurrence graph: every card the graph draws beside the subject, in the
@@ -1613,36 +1770,7 @@ def _graph_list(
     names = {node.id: node.label for node in subgraph.nodes}
     kinds = {node.id: node.kind for node in subgraph.nodes}
 
-    def event_cell(event: str, date: datetime) -> parts.Markup:
-        return parts.folded(event, _day(date))
-
-    def legend(listed) -> str:
-        # The mark's legend, when a finish the list prints carries the mark.
-        if not explained and any(_finish_is_imputed(deck) for deck in listed):
-            return parts.caption(f"{_IMPUTED_LEGEND}.")
-        return ""
-
     match view:
-        case "pilot_neighbourhood":
-            pilots = [node for node in subgraph.nodes if node.kind == "Pilot"]
-            # Each chain is tinted by its pilot, which is what says whose deck a
-            # deck is: two pilots can share a display name.
-            whose = {node.id.partition(":")[2]: node.group
-                     for node in subgraph.nodes if node.kind == "Deck"}
-            dated = {deck.event: deck.date for deck in decks.values()}
-            finishes = {(deck.event, whose[deck.deck_id]): _finish_of(deck)
-                        for deck in decks.values()}
-            newest = sorted(dated, key=lambda event: (dated[event], event), reverse=True)
-            return "Shared events", parts.caption(
-                "Newest first, with each pilot's finish."
-            ) + legend(decks.values()) + parts.table(
-                [parts.Column("Event"),
-                 *[parts.Column(pilot.label, numeric=True) for pilot in pilots]],
-                [parts.Row(f"event:{event}", [
-                    event_cell(event, dated[event]),
-                    *[finishes.get((event, pilot.id), "") for pilot in pilots]])
-                 for event in newest],
-            )
         case "card_usage":
             ranked = _by_share(
                 (edge for edge in subgraph.edges if kinds[edge.target] == "Archetype"), names)
@@ -1695,8 +1823,7 @@ _LINKED = 8
 
 
 def _node_facts(
-    view: str, subgraph: Subgraph, decks: dict[str, DeckRecord], explained: bool = False,
-    pages: Pages = _NO_PAGES,
+    view: str, subgraph: Subgraph, decks: dict[str, DeckRecord], pages: Pages = _NO_PAGES,
 ) -> list[parts.Facts]:
     """What each node of a drawn graph answers a click with (issue #330).
 
@@ -1704,13 +1831,13 @@ def _node_facts(
     Each kind now states what a reader asks of it next, off numbers the graph
     already carries: a node's own counts, the edge that draws it, the nodes round
     it. The one thing a graph does not carry is a deck's row of the record, which
-    ``decks`` holds by deck id (:func:`graph7ph.query.deck_records`): an event, a
-    deck and its placement all answer from it.
+    ``decks`` holds by deck id (:func:`graph7ph.query.deck_records`): a deck answers
+    from it.
 
     A node with more than one neighbour also names up to :data:`_LINKED` of them,
     each with what ties the two where an edge carries it, so a reader can walk the
-    graph from the panel. Three kinds of node name none: a deck and a placement,
-    whose facts already say all that hangs off them; a node with one neighbour,
+    graph from the panel. Three kinds of node name none: a deck, whose facts
+    already say all that hangs off it; a node with one neighbour,
     which the picture shows; and any node of a co-occurrence graph, where the list
     under the facts is those same neighbours in full. One :class:`parts.Facts` per
     node, in the graph's order.
@@ -1721,8 +1848,7 @@ def _node_facts(
     neighbours listed under the facts are not: a click on one walks the graph.
 
     Where one of a node's facts carries the imputed mark, the mark's legend is the
-    note under them, so it shows exactly when a mark is on screen (§14). Not where
-    the card has already ``explained`` the mark, in its head or over its list.
+    note under them, so it shows exactly when a mark is on screen (§14).
     """
     by_id = {node.id: node for node in subgraph.nodes}
     colours = node_colours(subgraph)
@@ -1756,17 +1882,6 @@ def _node_facts(
                 return [("Pilot", pages.named("pilot", deck.pilot)), *result(deck),
                         ("Archetype", pages.named("archetype", deck.archetype)
                          if deck.archetype else _NOTHING)]
-            case "Placement":
-                deck = deck_of(node)
-                return [("Deck", by_id[f"deck:{deck.deck_id}"].label), *result(deck)]
-            case "Event":
-                deck = deck_of(near(node, "Deck")[0])
-                mark = numfmt.IMPUTED_MARK if deck.field_imputed is not None else ""
-                return [("Registered", _day(deck.date)),
-                        ("Field size", f"{deck.field_size:,}{mark}")]
-            case "Pilot":
-                # One of a head-to-head's two.
-                return [("Shared events", f"{len(near(node, 'Event')):,}")]
             case "Macro":
                 return [*rate(edge_in), ("Archetypes", f"{len(near(node, 'Archetype')):,}")]
             case "Archetype" if view == "card_usage":
@@ -1813,10 +1928,10 @@ def _node_facts(
 
     def tie(other: Node, edge) -> str:
         if other.kind == "Deck":
-            # The gem view labels a deck by pilot and finish, so two decks of one
-            # pilot can share a label: the event is what tells them apart there.
-            deck = deck_of(other)
-            return deck.event if view == "meta_gems" else _finish_of(deck)
+            # The gem view, the one that draws decks, labels a deck by pilot and
+            # finish, so two decks of one pilot can share a label: the event is what
+            # tells them apart.
+            return deck_of(other).event
         if edge.decks is not None and edge.total_decks is not None:
             return _edge_share(edge)
         return ""
@@ -1826,7 +1941,7 @@ def _node_facts(
         link = None
         linked: list[parts.Linked] = []
         marked = False
-        if node.kind in ("Deck", "Placement"):
+        if node.kind == "Deck":
             link = parts.link("Open the decklist on Moxfield \u2197",
                               moxfield_url(deck_of(node).deck_id))
             marked = _finish_is_imputed(deck_of(node))
@@ -1834,17 +1949,12 @@ def _node_facts(
             named = around[node.id][:_LINKED]
             linked = [parts.Linked(other.id, other.label, colours[other.id], tie(other, edge))
                       for other, edge in named]
-            marked = view != "meta_gems" and any(
-                other.kind == "Deck" and _finish_is_imputed(deck_of(other))
-                for other, _ in named)
-        if node.kind == "Event":
-            marked = marked or deck_of(near(node, "Deck")[0]).field_imputed is not None
         page = _page_of(view, node)
         out.append(parts.Facts(
             node.id, kind_name(node.kind),
             pages.link(*page, node.label) if page else node.label,
             colours[node.id], rows(node),
-            note=f"{_IMPUTED_LEGEND}." if marked and not explained else None,
+            note=f"{_IMPUTED_LEGEND}." if marked else None,
             link=link, linked=linked,
             more=len(around[node.id]) - len(linked) if linked else 0,
         ))
@@ -1863,14 +1973,10 @@ def _drawn_card(
     evidence, the table that stops a threshold crossing reading as a settled fact
     (#176), under the line that says what the list is.
 
-    The imputed mark is explained once on a card (§14): in the head where the graph's
-    own labels carry it, otherwise over the list if the list prints one, and under a
-    node's facts only when nothing above them has.
-
     The panel names each subject with a page as the way to it (#333). On a
     subject's own page, a card's graphs on its tab's first view (a pilot's page
     draws no graph since #419), that subject is left as text: a link there would
-    open what is already open. A head-to-head's two pilots and the cards a co-occurrence graph starts from are
+    open what is already open. The cards a co-occurrence graph starts from are
     links, since their own pages are another view.
     """
     subjects = _subjects(view, subgraph)
@@ -1880,10 +1986,8 @@ def _drawn_card(
     said = parts.card_head(_PLOT_LABELS[view], *_graph_captions(view, values, subgraph))
     if view == "meta_gems":
         said += _gem_caption(subgraph)
-    legend = parts.caption(f"{_IMPUTED_LEGEND}.")
-    title, body = _graph_list(view, subgraph, decks, explained=legend in said, pages=pages)
-    facts = _node_facts(view, subgraph, decks, explained=legend in said + body,
-                        pages=pages)
+    title, body = _graph_list(view, subgraph, pages)
+    facts = _node_facts(view, subgraph, decks, pages)
     return said + parts.beside_graph(
         _embed(render_subgraph(subgraph, subjects)),
         colour_key(subgraph), facts, title, body)
@@ -2146,10 +2250,6 @@ def _spec(view: str, values: dict) -> QuerySpec | None:
     """Build the query spec a view's control values describe, or ``None`` when a
     required entity has not been chosen yet."""
     match view:
-        case "pilot_neighbourhood":
-            if not values["pilot"]:
-                return None
-            return PilotNeighbourhood(values["pilot"], values["pilot2"] or None)
         case "card_usage":
             if not values["card"]:
                 return None
@@ -2484,31 +2584,30 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
     (
         "faq-head-to-head",
         "Pilots",
-        'How is the "Head-to-head" timeline built?',
-        "It plots the two pilots' finishes at the events they both entered, oldest "
-        "first by the date each event's first deck was registered (see the year question "
-        "above) and evenly spaced, so a busy season does not crowd them. The hover gives "
-        "the date. Each "
-        "point is one real placement, not an average, so the top-eight-only events the "
-        "averaging charts drop (see the finish question above) are safe to keep here. "
-        "Where only one of the two is on record at a meeting, what happens depends on "
-        "how much of that event was published. At the one event that published "
-        "{bound_published} of its {bound_field} finishes, the missing pilot finished below "
-        "all {bound_published}, so their point is "
-        "drawn at the best it could have been and marked with a ▽. At a top-eight-only "
-        "event the same reasoning gives an answer too weak to draw: a cut that published "
-        "a handful of finishes puts the missing pilot below only those few, which is most "
-        "of the field and says almost nothing, so the line breaks over the meeting "
-        "instead. Of the {h2h_pairs_affected} pairs "
-        "affected out of the {h2h_pairs_drawn} the chart will draw, {h2h_pairs_bounded} "
-        "are drawn and {h2h_pairs_break} keep the "
-        "break. A pair needs at least two meetings the record can compare them at, "
-        "otherwise there is no trajectory to draw and the tool says so: turning up to "
-        "the same event is not enough if the source scored neither of them there.\n\n"
-        "A point's hover reads like 3 / 24: the placement, then the field it was ranked "
+        'On a "Head-to-head", how is "Finishes at shared events" built?',
+        "A shared event is an event both pilots entered, whether or not either has a "
+        "finish there. A pair with three shared events or more gets a chart; with one "
+        "or two, each event's facts are written out instead.\n\n"
+        "The chart puts each shared event on a vertical line of its own, oldest first by "
+        "the date each event's first deck was registered (see the year question above) "
+        "and evenly spaced, so a busy season does not crowd them. Each pilot has a dot "
+        "on that line, in their colour from the boxes above the chart, as high as the "
+        "share of the field their deck finished ahead of (see the finish question "
+        "above): a win on the top line, last place on the bottom one. A diamond is a "
+        "major event. Each dot is one real placement, not an average, so the "
+        "top-eight-only events the averaging charts drop are kept here. Where two "
+        "finishes are level, or too close to draw apart, each pilot's is half a dot on "
+        "the event's line, the first pilot's on the left. A pilot with no finish on "
+        'record at a shared event sits on the "No finish" row under the chart, never at '
+        "a height nobody recorded.\n\n"
+        "The box between the two pilots takes the shared events both pilots finished, "
+        "and is the share of them where the first pilot named finished ahead of the "
+        "second. A level finish counts for neither, so the two counts at the "
+        "ends of its bar can add up to less than the events it is of.\n\n"
+        "A finish reads like 3 / 24: the placement, then the field it was ranked "
         "against. That second number is the field, not a headcount, and at a teams event "
         "it counts teams (see the finish question above). Placements can be shared, by a "
-        "tie or by teammates, so two pilots sometimes draw the very same point.\n\n"
+        "tie or by teammates, so two pilots sometimes finish level.\n\n"
         "Each of those numbers is marked with a * separately where this project decided "
         "it, because they are decided separately. Sometimes the source recorded no "
         "placement at all and one was recovered from the deck's own title or from the "
@@ -2822,10 +2921,6 @@ def _faq_fills(figures: dict) -> dict[str, str]:
         "pilots_offered": f"{figures['pilots_offered']:,}",
         "pilots_paired": f"{figures['pilots_paired']:,}",
         "leaderboard_pilots": f"{figures['leaderboard_pilots']:,}",
-        "h2h_pairs_affected": f"{figures['h2h_pairs_affected']:,}",
-        "h2h_pairs_drawn": f"{figures['h2h_pairs_drawn']:,}",
-        "h2h_pairs_bounded": f"{figures['h2h_pairs_bounded']:,}",
-        "h2h_pairs_break": f"{figures['h2h_pairs_break']:,}",
         "decks_multi_archetype": f"{figures['decks_multi_archetype']:,}",
         "decks": f"{figures['decks']:,}",
         "golgari_tagged": f"{figures['golgari_tagged']:,}",
@@ -3001,8 +3096,8 @@ _REFERENCE = theme.TOKENS["text-dim"]
 #
 # The plain `triangle-down`, never the `-open` variant, and that is load-bearing rather
 # than a preference. An `-open` symbol draws no fill and strokes itself in
-# `marker.color`, ignoring `marker.line` entirely; both rivalry charts set
-# `marker.color` fully transparent so their rings read hollow over the band
+# `marker.color`, ignoring `marker.line` entirely; the archetype pair chart sets
+# `marker.color` fully transparent so its rings read hollow over the band
 # (:func:`_observation_marker`, ``over_fill=True``), so an open caret strokes in
 # transparent and renders nothing at all. The plain symbol takes its outline from
 # `marker.line` exactly as the rings beside it do, which is what makes it hollow here.
@@ -4052,8 +4147,8 @@ def _archetype_timeline_caption(name_a: str, name_b: str | None, series: Series)
         f"{headline}. Counted over every year in the data.", figure)
     # The bound's legend, a caption of its own rather than a second qualifier inside
     # the headline (§14 allows the headline one, and the span is it). Drawn only where a
-    # caret is actually on the plot, which is the rule `_head_to_head_caption` follows
-    # for the asterisk, so a legend never stands over a plot with nothing to explain.
+    # caret is actually on the plot, so a legend never stands over a plot with nothing
+    # to explain.
     if _has_bounded_point(series.cells):
         caption += parts.caption(f"{_BOUND_LEGEND}.")
     return caption
@@ -4094,10 +4189,8 @@ def _band_traces(points, colour_a: str, colour_b: str) -> list[pgo.Scatter]:
     colour of whichever line sits higher, so the eye reads the size and the direction
     of the gap at a glance without decoding the two lines apart. Each side's polygons
     collect into one trace, their subpaths joined by a ``None`` gap so ``toself``
-    closes each on its own: two fill traces at most, not one per segment. Shared by
-    the two rivalry charts (pilots and archetypes), which must not drift apart in how
-    the band reads; the caller adds them before its lines, so the markers and the
-    dashed joins draw on top.
+    closes each on its own: two fill traces at most, not one per segment. The caller
+    adds them before its lines, so the markers and the dashed joins draw on top.
     """
     bands = {True: ([], []), False: ([], [])}  # a_above -> (xs, ys)
     for xs, ys, a_above in _between_line_polys(points):
@@ -4119,13 +4212,13 @@ def _band_traces(points, colour_a: str, colour_b: str) -> list[pgo.Scatter]:
 
 
 def _style_timeline(fig: pgo.Figure, legend_title: str) -> None:
-    """The chrome every finish timeline shares: the two pair charts and the solo one.
+    """The chrome every finish timeline shares: the pair chart and the solo one.
 
-    All three plot a finish per event, so all three need the same things, and holding
-    them in one place is what keeps the archetype timeline "matching the pilot
-    head-to-head's styling exactly" (issue #151) as either is edited. Only the legend's
-    title differs, so it is passed in; the x axis is the caller's, since a pair spaces
-    its events evenly (:func:`_event_axis`) and a solo timeline keeps the date.
+    Both plot a finish per event, so both need the same things. (It also held the
+    pilots' timeline to the archetype one, issue #151, until #422 took the pilots'
+    away.) Only the legend's title differs, so it is passed in; the x axis is the
+    caller's, since a pair spaces its events evenly (:func:`_event_axis`) and a solo
+    timeline keeps the date.
 
     The 0-1 score (1 a win at the top), fixed to the full range so a small gap is not
     stretched, with the dotted 0.5 the landscape also carries, and the range
@@ -4173,7 +4266,7 @@ def _events_on_a_phone(events: int) -> int:
 
 
 def _pair_ring(colour: str, events: int) -> dict:
-    """The ring both pair charts draw a point in, sized to how many events they hold.
+    """The ring the pair chart draws a point in, sized to how many events it holds.
 
     The pilot chart drew the shared 12px ring and the archetype chart a fixed 9, and a
     long rivalry overlapped either into a band over the lines it sat on (issue #335).
@@ -4240,58 +4333,6 @@ def _style_rivalry_chart(fig: pgo.Figure, legend_title: str, cells: list) -> Non
     fig.update_yaxes(range=[-0.03, 1.03], tick0=0, dtick=0.2, zeroline=False)
 
 
-def _head_to_head_caption(series: Series) -> str | None:
-    """The legends for the plot's marks, as markup, or ``None`` where none is drawn.
-
-    Every decided value the graph holds carries the rule that decided it, and until
-    issue #166 no surface read one: the hover at Pats Birthday Brawl said "3 / 24"
-    where 24 is Rule B's floor, a domain rule nobody counted, in the same shape
-    SSWam uses for its counted 88. The mark makes the two different; one line
-    says what it means, once for the plot rather than once per point (§14).
-
-    Only drawn where a mark is, judged over the whole series. A point the line breaks
-    over carries no label, so its provenance puts no asterisk on screen even where
-    the graph records one (``normImputed = 'none'`` on a norm no rule recovered), and
-    a legend for a mark nobody can see is chrome. The range strip is the one gap in
-    that: it slices the events client-side with no round-trip, so a reader who drags
-    past the only imputed point keeps a legend for marks now off screen. Accepted
-    rather than fixed, because recomputing this per drag is the server round-trip the
-    slider exists to avoid, and a legend standing over an unmarked plot overstates
-    nothing.
-
-    Deliberately says the number is ours rather than which pass produced it: a reader
-    needs to know they are looking at the project's arithmetic, and "Rule B" answers
-    a question only the record can hold.
-
-    Returned as trusted markup for :func:`_chart_heading`'s ``caption_html``, one
-    caption per legend (the caption rule, issue #329), because the two are separate
-    claims and have to read as separate lines. Joined into one escaped string they
-    collapsed to a single run-on line in HTML, where the asterisk's sentence ran
-    straight into the caret's and read as though it explained both. The legends are
-    app constants with no free text in them, and each is escaped anyway.
-    """
-    marked = any(
-        norm is not None
-        and (c.field_imputed is not None or norm_rule is not None
-             or placement_rule is not None)
-        for c in series.cells
-        for norm, norm_rule, placement_rule in (
-            (c.norm_a, c.norm_imputed_a, c.placement_imputed_a),
-            (c.norm_b, c.norm_imputed_b, c.placement_imputed_b),
-        )
-    )
-    lines = []
-    if marked:
-        lines.append(_IMPUTED_LEGEND)
-    # The bound's own line, on the same terms: drawn only where a caret is on screen,
-    # and separate from the asterisk's because the two mark different claims (ADR 0024).
-    if _has_bounded_point(series.cells):
-        lines.append(_BOUND_LEGEND)
-    # One caption per legend, as the archetype timeline gives the bound one line of
-    # its own, so the two rivalry charts say the same of the same mark (issue #151).
-    return "".join(parts.caption(f"{line}.") for line in lines) or None
-
-
 def _has_bounded_point(cells) -> bool:
     """Whether any point on this series is drawn at a bound, so its legend line is owed.
 
@@ -4307,137 +4348,6 @@ def _has_bounded_point(cells) -> bool:
     is how 12 solo timelines came to offer a legend for a caret nobody could see.
     """
     return any(is_bound for c in cells for _, is_bound in c.drawn())
-
-
-def _head_to_head_figure(name_a: str, name_b: str, series: Series) -> pgo.Figure:
-    """Two pilots' rivalry over their shared events, evenly spaced in date order.
-
-    One line per pilot, coloured apart, the finish on the y-axis (the only quantity
-    comparable across events of different field sizes). Unlike every other trend this
-    reads a per-deck date, not a Year node (ADR 0013): the events are ordered by
-    registration date, so two shared in one year sit apart rather than collapsing onto
-    the same year tick, and spaced evenly so a busy season does not pack them together
-    (:func:`_event_axis`, issue #335); the date itself rides the hover. The y-axis is the finish inverted to a
-    higher-is-better score (1 a win, 0 last), the same scale as the pilot-performance
-    chart so the two read alike, while the tool keeps the raw ``placementNorm`` (0 a
-    win) the agent reads. Each point's hover carries the raw finish over the field
-    size (``5/143`` is a 5th read against a field of 143): the placement and the
-    tournament size the score is normalised against, the two numbers the plotted
-    score is computed from. The placement is not always the pilot's alone: at the 4
-    teams events every one is shared between the 1 to 11 pilots on a team. That
-    denominator is the field the finish was ranked against, which is not an entrant
-    count: it counts teams at 4 events and ranking slots at 5 more, and sits below
-    the number of pilots who entered at those 4. The points are the data; the thin dashed line only joins them and
-    asserts no direction. A translucent band fills between the two lines, tinted with
-    the colour of whichever pilot is above, so the size and direction of the gap read
-    at a glance; it splits at a crossing, carries through a meeting one pilot has no
-    finish at where the event published enough to bound it (:func:`drawn_finish`, ADR
-    0024), and breaks where nothing bounds it, which at this chart's bracket meetings is
-    most of them. A dotted line at 0.5 marks a random finisher's expected
-    score, as on the landscape. A range strip aligned under the x-axis slices
-    the events with no server round-trip (:func:`_style_timeline`).
-
-    The two lines and the band were kept over a bar per event for the gap between the
-    two finishes, which the prototype for issue #335 showed beside this form. A gap
-    makes only the difference plain: two finishes near a win and two near last place
-    draw the same short bar, and a tournament both nearly won matters to the
-    comparison at least as much as one that split them.
-    """
-    cells = sorted(series.cells, key=lambda c: c.date)
-    fig = pgo.Figure()
-    # Two fixed lines, so each pilot takes a direct hue from the shared eight-hue set by
-    # position-as-entity (§5): the pilot named first is slot 1, the second slot 2, never
-    # a recycled wheel. Taken by slot rather than through `assign` keyed on the display
-    # label, so two distinct pilot ids that happen to share a label still draw apart
-    # (assign would dedup the shared label to one slot and collapse the two lines).
-    colour_a, colour_b = palette.CATEGORICAL[0], palette.CATEGORICAL[1]
-
-    # The band between the two lines, added first so the markers and the dashed joins
-    # draw on top. The score inverts the finish (1 a win), a null left null so the band
-    # breaks over a meeting nothing bounds (ADR 0013).
-    def flip(norm):
-        return None if norm is None else 1 - norm
-
-    # Where one pilot has no finish on record and the event published enough of its
-    # field to bound the tail, they draw at the best they could have finished rather
-    # than as a hole (ADR 0024). Most of this chart's unscored meetings are at brackets,
-    # which bound nothing, so a break is still a common answer here.
-    drawn_a = [c.drawn()[0] for c in cells]
-    drawn_b = [c.drawn()[1] for c in cells]
-    fig.add_traces(_band_traces(
-        [(at, flip(na), flip(nb))
-         for at, ((na, _), (nb, _)) in enumerate(zip(drawn_a, drawn_b))],
-        colour_a, colour_b,
-    ))
-
-    # The two traces differ only in which half of each point they read, so a side is
-    # a function off the point rather than a tuple rebuilt per pilot.
-    def side_a(c):
-        return c.placement_a, c.norm_a, c.placement_imputed_a, c.norm_imputed_a
-
-    def side_b(c):
-        return c.placement_b, c.norm_b, c.placement_imputed_b, c.norm_imputed_b
-
-    def label(cell, side, drawn):
-        """One point's hover pair: the score, and the finish over the field it was
-        ranked against, with each of the three numbers marked where the project
-        decided it rather than the source supplying it (issue #166). Marked one by
-        one because they are decided one by one: a placement read off a deck title
-        can sit against a field the source counted, and a minted norm against a
-        field Rule B floored.
-
-        A bounded point has no placement and no field ratio to state, so it takes the
-        shared bounded readout instead (ADR 0024). Its one number is still marked on the
-        same terms as the three here: the bound divides by the field, so it is the
-        project's wherever the field is."""
-        placement, norm, placement_rule, norm_rule = side(cell)
-        drawn_norm, is_bound = drawn
-        if is_bound or norm is None:
-            return _bounded_readout(drawn_norm, is_bound,
-                                    imputed=cell.field_imputed is not None)
-        return [
-            numfmt.score(1 - norm, imputed=norm_rule is not None),
-            numfmt.count_of(placement, cell.field_size,
-                            count_imputed=placement_rule is not None,
-                            total_imputed=cell.field_imputed is not None),
-        ]
-
-    for group, name, colour, side, drawn in (("a", name_a, colour_a, side_a, drawn_a),
-                                             ("b", name_b, colour_b, side_b, drawn_b)):
-        ring = _pair_ring(colour, len(cells))
-        symbols = _bound_symbols(drawn)
-        # A first-point bound would become the legend swatch; the pin below carries
-        # the legend entry in that case (:func:`_swatch_pin`, issue #216).
-        pinned = symbols[0] == _BOUND_SYMBOL
-        fig.add_trace(pgo.Scatter(
-            # Evenly spaced in date order (:func:`_event_axis`); the date is the hover's.
-            x=list(range(len(cells))),
-            text=[f"{c.date:%d %b %Y}" for c in cells],
-            # The finish inverted to a score (1 a win), matching the performance
-            # chart. A null norm the record cannot bound is a gap the line breaks
-            # across rather than a fabricated point.
-            y=[flip(norm) for norm, _ in drawn],
-            customdata=[label(c, side, d) for c, d in zip(cells, drawn)],
-            name=name,
-            legendgroup=group if pinned else None,
-            showlegend=not pinned,
-            mode="lines+markers",
-            line=dict(width=1, dash="dash", color=colour),
-            marker={**ring, "symbol": symbols,
-                    "size": _bound_sizes(drawn, ring["size"])},
-            hovertemplate=(
-                f"%{{text}} · {name} · %{{customdata[0]}} · "
-                "%{customdata[1]}<extra></extra>"
-            ),
-        ))
-        if pinned:
-            fig.add_trace(_swatch_pin(name, group, colour, ring))
-    # The event axis, its range strip, the 0-1 score and its 0.5 reference, and the
-    # legend strip: the chrome this shares with the archetype timeline. The
-    # finish's sense rides the readout (score() -> "0.62 (1 = 1st)"), stated once, so
-    # the axis title names the quantity without restating which end is a win.
-    _style_rivalry_chart(fig, "Pilot", cells)
-    return fig
 
 
 # The ring a solo timeline draws its points in: smaller and finer than the shared
@@ -4574,9 +4484,7 @@ def _archetype_timeline_figure(
         ))
         if pinned:
             fig.add_trace(_swatch_pin(name, group, colour, ring))
-    # The same event axis, range strip, 0-1 score, 0.5 reference and legend strip the
-    # head-to-head carries, from the one place both read it, which is what holds the
-    # two to matching styling as either is edited (issue #151).
+    # The event axis, range strip, 0-1 score, 0.5 reference and legend strip.
     _style_rivalry_chart(fig, "Archetype", cells)
     return fig
 
@@ -4871,52 +4779,6 @@ def build_app(artifact: Path) -> gr.Blocks:
             gr.update(visible=False),
         )
 
-    # Head-to-head offers every pilot in both slots, since the drawable set is
-    # pairwise and too large to precompute; a pair that shares too few events is
-    # refused with a message rather than drawn as a dot (ADR 0013).
-    def draw_head_to_head(a: str, b: str):
-        # Returns the heading, the plot, and a refusal note. A missing or same-pilot
-        # pair hides all three (the view callback carries the "pick both" / "pick two
-        # different" guidance on the neighbourhood card);
-        # the note is the "refused, not a dot" surface for a pair the tool comes back
-        # empty on.
-        if not a or not b or a == b:
-            hide = gr.update(visible=False)
-            return hide, hide, hide
-        try:
-            series = run_series(ladybug.Connection(db), HeadToHeadTimeline(a, b))
-        except NotEnoughHistory as e:
-            # The refusal carries the shared events it found, so the note says how
-            # many rather than lumping every refused pair together: a single meeting
-            # is a fact, and "fewer than two" hid it (issue #101). Phrased from the
-            # number itself, so raising MIN_SHARED_EVENTS cannot leave this asserting
-            # that a pair who did meet never did.
-            met = (
-                "have never met" if not e.found
-                else f"share only {e.found} event" + ("s" if e.found > 1 else "")
-            )
-            # One short line in the app's voice (#114, §14): what happened, from the
-            # shared-event count itself, with no methodology-restating tail.
-            return gr.update(visible=False), gr.update(visible=False), gr.update(
-                value=f"{pilot_labels[a]} and {pilot_labels[b]} {met}.",
-                visible=True,
-            )
-        # The in-chart range strip slices the events client-side, so the callback
-        # draws the whole rivalry and never re-filters by date here. The pair
-        # (a vs b) is named in the subject line above the cards (§14), so the card title
-        # is the plot type alone.
-        fig = _head_to_head_figure(pilot_labels[a], pilot_labels[b], series)
-        return (
-            gr.update(
-                value=_chart_heading(
-                    "Head-to-head timeline",
-                    caption_html=_head_to_head_caption(series)),
-                visible=True,
-            ),
-            gr.update(value=fig, visible=True),
-            gr.update(visible=False),
-        )
-
     # The race is field-wide, so it is computed once here rather than behind a
     # callback: one query at startup, and the tab below is what it produced. Exactly
     # one of the table and the note is ever set.
@@ -5099,19 +4961,25 @@ def build_app(artifact: Path) -> gr.Blocks:
                             padding=False,
                             js_on_load=theme.specialisation_js(_FINISHES_HUES))
 
-            # Head-to-head: two pilots, the second required, two plots (the pair's
-            # neighbourhood and their shared-event timeline).
+            # Head-to-head: two pilots, the second required (#422): the subject line,
+            # a head of the two pilots' boxes and one card of the events both entered.
             with gr.Group(
                 visible=h2h_default, elem_classes="view-body", elem_id="pilot-head-to-head",
             ) as g_pilot_head_to_head:
                 h2h_subject = gr.HTML(visible=False, padding=True)
                 with gr.Group(visible=False, elem_classes="results-stack") as h2h_results:
+                    h2h_head = gr.HTML(visible=False, padding=False)
+                    # The card's own script answers a click on a dot or on a step
+                    # (`theme.HEAD_TO_HEAD_JS`), so a selection asks the app nothing.
                     with gr.Group(elem_classes="insight-card"):
-                        h2h_nb_out = gr.HTML(padding=True)
-                    with gr.Group(elem_classes="insight-card", visible=False) as h2h_plot_card:
-                        h2h_heading = gr.HTML(visible=False, padding=False)
-                        h2h_note = gr.Markdown(visible=False)
-                        h2h_plot = gr.Plot(visible=False)
+                        h2h_out = gr.HTML(padding=False, js_on_load=theme.HEAD_TO_HEAD_JS)
+
+            def leaderboard_box(p: str) -> parts.Lead:
+                # A pilot's box on the player leaderboard (#412), read off the
+                # leaderboard worked out at startup: the same on their own page and
+                # in a head-to-head (#422).
+                return _leaderboard_box(race_standing.get(p), len(race_standing),
+                                        held.get(p, (0, 0)))
 
             def draw_pilot_overview(p: str):
                 # One pick draws all the page's parts off the pilot's record. The
@@ -5130,8 +4998,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                 head = parts.page_head(
                     pilot_labels[p], _pilot_descriptor(record),
                     _pilot_tiles(record, cov.events, pages) if charted else (),
-                    _leaderboard_box(race_standing.get(p), len(race_standing),
-                                     held.get(p, (0, 0))),
+                    leaderboard_box(p),
                 )
                 return (
                     gr.update(value=head, visible=True),
@@ -5143,29 +5010,24 @@ def build_app(artifact: Path) -> gr.Blocks:
                 )
 
             def draw_head_to_head_view(a: str, b: str):
-                # One Draw fans out to the pair's neighbourhood and their timeline. A
-                # missing pair keeps the stack hidden; a
-                # same-pilot pair shows the stack with a single "pick two different" note
-                # on the neighbourhood card, the empty timeline card hidden (self-vs-self is
-                # refused the same way the timeline refuses it, so the two plots never
-                # disagree); a valid pair draws both and names the pair once above them. The
-                # timeline card is shown only for a valid pair, so a self/empty result never
-                # leaves an empty bordered card below the note (§12).
-                hide_card = gr.update(visible=False)
+                # One Draw draws the pair (#422). A missing pair keeps the stack
+                # hidden; the same pilot twice shows the stack with one message and
+                # no subject line; any other pair is named once above its head and
+                # its card. A pair who never met have no head.
+                hide = gr.update(visible=False)
                 if not a or not b:
-                    return (gr.update(visible=False), gr.update(visible=False),
-                            gr.update(), *draw_head_to_head(a, b), hide_card)
+                    return hide, hide, hide, gr.update()
                 if a == b:
-                    return (gr.update(visible=False), gr.update(visible=True),
-                            gr.update(value=_state_message("Pick two different pilots to compare.")),
-                            *draw_head_to_head(a, b), hide_card)
-                subject = gr.update(
-                    value=_subject_line("Head-to-head", pilot_labels[a], pilot_labels[b]),
-                    visible=True,
-                )
-                nb = gr.update(value=run_graph("pilot_neighbourhood", {"pilot": a, "pilot2": b}))
-                return (subject, gr.update(visible=True), nb,
-                        *draw_head_to_head(a, b), gr.update(visible=True))
+                    return (hide, gr.update(visible=True), hide, gr.update(
+                        value=_state_message("Pick two different pilots to compare.")))
+                conn = ladybug.Connection(db)
+                head, card = _head_to_head(
+                    ((a, pilot_labels[a]), (b, pilot_labels[b])),
+                    (pilot_record(conn, a), pilot_record(conn, b)),
+                    (leaderboard_box(a), leaderboard_box(b)), pages, majors)
+                subject = _subject_line("Head-to-head", pilot_labels[a], pilot_labels[b])
+                return (gr.update(value=subject, visible=True), gr.update(visible=True),
+                        gr.update(value=head, visible=bool(head)), gr.update(value=card))
 
             po_outputs = [po_head, po_results, po_finishes_out, po_spec_card, po_spec_out]
 
@@ -5224,8 +5086,7 @@ def build_app(artifact: Path) -> gr.Blocks:
             h2h_pilot_b.change(pilots_drawing, **pilots_drawing_io)
             _draw_with_progress(
                 h2h_go, draw_head_to_head_view, inputs=[pilot, h2h_pilot_b],
-                outputs=[h2h_subject, h2h_results, h2h_nb_out,
-                         h2h_heading, h2h_plot, h2h_note, h2h_plot_card],
+                outputs=[h2h_subject, h2h_results, h2h_head, h2h_out],
             ).then(fn=None, js=theme.into_view_js("pilot-head-to-head"))
 
         # The race sits after Pilots and asks the question that tab cannot: not how one

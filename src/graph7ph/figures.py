@@ -11,7 +11,6 @@ from graph7ph.db import rows
 from graph7ph.query import hidden_gems_subgraph
 from graph7ph.trends import (
     MAJOR_FIELD_SIZE,
-    MIN_SHARED_EVENTS,
     NotEnoughHistory,
     _cut_only_events,
     _event_dates,
@@ -83,7 +82,7 @@ def derive(conn: ladybug.Connection, reconciliation: dict, cut_floor: int) -> di
             for pilot in entry["pilots"]
         }),
     } | _finishes(conn) | _archetypes(conn) | _leaderboard(conn) | _gems(conn) \
-        | _head_to_head_pairs(conn) | {"community": _community(conn)}
+        | {"community": _community(conn)}
 
 
 def _community(conn: ladybug.Connection) -> dict:
@@ -277,53 +276,6 @@ def _archetypes(conn: ladybug.Connection) -> dict:
         "archetypes_coin_close": coin_close,
         "archetype_pairs_drawn": drawn,
         "archetype_pairs_bounded": bounded,
-    }
-
-
-def _head_to_head_pairs(conn: ladybug.Connection) -> dict:
-    """How many pilot pairs the head-to-head chart draws, and what a bound did to them.
-
-    The chart's own rule (ADR 0024): a meeting is comparable where both were
-    scored, or where one was scored at an event whose tail is bounded; a pair
-    draws once it has :data:`MIN_SHARED_EVENTS` comparable meetings. Among the
-    drawn pairs, "bounded" holds a meeting the bound settled, and "break" holds a
-    meeting the chart breaks over (one side unscored with no bound to settle it,
-    or neither side scored) and no bounded one, so the two are disjoint and
-    "affected" is their sum. Enumerated here rather than through the timeline
-    function because the chart draws one pair at a time and this counts them all.
-    """
-    bounds = _tail_bounds(conn, _cut_only_events(conn))
-    attended: dict[str, set[str]] = {}
-    scored: dict[str, set[str]] = {}
-    for pilot, event, norm in rows(conn.execute(
-        "MATCH (p:Pilot)<-[:PILOTED_BY]-(d:Deck)-[:PLAYED_AT]->(e:Event) "
-        "RETURN p.pilot, e.event, d.placementNorm"
-    )):
-        attended.setdefault(event, set()).add(pilot)
-        if norm is not None:
-            scored.setdefault(event, set()).add(pilot)
-    comparable: dict[tuple[str, str], int] = {}
-    bounded: set[tuple[str, str]] = set()
-    broken: set[tuple[str, str]] = set()
-    for event, pilots in attended.items():
-        finished = scored.get(event, set())
-        for pair in combinations(sorted(pilots), 2):
-            on_record = sum(1 for pilot in pair if pilot in finished)
-            if on_record == 2:
-                comparable[pair] = comparable.get(pair, 0) + 1
-            elif on_record == 1 and event in bounds:
-                comparable[pair] = comparable.get(pair, 0) + 1
-                bounded.add(pair)
-            else:
-                broken.add(pair)
-    drawn = {pair for pair, n in comparable.items() if n >= MIN_SHARED_EVENTS}
-    bounded &= drawn
-    broken = (broken & drawn) - bounded
-    return {
-        "h2h_pairs_drawn": len(drawn),
-        "h2h_pairs_bounded": len(bounded),
-        "h2h_pairs_break": len(broken),
-        "h2h_pairs_affected": len(bounded) + len(broken),
     }
 
 

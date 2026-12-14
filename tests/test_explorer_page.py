@@ -37,6 +37,7 @@ from graph7ph.app import (
     _archetype_timeline_figure,
     _distinguish,
     _finishes_card,
+    _head_to_head,
     _landscape_figure,
     _leaderboard_box,
     _pilot_tiles,
@@ -53,6 +54,7 @@ from graph7ph.query import PilotDeck, card_deck_counts, pilot_catalogue
 from graph7ph.theme import (
     FINISHES_JS,
     FONTS,
+    HEAD_TO_HEAD_JS,
     HEADER_ONE_ROW_PX,
     TOKENS,
     contrast_ratio,
@@ -622,10 +624,10 @@ def test_no_chart_shows_the_chart_librarys_toolbar(chromium, explorer, width):
 
 
 # The same walk over the real record, which draws the charts the suite's snapshot
-# cannot: the landscape, an archetype's share and its timeline, and a rivalry.
-# Pilots is walked twice as Cards is, so the walk covers all six of the app's plots:
-# a pilot's page draws none since #411 and the leaderboard none since #396. The
-# picks are the acceptance script's own.
+# cannot: the landscape, an archetype's share and its timeline. Pilots is walked
+# twice as Cards is, though neither of its views draws a plot of the library's: a
+# pilot's page none since #411, the head-to-head none since #422, and the
+# leaderboard none since #396. The picks are the acceptance script's own.
 RECORD_WALK = [
     # The landscape, under the list of the most played.
     ("Metagame", [], 1),
@@ -636,7 +638,7 @@ RECORD_WALK = [
     ("Hidden gems", [], 0),
     ("Pilots", [("Pilot", shots.PILOT)], 0),
     ("Pilots", [("View", "Head-to-head"), ("Pilot", shots.PILOT_RIVAL),
-                ("Second pilot (required)", shots.PILOT_B)], 1),
+                ("Second pilot (required)", shots.PILOT_B)], 0),
     ("Player leaderboard", [], 0),
     ("FAQ", [], 0),
 ]
@@ -2628,13 +2630,6 @@ def test_every_graph_sits_beside_its_panel_on_a_desktop(chromium, explorer, widt
     # its own height, holding the key, the answer and the page's list.
     page = _loaded(chromium, explorer, width)
     try:
-        shots.tab(page, "Pilots")
-        shots.chip(page, "View", "Head-to-head")
-        shots.pick(page, "Pilot", PILOT)
-        shots.pick(page, "Second pilot (required)", PILOT_B)
-        shots.draw(page, settle=500)
-        _assert_each_graph_sits_beside_its_panel(page, ["Neighbourhood"])
-
         shots.tab(page, "Cards")
         shots.pick(page, "Card", CARD)
         _card_titled(page, "Archetypes").wait_for(timeout=20_000)
@@ -2691,7 +2686,7 @@ _ANSWERED = "() => { const open = " + _OPEN_TAB + """;
     }; }"""
 
 
-def _assert_a_clicked_deck_is_answered_in_the_window(page) -> dict:
+def _assert_a_clicked_node_is_answered_in_the_window(page, deck: bool = True) -> dict:
     before = page.evaluate(_ANSWERED)
     assert before["answering"] == [] and before["prompt"]
 
@@ -2700,10 +2695,12 @@ def _assert_a_clicked_deck_is_answered_in_the_window(page) -> dict:
     read = page.evaluate(_ANSWERED)
     # One node answered for, the one the graph has selected, and the prompt gone.
     assert read["answering"] == read["selected"] and len(read["selected"]) == 1
-    assert read["selected"][0].startswith("deck:") and not read["prompt"]
-    # What a reader asks of a deck next, with its list one click away.
-    for fact in ("EVENT", "FINISH", "REGISTERED", "Open the decklist on Moxfield"):
-        assert fact in read["said"], read["said"]
+    assert not read["prompt"]
+    # A deck says what a reader asks of it next, with its list one click away.
+    if deck:
+        assert read["selected"][0].startswith("deck:")
+        for fact in ("EVENT", "FINISH", "REGISTERED", "Open the decklist on Moxfield"):
+            assert fact in read["said"], read["said"]
     # All of it inside the window as the click left it, to within half a pixel (a
     # page scrolls to a fraction of one): the reader has not scrolled.
     assert -0.5 <= read["top"] and read["bottom"] <= read["window"] + 0.5, read
@@ -2713,49 +2710,47 @@ def _assert_a_clicked_deck_is_answered_in_the_window(page) -> dict:
     return read
 
 
-def _head_to_head(page, first: str, second: str, settle: int = 3000) -> None:
-    """The two pilots' head-to-head, drawn: the one graph that draws decks from a
-    pick, since a pilot's own page stopped drawing their neighbourhood (#411)."""
-    shots.tab(page, "Pilots")
-    shots.chip(page, "View", "Head-to-head")
-    shots.pick(page, "Pilot", first)
-    shots.pick(page, "Second pilot (required)", second)
-    shots.draw(page, settle=settle)
+def _usage(page) -> None:
+    """A card's usage graph, drawn: a graph the suite's snapshot draws from a pick.
+    The decks of a graph are the gems' alone since the head-to-head's went (#422),
+    and the snapshot has no gem."""
+    shots.tab(page, "Cards")
+    shots.pick(page, "Card", CARD)
+    shots.drawn(page, settle=3000)
 
 
 def test_a_click_on_a_node_is_answered_in_the_panel_inside_the_window(page):
     # The answer was a line at the foot of a frame taller than most windows, in view
     # only with the page scrolled exactly into place, and it read "Kind: Deck, Name:
     # Grixis". It is in the panel beside the graph, at the top, the moment of the click.
-    _head_to_head(page, PILOT, PILOT_B)
+    _usage(page)
 
-    read = _assert_a_clicked_deck_is_answered_in_the_window(page)
+    _assert_a_clicked_node_is_answered_in_the_window(page, deck=False)
 
-    # A deck is no row of the list of shared events, so no row is marked for it.
-    assert read["marked"] == []
-    # The event is, and a click on its node marks its row.
+    # An archetype is a row of the list, and a click on its node marks its row.
     frame = page.locator("iframe").locator("visible=true").first.element_handle()
     point = frame.content_frame().evaluate(
         """() => { const id = network.body.data.nodes.getIds()
-             .find((id) => id.startsWith('event:'));
+             .find((id) => id.startsWith('arch:'));
              return network.canvasToDOM(network.getPositions([id])[id]); }""")
     page.frame_locator("iframe >> visible=true").first.locator(
         "#mynetwork canvas").click(position=point)
     shots.wait(page, 400)
     read = page.evaluate(_ANSWERED)
     assert read["marked"] == read["selected"] == read["answering"]
-    assert read["selected"][0].startswith("event:")
+    assert read["selected"][0].startswith("arch:")
 
 
-def test_a_click_on_a_node_is_answered_inside_the_window_on_the_real_record(
+def test_a_click_on_a_deck_is_answered_inside_the_window_on_the_real_record(
     chromium, record
 ):
-    # A rivalry of the real record, whose two pilots met four times: the answer is
-    # still at the top of the panel.
+    # The gems' graph, the one that draws decks: a deck's answer is at the top of
+    # the panel, with its list.
     page = _loaded(chromium, record)
     try:
-        _head_to_head(page, shots.PILOT_RIVAL, shots.PILOT_B, settle=6000)
-        _assert_a_clicked_deck_is_answered_in_the_window(page)
+        shots.tab(page, "Hidden gems")
+        shots.wait(page, 3000)
+        _assert_a_clicked_node_is_answered_in_the_window(page)
     finally:
         page.close()
 
@@ -2764,7 +2759,7 @@ def test_an_answer_is_brought_into_the_window_when_the_panels_top_is_off_screen(
     # The frame is most of a window tall, so a reader part way down the graph has
     # the top of the panel, where the answer is, above the top of the window. A
     # click on a node they can see brings the answer to them.
-    _head_to_head(page, PILOT, PILOT_B)
+    _usage(page)
     frame = page.locator("iframe").locator("visible=true").first.element_handle()
     page.evaluate("frame => window.scrollBy(0, frame.getBoundingClientRect().top + 200)", frame)
     # The lowest node drawn, well inside what is left of the frame on screen.
@@ -2787,7 +2782,7 @@ def test_an_answer_is_brought_into_the_window_when_the_panels_top_is_off_screen(
 def test_a_row_of_the_list_and_a_named_neighbour_each_select_their_node(page):
     # The panel works the other way too: a row of the list is the node it is about,
     # and so is a neighbour named under a node's facts.
-    _head_to_head(page, PILOT, PILOT_B)
+    _usage(page)
     panel = page.locator(".graph-split").locator("visible=true").first
 
     row = panel.locator(".panel-list tr[data-node]").first
@@ -2796,18 +2791,28 @@ def test_a_row_of_the_list_and_a_named_neighbour_each_select_their_node(page):
     shots.wait(page, 300)
     by_row = page.evaluate(_ANSWERED)
 
-    assert named.startswith("event:")
+    assert named.startswith("arch:")
     assert by_row["selected"] == by_row["answering"] == by_row["marked"] == [named]
 
-    # From the event, whose facts name the pilots and the decks round it, to a deck.
-    neighbour = panel.locator(".node-facts:not([hidden]) li[data-node^='deck:']").first
-    deck = neighbour.get_attribute("data-node")
+    # A broad class, which is no row, names the archetypes under it: one of those is
+    # the way back to that archetype, and to its row.
+    frame = page.locator("iframe").locator("visible=true").first.element_handle()
+    point = frame.content_frame().evaluate(
+        """() => { const id = network.body.data.nodes.getIds()
+             .find((id) => id.startsWith('macro:'));
+             return network.canvasToDOM(network.getPositions([id])[id]); }""")
+    page.frame_locator("iframe >> visible=true").first.locator(
+        "#mynetwork canvas").click(position=point)
+    shots.wait(page, 400)
+    assert page.evaluate(_ANSWERED)["marked"] == []
+    neighbour = panel.locator(".node-facts:not([hidden]) li[data-node^='arch:']").first
+    archetype = neighbour.get_attribute("data-node")
     neighbour.click()
     shots.wait(page, 300)
     by_neighbour = page.evaluate(_ANSWERED)
 
-    assert by_neighbour["selected"] == by_neighbour["answering"] == [deck]
-    assert by_neighbour["marked"] == []  # a deck is no row of the shared events
+    assert by_neighbour["selected"] == by_neighbour["answering"] == [archetype]
+    assert by_neighbour["marked"] == [archetype]
 
 
 # The fill the widget would paint each of these nodes with right now.
@@ -2944,14 +2949,13 @@ def test_on_a_phone_the_list_comes_before_the_graph(chromium, explorer):
     # the graph as they were when they lived inside its frame.
     page = _loaded(chromium, explorer, "phone")
     try:
-        shots.tab(page, "Pilots")
-        _head_to_head(page, PILOT, PILOT_B, settle=500)
+        _usage(page)
         graphs = page.evaluate(_GRAPHS)
         sideways = _sideways_scroll(page)
     finally:
         page.close()
 
-    assert [graph["title"] for graph in graphs] == ["Neighbourhood"]
+    assert [graph["title"] for graph in graphs] == ["Usage"]
     for graph in graphs:
         assert graph["listed"] > 0
         assert (graph["list"]["bottom"] <= graph["key"]["top"] + 0.5
@@ -3064,15 +3068,18 @@ def _assert_each_chart_opens_its_entry(page, walk, entries: dict) -> None:
         # Metagame's list of the most played is headed as the chart it replaced was
         # (#334), so its card carries the link too, beside the charts of the walk.
         # So does a pilot's Finishes card, which is no chart of the chart library's,
-        # and the Specialisation card under it where the pilot has one (#419).
+        # and the Specialisation card under it where the pilot has one (#419), and
+        # the head-to-head's card of finishes at shared events (#422).
         finishes = name == "Pilots" and [label for label, _ in picks] == ["Pilot"]
         carded = finishes and "Specialisation" in entries
-        linked = charts + (name == "Metagame") + finishes + carded
+        shared = name == "Pilots" and ("View", "Head-to-head") in picks
+        linked = charts + (name == "Metagame") + finishes + carded + shared
         if not linked:
             continue
         _walked(page, [(name, picks, charts)])
-        if finishes:
-            _card_titled(page, "Specialisation" if carded else "Finishes").wait_for(
+        if finishes or shared:
+            _card_titled(page, "Specialisation" if carded else "Finishes" if finishes
+                         else "Finishes at shared events").wait_for(
                 timeout=30_000)
         on_show = page.evaluate(_MEASURED)
         assert len(on_show) == linked, (name, on_show)
@@ -3097,8 +3104,9 @@ def test_each_chart_carries_a_link_that_opens_how_it_is_measured(page):
 
 
 def test_each_chart_opens_how_it_is_measured_on_the_real_record(chromium, record):
-    # All six charts, which only the real record draws, Metagame's list, a pilot's
-    # Finishes and their Specialisation card, which the suite's pilot has none of.
+    # All five charts, which only the real record draws, Metagame's list, a pilot's
+    # Finishes and their Specialisation card, which the suite's pilot has none of,
+    # and a head-to-head's card.
     assert _carded(shots.PILOT)
     page = _loaded(chromium, record)
     try:
@@ -3108,36 +3116,27 @@ def test_each_chart_opens_how_it_is_measured_on_the_real_record(chromium, record
             "Finishes over time": "faq-archetype-timeline",
             "Adoption over time": "faq-adoption",
             "Finishes": "faq-pilot-page", "Specialisation": "faq-affinity",
-            "Head-to-head timeline": "faq-head-to-head",
+            "Finishes at shared events": "faq-head-to-head",
         })
     finally:
         page.close()
 
 
 def test_a_pilot_named_in_a_head_to_head_opens_their_own_page(page):
-    # The one pilot's name the suite's snapshot can click: a head-to-head draws two
-    # pilots, and neither's own page is the one on show. The name of a clicked node
-    # is the way to it, and the click turns the view back to the overview, which a
-    # pick alone would not draw on the view it was made from.
+    # The one pilot's name the suite's snapshot can click: a head-to-head names two
+    # pilots over their boxes, and neither's own page is the one on show. The name is
+    # the way to it, and the click turns the view back to the overview, which a pick
+    # alone would not draw on the view it was made from.
     shots.tab(page, "Pilots")
     shots.chip(page, "View", "Head-to-head")
     shots.pick(page, "Pilot", PILOT)
     shots.pick(page, "Second pilot (required)", PILOT_B)
-    shots.draw(page, settle=3000)
+    shots.draw(page, settle=1000)
     address = _marked(page)
-    # The second pilot's node, selected as a click on it selects it.
-    page.evaluate(
-        "() => { const split = [...(" + _OPEN_TAB + ").querySelectorAll('.graph-split')]"
-        ".find(el => el.getBoundingClientRect().height > 0);"
-        " const inside = split.querySelector('iframe').contentWindow;"
-        " const id = inside.network.body.data.nodes.getIds()"
-        ".filter(id => id.startsWith('pilot:'))[1];"
-        " inside.network.selectNodes([id]);"
-        " inside.network.body.emitter.emit('selectNode', {nodes: [id]}); }")
 
-    name = _names_on_show(page, "pilot", ".node-facts:not([hidden]) .node-name").first
+    name = _names_on_show(page, "pilot", ".h2h-head").last
     pilot = name.inner_text()
-    assert pilot in (PILOT, PILOT_B)
+    assert pilot == PILOT_B
     name.click()
 
     _assert_opened(page, "Pilots", pilot, address)
@@ -3607,6 +3606,290 @@ def test_a_finishes_archetype_and_its_decklist_each_open_on_the_real_record(
         assert shots.field(page, "Second archetype (optional)").input_value() == ""
         assert page.locator("#archetype-page .page-name").locator(
             "visible=true").inner_text() == archetype
+    finally:
+        page.close()
+
+
+# --- Two pilots' head-to-head (issue #422) ---
+
+
+def _meetings(*places: tuple[int | None, int | None], field: int = 9,
+              majors: frozenset[str] = frozenset()) -> tuple[list[PilotDeck], list[PilotDeck]]:
+    """Two pilots' records over the same events, a week apart, newest first as a
+    record is read: each of ``places`` is one event, oldest first, the first pilot's
+    place there and then the second's, in a field of ``field``."""
+    def record(side: int) -> list[PilotDeck]:
+        return [_finish(i, pair[side], field, deck_id=f"{'ab'[side]}{i}",
+                        archetype="Grixis" if side == 0 else "Lands")
+                for i, pair in enumerate(places)][::-1]
+    return record(0), record(1)
+
+
+_FIRST, _SECOND = ("ann", "Ann Q"), ("bob", "Bob R")
+
+
+@contextmanager
+def _head_to_head_of(chromium, records, width: str = "desktop", boxes=None,
+                     pilots=(_FIRST, _SECOND)):
+    """A page holding a head-to-head's head and card, built and scripted as the app
+    builds them, over ``records`` (from :func:`_meetings`)."""
+    boxes = boxes or (_leaderboard_box(_standing(4, 2, 9, majors=12), 169, (12, 3)),
+                      _leaderboard_box(None, 169, (2, 0)))
+    head, card = _head_to_head(pilots, records, boxes)
+    with gr.Blocks() as demo:
+        gr.HTML(head, padding=False)
+        with gr.Group(elem_classes="insight-card"):
+            gr.HTML(card, padding=False, js_on_load=HEAD_TO_HEAD_JS)
+    _, url, _ = demo.launch(prevent_thread_lock=True, **launch_kwargs())
+    tab = chromium.new_page(**shots.VIEWPORTS[width])
+    try:
+        tab.goto(url, wait_until="networkidle")
+        tab.locator(".fin-dot, .fin-facts").first.wait_for(state="attached", timeout=30_000)
+        yield tab
+    finally:
+        tab.close()
+        demo.close()
+
+
+# Each dot's middle across the page and down it, its fill and its event, and which
+# dot is drawn at a point a little left and right of each middle.
+_PAIR_DOTS = """() => [...document.querySelectorAll('.fin-dot')].map(dot => {
+    const r = dot.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const unplaced = dot.classList.contains('unplaced'), style = getComputedStyle(dot);
+    return {at: Number(dot.dataset.at), x, y,
+            fill: unplaced ? style.borderTopColor : style.backgroundColor,
+            name: dot.getAttribute('aria-label'),
+            left: document.elementFromPoint(x - 2, y) === dot,
+            right: document.elementFromPoint(x + 2, y) === dot}; })"""
+
+
+@pytest.mark.parametrize("width", ["desktop", "phone"])
+def test_an_events_two_dots_stand_on_one_vertical_line_in_the_pilots_two_hues(chromium, width):
+    # Worked by hand: six events, the first pilot ahead, behind, level, close, far
+    # and one with no finish of the second's. Each event's two dots share an x to
+    # the pixel, the first pilot's in the first hue and the second's in the second.
+    # Two finishes level are two halves of one dot, the first pilot's on the left;
+    # so are two closer than the dots can part (5th and 6th of 99 are 0.0102 apart).
+    # A dot with no finish is a ring, in its pilot's hue as a dot is filled with it.
+    places = [(1, 5), (5, 1), (3, 3), (5, 6), (1, 9), (2, None)]
+    field = [9, 9, 9, 99, 9, 9]
+    a, b = _meetings(*places)
+    for record in (a, b):  # each event its own field
+        record[:] = [deck if int(deck.event[-1]) != 3 else _finish(
+            3, deck.placement, 99, deck_id=deck.deck_id, archetype=deck.archetype)
+            for deck in record]
+    assert [deck.field_size for deck in a[::-1]] == field
+    with _head_to_head_of(chromium, (a, b), width) as page:
+        page.locator(".fin-plot").scroll_into_view_if_needed()
+        dots = page.evaluate(_PAIR_DOTS)
+
+    hues = [_rgb(palette.CATEGORICAL[0]), _rgb(palette.CATEGORICAL[1])]
+    by_event = {at: [dot for dot in dots if dot["at"] == at] for at in range(6)}
+    assert all(len(pair) == 2 for pair in by_event.values())
+    for at, (first, second) in by_event.items():
+        assert abs(first["x"] - second["x"]) <= 1, (at, first, second)
+        assert (first["fill"], second["fill"]) == tuple(hues), at
+        assert first["name"].startswith("Ann Q at ") and second["name"].startswith("Bob R at ")
+    # Whole dots, apart, where the finishes are: the first pilot's above where ahead.
+    for at in (0, 1, 4):
+        first, second = by_event[at]
+        assert first["left"] and first["right"] and second["left"] and second["right"], at
+    assert by_event[0][0]["y"] < by_event[0][1]["y"] and by_event[1][0]["y"] > by_event[1][1]["y"]
+    # Half dots: the left half the first pilot's, the right half the second's.
+    for at in (2, 3):
+        first, second = by_event[at]
+        assert (first["left"], first["right"], second["left"], second["right"]) == (
+            True, False, False, True), at
+    # No finish for the second pilot: their dot is on the row under the plot.
+    assert by_event[5][1]["y"] > max(dot["y"] for dot in dots if dot["at"] != 5)
+    assert by_event[5][1]["name"] == "Bob R at Event 5, no finish"
+
+
+# What the head-to-head's card has selected: the dots ringed, the facts on show, the
+# count between the steps, which step can be taken and where the band stands.
+_PAIR_SELECTED = """() => {
+    const card = document.querySelector('.finishes');
+    const dots = [...card.querySelectorAll('.fin-dot')];
+    const picked = dots.filter(dot => dot.classList.contains('picked'));
+    const shown = [...card.querySelectorAll('.fin-panel .fin-facts')]
+      .filter(facts => facts.getBoundingClientRect().height > 0);
+    const [older, newer] = card.querySelectorAll('.fin-step button');
+    const band = card.querySelector('.h2h-band').getBoundingClientRect();
+    const middle = el => { const r = el.getBoundingClientRect(); return r.left + r.width / 2; };
+    return {
+      picked: [...new Set(picked.map(dot => Number(dot.dataset.at)))],
+      ringed: picked.length,
+      shown: shown.map(facts => Number(facts.dataset.at)),
+      said: shown.map(facts => facts.innerText),
+      decklists: shown.flatMap(facts => [...facts.querySelectorAll('a[href^="https://moxfield"]')]
+        .map(link => link.getAttribute('href'))),
+      at: card.querySelector('.fin-at').innerText,
+      older: !older.disabled, newer: !newer.disabled,
+      band: middle(card.querySelector('.h2h-band')), width: band.width,
+      dot: picked.length ? middle(picked[0]) : null,
+    }; }"""
+
+
+def _assert_pair_selected(page, at: int, events: int) -> dict:
+    """The card has its event number ``at`` (oldest 0) selected in every place: its
+    two dots, the facts on show, the count, the steps and the band."""
+    read = page.evaluate(_PAIR_SELECTED)
+    assert (read["picked"], read["ringed"], read["shown"]) == ([at], 2, [at]), read
+    assert read["at"] == f"{at + 1} of {events}", read
+    assert (read["older"], read["newer"]) == (at > 0, at < events - 1), read
+    assert abs(read["band"] - read["dot"]) <= 1, read
+    return read
+
+
+def test_the_card_opens_on_the_newest_shared_event_and_a_dot_or_a_step_selects_another(
+    chromium
+):
+    a, b = _meetings((1, 4), (6, 2), (3, None), (2, 5))
+    with _head_to_head_of(chromium, (a, b)) as page:
+        opened = _assert_pair_selected(page, 3, 4)
+        page.get_by_role("button", name="Older").click()
+        stepped = _assert_pair_selected(page, 2, 4)
+        page.get_by_role("button", name="Bob R at Event 0, 4 / 9").click()
+        clicked = _assert_pair_selected(page, 0, 4)
+        page.get_by_role("button", name="Ann Q at Event 1, 6 / 9").click()
+        _assert_pair_selected(page, 1, 4)
+
+    # The panel names the event and, under each pilot, their archetype, finish and list.
+    said = opened["said"][0]
+    assert said.startswith("Event 3\nRegistered ")
+    assert said.index("Ann Q") < said.index("Grixis") < said.index("2 / 9") < said.index(
+        "Bob R") < said.index("Lands") < said.index("5 / 9")
+    assert opened["decklists"] == ["https://moxfield.com/decks/a3",
+                                   "https://moxfield.com/decks/b3"]
+    assert "No finish on record" in stepped["said"][0]
+    assert stepped["decklists"] == ["https://moxfield.com/decks/a2",
+                                    "https://moxfield.com/decks/b2"]
+    assert clicked["said"][0].startswith("Event 0\n")
+
+
+# Each box of the head: where it stands, where the line its track is on stands, and
+# each line of text in it that wraps (it is taller than it is set on one line) or
+# runs past the box.
+_HEAD_BOXES = """() => [...document.querySelectorAll('.h2h-head .tile')].map(box => {
+    const r = box.getBoundingClientRect();
+    const track = box.querySelector('.lb-track, .lb-short').getBoundingClientRect();
+    const lines = [...box.querySelectorAll('.h2h-about, .tile-label, .lb-rank, .lb-track, .lb-short')];
+    const wrapped = lines.filter(line => {
+      const set = line.getBoundingClientRect().height;
+      line.style.whiteSpace = 'nowrap';
+      const one = line.getBoundingClientRect().height;
+      line.style.whiteSpace = '';
+      return set > one + 1; }).map(line => line.innerText);
+    const out = lines.filter(line => {
+      const l = line.getBoundingClientRect();
+      return line.scrollWidth > line.clientWidth + 1 || l.right > r.right + 0.5
+        || l.left < r.left - 0.5; }).map(line => line.innerText);
+    return {top: r.top, bottom: r.bottom, left: r.left, height: r.height,
+            track: track.top + track.height / 2, wrapped, out}; })"""
+
+
+@pytest.mark.parametrize("boxes, wide", [((1440, 900), True), ((1100, 900), True),
+                                          ((1001, 900), True), ((999, 900), False),
+                                          ((390, 844), False)])
+def test_the_heads_three_boxes_stand_in_one_row_of_one_height_or_one_under_another(
+    chromium, boxes, wide
+):
+    # The owner's look at the prototype: one row of three, built alike, at every
+    # width where the three fit (down to 1001px), and one under another below. No
+    # line of any box runs out of it, under names as long as the longest pair the
+    # record gives a middle box: 16 and 12 letters, of the 29,065 pairs sharing
+    # three events or more on 2026-12-14 (the median pair is 15 together). Nothing
+    # wraps but the middle box's label, which names both pilots: it holds 28 letters
+    # of names at 1440px, 20 at 1100px and 16 at 1001px, so a quarter of the pairs
+    # take two lines at 1001px, and the owner ruled on 2026-12-14 that it may wrap
+    # rather than lose its wording. The boxes keep one height and their tracks one
+    # line whether it wraps or not.
+    a, b = _meetings((1, 4), (6, 2), (3, None), (2, 5))
+    width = "phone" if boxes[0] == 390 else "desktop"
+    long = (("ann", "Annabel Q-Lowe X"), ("bob", "BobbyRiverso"))
+    assert [len(label) for _, label in long] == [16, 12]
+    with _head_to_head_of(chromium, (a, b), width, pilots=long) as page:
+        page.set_viewport_size({"width": boxes[0], "height": boxes[1]})
+        page.wait_for_timeout(300)
+        drawn = page.evaluate(_HEAD_BOXES)
+        sideways = _sideways_scroll(page)
+
+    assert len(drawn) == 3 and sideways <= 0
+    assert [box["out"] for box in drawn] == [[], [], []], drawn
+    if wide:
+        label = "ANNABEL Q-LOWE X FINISHED AHEAD OF BOBBYRIVERSO"
+        allowed = [] if boxes[0] == 1440 else [label]
+        assert [box["wrapped"] for box in drawn] == [[], allowed, []] or [
+            box["wrapped"] for box in drawn] == [[], [], []], drawn
+        assert len({round(box["top"]) for box in drawn}) == 1, drawn
+        assert max(box["height"] for box in drawn) - min(box["height"] for box in drawn) <= 1
+        assert max(box["track"] for box in drawn) - min(box["track"] for box in drawn) <= 1
+        assert drawn[0]["left"] < drawn[1]["left"] < drawn[2]["left"]
+    else:
+        assert all(upper["bottom"] <= lower["top"] for upper, lower in zip(drawn, drawn[1:]))
+
+
+def _most_met_pair() -> tuple[str, str, int]:
+    """The two pilots of the real record who share the most events, as the picker
+    names them, and how many they share. Picked by count, never by name."""
+    conn = open_for_reading(artifact_path())
+    entered: dict[str, set[str]] = {}
+    for pilot, event in rows(conn.execute(
+            "MATCH (p:Pilot)<-[:PILOTED_BY]-(:Deck)-[:PLAYED_AT]->(e:Event) "
+            "RETURN DISTINCT p.pilot, e.event")):
+        entered.setdefault(pilot, set()).add(event)
+    met = Counter()
+    by_event: dict[str, list[str]] = {}
+    for pilot, events in entered.items():
+        for event in events:
+            by_event.setdefault(event, []).append(pilot)
+    for pilots in by_event.values():
+        for i, first in enumerate(sorted(pilots)):
+            for second in sorted(pilots)[i + 1:]:
+                met[first, second] += 1
+    (first, second), shared = min(met.items(), key=lambda pair: (-pair[1], pair[0]))
+    label = {key: label for label, key in _distinguish(pilot_catalogue(conn))}
+    return label[first], label[second], shared
+
+
+@pytest.mark.parametrize("width", ["desktop", "phone"])
+def test_the_steps_walk_the_longest_head_to_head_on_the_real_record(chromium, record, width):
+    # The pair who met most, at 1440px and at 390px, where a dot is tapped. Their two
+    # dots of an event on one line to the pixel, the card opening on the newest, and
+    # each step walking one event to the end, where it stops.
+    first, second, events = _most_met_pair()
+    page = _loaded(chromium, record, width)
+    try:
+        shots.tab(page, "Pilots")
+        shots.chip(page, "View", "Head-to-head")
+        shots.pick(page, "Pilot", first)
+        shots.pick(page, "Second pilot (required)", second)
+        shots.draw(page, settle=1000)
+        card = _card_titled(page, "Finishes at shared events")
+        card.wait_for(timeout=30_000)
+        press = (lambda target: target.tap()) if width == "phone" else (
+            lambda target: target.click())
+        older = card.get_by_role("button", name="Older")
+        newer = card.get_by_role("button", name="Newer")
+
+        _assert_pair_selected(page, events - 1, events)
+        card.locator(".fin-plot").scroll_into_view_if_needed()
+        dots = page.evaluate(_PAIR_DOTS)
+        for at in range(events):
+            pair = [dot["x"] for dot in dots if dot["at"] == at]
+            assert len(pair) == 2 and abs(pair[0] - pair[1]) <= 1, (at, pair)
+        # A dot of its own, one no later dot lies over, selects its event.
+        clear = next(i for i, dot in enumerate(dots)
+                     if dot["left"] and dot["right"] and dot["at"] < events - 1)
+        press(card.locator(".fin-dot").nth(clear))
+        _assert_pair_selected(page, dots[clear]["at"], events)
+        for at in range(dots[clear]["at"] + 1, events):
+            press(newer)
+            _assert_pair_selected(page, at, events)
+        for at in range(events - 2, -1, -1):
+            press(older)
+            _assert_pair_selected(page, at, events)
+        assert _sideways_scroll(page) <= 0
     finally:
         page.close()
 

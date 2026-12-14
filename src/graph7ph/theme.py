@@ -908,19 +908,14 @@ a[data-opens]:hover {{ text-decoration: underline; }}
 .graph-panel .data-table th:first-child, .graph-panel .data-table td:first-child {{
   padding-left: 0;
 }}
-/* The date under an event's name, at every width: the panel has no room for a
-   column of its own for it. */
-.graph-panel .data-table .sub {{ display: block; font-size: 11px; color: var(--text-mute); }}
 .graph-panel .data-table tr[data-node] {{ cursor: pointer; }}
 .graph-panel .data-table tr[data-node]:hover td {{ background: {_rgba(TOKENS["border"], 0.45)}; }}
 .graph-panel .data-table tr.picked td {{ background: {_rgba(TOKENS["accent"], 0.15)}; }}
-/* Either tint lightens the ground, and the mute a quiet figure and a date are set in
-   is 4.57:1 on the card, 4.03:1 on the hover and 3.76:1 on the selection. In a
-   tinted row they step up to the dim, which is 6.4:1 or better on both. */
+/* Either tint lightens the ground, and the mute a quiet figure is set in is 4.57:1
+   on the card, 4.03:1 on the hover and 3.76:1 on the selection. In a tinted row it
+   steps up to the dim, which is 6.4:1 or better on both. */
 .graph-panel .data-table tr[data-node]:hover td.quiet,
-.graph-panel .data-table tr[data-node]:hover .sub,
-.graph-panel .data-table tr.picked td.quiet,
-.graph-panel .data-table tr.picked .sub {{ color: var(--text-dim); }}
+.graph-panel .data-table tr.picked td.quiet {{ color: var(--text-dim); }}
 /* Stacked on a narrow screen, where the graph is not the readable thing (ADR 0018):
    the list first, then the key over the graph and the clicked node's facts under
    it, as close to the graph as they were when they lived inside its frame. The
@@ -1051,6 +1046,57 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   border: 1px solid var(--border); border-radius: 10px;
   padding: 0.75rem 1rem 0.9rem;
 }}
+/* Two pilots' head-to-head (#422): the Finishes card's chart with two dots an
+   event, and over it a head of three boxes built alike.
+   An event's two dots are joined by a thin line, under them. Two finishes too close
+   to part are each half a dot, the first pilot's the left: the half is cut from
+   the dot with room for its ring. */
+.h2h-join {{
+  position: absolute; left: calc((var(--at) + 0.5) / var(--n) * 100%); width: 0;
+  bottom: calc(10px + var(--lo) * (100% - 20px));
+  height: calc((var(--hi) - var(--lo)) * (100% - 20px));
+  border-left: 1px solid var(--text-mute); pointer-events: none; z-index: -1;
+}}
+.fin-dot.level-a {{ clip-path: inset(-6px 50% -6px -6px); }}
+.fin-dot.level-b {{ clip-path: inset(-6px -6px -6px 50%); }}
+/* The selected event: a band up its column. */
+.h2h-band {{
+  position: absolute; top: 0; bottom: 0; z-index: -2; pointer-events: none;
+  left: calc(var(--at) / var(--n) * 100%); width: calc(100% / var(--n));
+  background: var(--surface-2); border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border); box-sizing: border-box;
+}}
+.h2h-about {{
+  display: flex; align-items: center; gap: 0.4rem; margin: 0.75rem 0 0.3rem;
+  font-size: 14px; font-weight: 600; color: var(--text);
+}}
+.h2h-when {{ margin: -0.4rem 0 0.6rem; font-size: 12px; color: var(--text-mute); }}
+/* The head: each pilot's leaderboard box and between them the share of events the
+   first finished ahead of the second. A box is a column whose figure and track
+   keep to its foot, so the figures and the tracks share their lines whatever wraps
+   above them. Three across need about 300px a box: under 1000px "66th of 169
+   ranked players" broke onto a second line in each (measured at 800px on #397),
+   so the boxes stack. */
+.tiles.h2h-head {{ grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 1.25rem; }}
+.tiles.h2h-head.two {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+.h2h-head .tile {{ display: flex; flex-direction: column; }}
+.h2h-head .h2h-about {{ margin: 0 0 0.45rem; font-size: 16px; }}
+.h2h-head .lb-rank {{ margin-top: auto; padding-top: 0.15rem; }}
+.h2h-head .lb-track, .h2h-head .lb-short {{ min-height: 1.1rem; }}
+.h2h-head .lb-track {{ font-variant-numeric: tabular-nums; }}
+@media (max-width: 1000px) {{
+  .tiles.h2h-head, .tiles.h2h-head.two {{ grid-template-columns: minmax(0, 1fr); }}
+}}
+/* The bar: the first pilot's events at its left in their hue, the second's at its
+   right in theirs, a level finish the ground between. */
+.h2h-split {{
+  flex: 1 1 auto; display: flex; justify-content: space-between; height: 8px;
+  border-radius: 4px; overflow: hidden; background: var(--border);
+}}
+.h2h-split i {{ display: block; height: 100%; }}
+.h2h-split i:first-child {{ width: calc(var(--a) / var(--n) * 100%); background: {palette.CATEGORICAL[0]}; }}
+.h2h-split i:last-child {{ width: calc(var(--b) / var(--n) * 100%); background: {palette.CATEGORICAL[1]}; }}
+
 /* On a narrow screen the panel goes under the chart, as a graph's does. */
 @media (max-width: {GRAPH_STACK_PX}px) {{
   .finishes {{ grid-template-columns: minmax(0, 1fr); gap: 1rem 0; }}
@@ -1959,6 +2005,35 @@ element.addEventListener('click', (event) => {
   const split = element.querySelector('.spec-split');
   split.dataset.held = held() === el.dataset.spec ? '' : el.dataset.spec;
   light(held());
+});
+"""
+
+
+# Two pilots' head-to-head (issue #422), as its card's own script (`js_on_load`): a
+# click on a dot selects its event, and so does a step along the events. Both of
+# the event's dots are marked, the band moves to its column and the panel shows
+# its facts. The card's markup has its newest event selected and a new pair writes
+# that markup over this script's selection, as on the Finishes card.
+HEAD_TO_HEAD_JS = """
+const pick = (now) => {
+  const chart = element.querySelector('.finishes[data-n]'), n = Number(chart.dataset.n);
+  chart.querySelectorAll('.fin-dot').forEach((dot) =>
+    dot.classList.toggle('picked', Number(dot.dataset.at) === now));
+  chart.querySelector('.h2h-band').style.setProperty('--at', now);
+  chart.querySelectorAll('.fin-panel .fin-facts').forEach((facts) => {
+    facts.hidden = Number(facts.dataset.at) !== now;
+  });
+  chart.querySelector('.fin-at').textContent = (now + 1) + ' of ' + n;
+  const [older, newer] = chart.querySelectorAll('.fin-step button');
+  older.disabled = now === 0;
+  newer.disabled = now === n - 1;
+};
+element.addEventListener('click', (event) => {
+  const dot = event.target.closest('.fin-dot');
+  if (dot) return pick(Number(dot.dataset.at));
+  const step = event.target.closest('.fin-step button');
+  if (!step) return;
+  pick(Number(element.querySelector('.fin-dot.picked').dataset.at) + Number(step.dataset.step));
 });
 """
 

@@ -99,3 +99,11 @@ It does **not** reuse `numfmt.IMPUTED_MARK`. The asterisk has a precise meaning 
 The bound those 6 would draw exists and is the same 0.407, so this is a decision not to draw it rather than an inability to. It carries no ticket; this section is the record until one is opened.
 
 The decision has to be taken where the point is built, not where it is drawn. `mean_b` is None at every point of a solo series because there is no second archetype, not because a side went unscored, so a rule reading "bound the side with no mean" bounds a side that does not exist. It shipped that way: every point of every solo line carried a `bound_b`, no figure drew it (there is no b trace to draw), and `_has_bounded_point` read it anyway, so 12 of the 121 solo timelines offered the caret's legend under a plot with no caret on it. `archetype_timeline` now bounds the b side only when a b archetype was asked for.
+
+## Amended 2026-12-14 (#422): the pilot pair draws no bound
+
+The app no longer draws a pilot's unpublished finish at the best it could have been. The head-to-head is now a finishes chart for two (#422), and a pilot with no finish at a shared event is a dot on its "No finish" row under the axis, as on their own Finishes chart. That event is out of the count the box between the two pilots states, which then reads "of N events both finished". So the pilot rows of "What it repairs" and the pilot floor under "One rule, asked of the cell" describe a chart no page draws any more.
+
+The archetype half is untouched, and so is the series: `head_to_head_timeline` still carries the bound on its cells, and `MIN_SHARED_EVENTS` still counts comparable points there.
+
+**The card's floor counts events entered, and that keeps this ADR's invariant rather than breaking it.** The chart is drawn from three shared events, because every shared event is drawn: one with no finish is still a dot, on the "No finish" row. The count the box states is of the events both finished, and the box says so. So a meeting is drawn whenever it happened, counted exactly when the record settles it, and the floor is on what is drawn.

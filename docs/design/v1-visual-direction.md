@@ -408,6 +408,8 @@ node scripts/validate_palette.js "#3987e5,#d95926,#199e70,#c98500,#d55181,#00830
   injected `@font-face` covers the SVG and naming the stack on the figure is enough.
 - **Range slider** (head-to-head): moves out of the figure into a control row
   above the chart; the in-figure "◀ drag ▶" annotation is dropped. _Amended
+  2026-12-14 (#422): the head-to-head has no range control. Its chart has the Older
+  and Newer step in its place, and the archetype comparison keeps the strip._ _Amended
   2026-11-17 (#335): it never left the figure. Under a timeline it is a plain neutral
   strip with no words ("The finish timelines" below); the landscape keeps the tinted,
   labelled one. Since 2026-11-17 (#366) the landscape's is that strip too._
@@ -434,7 +436,9 @@ shared palette, the app's body face. See "The Community page" below._
   colour key carry identity, never hue alone. (Exact kind→slot assignment is
   finalised in the graph child issue.)
 - **Grouped views** (head-to-head, co-occurrence): tint by group using slots
-  1–3, the trio that stays distinct under adjacency.
+  1–3, the trio that stays distinct under adjacency. _Amended 2026-12-14 (#422):
+  co-occurrence is the one grouped view drawn. The head-to-head's two pilots keep
+  slots 1 and 2 as their hues on its chart and its head._
 - **Edges**: hairline on `--text-dim`; tinted to the group in grouped views,
   neutral otherwise. Labelled quantities stay on the edge. The neutral hairline
   was `--border` until it was measured against the ground it is drawn on rather
@@ -474,7 +478,8 @@ neighbourhood. See "The subject, and a node in focus (#331)"._
   data is no longer sits only in the footer. The header states it on every tab
   ("162 events, updated 6 Nov 2026"), and the footer writes the date the same way._
 - **Value provenance** is disclosed where a reader sees the value itself, by §4's
-  mark. Shipped on the **head-to-head hover**, which is where #166's two cases meet:
+  mark. Shipped on the **head-to-head hover** (_gone since 2026-12-14, #422: the
+  mark is on the finish in the head-to-head's panel_), which is where #166's two cases meet:
   Pats Birthday Brawl's `3 / 24*` against SSWam's counted `5 / 88`, and a minted
   norm's `0.62*` against a source-scored `0.62`. _Decided 2026-07-28: the aggregate
   charts are deliberately left unmarked, and the reason is what the mark means rather
@@ -549,6 +554,10 @@ _Amended 2026-12-14 (#419): archetype affinity is no longer drawn. Pilot overvie
 the player card, the Finishes card and, for a pilot with an archetype at three or
 more events, a Specialisation card under it. See "A pilot's Specialisation card
 (#419)"._
+
+_Amended 2026-12-14 (#422): Head-to-head is a head of three boxes over one card,
+"Finishes at shared events". The neighbourhood pair and the head-to-head timeline
+are no longer drawn. See "Two pilots' head-to-head (#422)"._
 
 - **Two archetype tabs, two reader questions.** Meta and Archetypes (#145) are both
   about archetypes, so each states the question that is its own: Meta answers "who is
@@ -1160,7 +1169,9 @@ The prototype is kept as the tag `archive/prototype-330-graph-side-panel`.
 - **The list, and what it is on each view.** A pilot's neighbourhood: their latest
   ten decks, with the whole record still the last table on the page (_until
   2026-12-14 (#411), when a pilot's own page stopped drawing that graph_). A
-  head-to-head: the events both played, with each pilot's finish. An affinity
+  head-to-head: the events both played, with each pilot's finish (_until 2026-12-14
+  (#422), when the head-to-head stopped drawing a graph: its chart's panel states
+  one event at a time_). An affinity
   graph: every archetype played, by events (_until 2026-12-14 (#419), when that
   graph went: the Specialisation card's table lists them_). A card's usage: the ten archetypes
   running it most, with the full table still under the plots. Co-occurrence: every
@@ -1231,6 +1242,9 @@ top-ranked pilots (47 nodes). The prototype is kept as the tag
   physics stays on, neither pilot is pinned, and each still answers a drag (ADR
   0018). It spreads the graph, so the head-to-head is fitted at a smaller zoom,
   0.47 to 0.50 from 0.56 at 1440px. The other two graphs are fitted as they were.
+  _Amended 2026-12-14 (#422): the head-to-head draws no graph, and the weight is
+  removed with it. Two cards' co-occurrence was the only other graph it was set on,
+  and that graph is fully pinned with physics off, so it moved nothing there._
 - **A node in focus brings its neighbourhood forward.** The focus is the node under
   the pointer, or else the selected one. Every node it does not reach and every edge
   that does not touch it is taken 82% of the way to the ground: a dot lands between
@@ -1376,6 +1390,10 @@ the header's one-row width (§11), and the year's scope (§14).
 - **Not taken: a tally on the pilot head-to-head.** ADR 0013 keeps that view as
   individual events, because two pilots usually share one or two a year, and a
   count there would be a scoreboard between two named people. A test now holds it.
+  _Amended 2026-12-14 (#422): taken, by the owner's ruling of that day. The box
+  between the two pilots states the share of the events both finished where the
+  first finished ahead, and the test now holds that count. See "Two pilots'
+  head-to-head (#422)"._
 - **Not taken: top pilots or signature cards per archetype.** Each would need a new
   query.
 - **The header makes room for the longer name.** "Metagame" is 33px wider than
@@ -1919,7 +1937,7 @@ record at 390, 1440 and 1920px, before (main at `71b13b9`) and after, for pilots
 - **A step with nowhere to go keeps its ink.** Faded as a disabled button is by
   default, "Newer" on the newest event measured 2.05:1.
 - **What is lost.** A pilot's neighbourhood graph on their own page (the head-to-head
-  keeps its own), the tiles for archetypes played and the best finish, the yearly
+  keeps its own, _until 2026-12-14, #422_), the tiles for archetypes played and the best finish, the yearly
   mean with its interval, and the whole record on screen at once.
 
 ## A pilot's player card (#412)
@@ -2059,6 +2077,63 @@ dated note of it.
   branch against main: none below AA on either. The only new pairs of ink on ground
   are the strip's names on its six fills, 4.77:1 to 6.13:1.
 - **What is lost.** The picture of a pilot's classes and archetypes as one tree, and
-  with it the last graph on a pilot's own page. The head-to-head keeps its graph.
+  with it the last graph on a pilot's own page. The head-to-head keeps its graph
+  (_until 2026-12-14, #422: no pilot view draws a graph_).
   The query that fed the affinity graph stays (`query.pilot_affinity_subgraph`), for
   the no-regression baseline's two cases and the bundle comparison script.
+
+## Two pilots' head-to-head (#422)
+
+Picked 2026-12-14 from the #397 prototypes (variant B, kept at the tag
+`archive/prototype-397-head-to-head`) and built on #422. The maintainer looked at it on
+2026-12-14 and it stands as built. Measured on the running app over the real record
+at 390, 1440 and 1920px, before (main at `143fae6`) and after, for pairs with 0, 1, 2,
+4, 20 and 41 shared events and one with a missing finish. Nine earlier passages carry
+a dated note of it.
+
+- **A head and one card where there were three cards.** The pair graph, its
+  "Shared events" table and the head-to-head timeline said the same events three
+  times. The view is now the subject line, a head of three boxes and the "Finishes at
+  shared events" card, and nothing else.
+- **The head is the two pilots' own boxes with the pair between them.** Each pilot's
+  box is the leaderboard box of their page, under a swatch in their hue and their
+  name as the way to that page. The first pilot picked takes the first hue and the
+  left. The box between them reads "<first> finished ahead of <second>", "29% of 41
+  events" (or "of N events both finished" where one has no finish), and a bar split in the two hues with a
+  count at each end. A level finish counts for neither, so the two counts can add up
+  to less. The three stand in one row of one height with their tracks on one line,
+  and go one under another under 1000px.
+- **The middle label may wrap** (the maintainer's ruling at his look): it names both
+  pilots, and holds 28 letters of names at 1440px, 20 at 1100px and 16 at 1001px. Of
+  the 29,065 pairs with a chart, none wrap at 1440px, 2% at 1100px and 24% at 1001px.
+  The boxes keep one height and their tracks one line when it does.
+- **Two dots an event, on one vertical line, joined.** The pilot page's Finishes
+  chart (#411), one dot a pilot in their hue. Two finishes level or closer than
+  0.025 are two half dots, the first pilot's the left. A pilot with no finish is on a
+  "No finish" row, which is there only when someone needs it (ADR 0024's bound is not
+  drawn). The key holds only "Major event (N)", since the hues are the head's.
+- **The panel states both pilots at the selected event**: the event, "Registered" and
+  the day, and for each pilot the archetype as the way to its page, the finish and
+  the decklist. Older and Newer step through the events with the count between them,
+  a band stands behind the selected column, and it all happens in the page. The card
+  opens on the newest event.
+- **One or two shared events are no chart and no middle box**: "2 shared events." and
+  each event's facts, newest first. None is "<A> and <B> have never met." The same
+  pilot twice is "Pick two different pilots to compare." 163,155 of the 192,220 pairs
+  that share any event share fewer than three.
+- **No range control.** The step is the way through a long pair. On a 390px phone at
+  41 shared events, 23 of the 82 dots sit within a dot's width of another event's
+  dot. None do on a desktop.
+- **What it does to the page.** A pair with 4 to 41 shared events is 662px tall at
+  1440px and 1920px, from 1,424 to 1,604px, and 1,232 to 1,240px at 390px, from 1,744
+  to 3,353px. The missing-finish pair is 691px at 1440px, from 1,466px. No page error
+  and no sideways scroll at any of the three widths for the seven pairs.
+- **Weight.** The document as transferred is 263,885 bytes, from 263,078 (807 bytes
+  more). Uncompressed it is 1,400,419 bytes, from 1,399,173.
+- **Contrast.** The seven pairs at three widths, branch against main: none below AA
+  on the branch, where main had one (a figure inside the pair graph at 1.79:1). The
+  one new pair of ink on ground is the pickers' labels on their field, 13.88:1.
+- **What is lost.** The picture of two pilots' events as one graph, every shared
+  event's two finishes on screen at once as a table, and the timeline's range
+  control. A simple timeline of whether the comparison turned is #398, built on this
+  page.

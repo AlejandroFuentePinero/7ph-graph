@@ -24,7 +24,7 @@ A future pass that sees unlabelled dots on a phone should land here, not re-file
 
 Two changes to the desktop graph touch what this decision guards. The three regression tests above pass unchanged.
 
-- **Two nodes are heavier.** Where two subjects of a graph share a neighbour (the pilots of a head-to-head share every event), each is given a mass of 25 against the 1 of every other node, so the two rest apart instead of one over the other. This is a parameter the simulation runs with, not a freeze: physics stays on, no node is pinned, and none is moved after the layout. Starting positions were tried first and change nothing.
+- **Two nodes are heavier.** Where two subjects of a graph share a neighbour (the pilots of a head-to-head share every event), each is given a mass of 25 against the 1 of every other node, so the two rest apart instead of one over the other. This is a parameter the simulation runs with, not a freeze: physics stays on, no node is pinned, and none is moved after the layout. Starting positions were tried first and change nothing. _Amended 2026-12-14 (#422): the head-to-head draws no graph, so its two pilots are no longer an example of two weighted nodes. The weight is removed from the renderer with them. The only other graph it was set on, two cards' co-occurrence, is fully pinned with physics off (60 of 60 sampled), so it moved nothing there._
 - **A quantity is read at rest and on focus differently.** At rest an edge's quantity keeps vis.js's own size, scaled by the zoom, as the third regression holds. While a node is hovered or selected, the edges it reaches state their quantities at the size of a name, and the others are not drawn.
 
 The design doc has the measurements, under "The subject, and a node in focus (#331)".
