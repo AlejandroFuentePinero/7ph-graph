@@ -11,7 +11,7 @@ hands the page the key (:func:`colour_key`) and each node's colour
 pyvis's own generated graph internals (its node/edge JS, its layout) are deliberately
 not asserted, per the PRD testing plan. What this module *injects onto* that document
 is: the tests hold the shared-palette node colours, the colour key, the dark
-ground, the count hover on a visible rate edge (#211),
+ground,
 the fit-and-label settle (:data:`_SETTLE`), the mark on the node a graph was asked
 about (:data:`SUBJECT_SIZE`) and the focus a hovered or selected node takes
 (:data:`_FOCUS`, #331), since those are this module's contribution and the visual-direction contract (§7) they
@@ -31,7 +31,6 @@ from collections.abc import Collection
 
 from pyvis.network import Network
 
-from graph7ph.numfmt import count_of
 from graph7ph.palette import CATEGORICAL, assign
 from graph7ph.query import Node, Subgraph
 from graph7ph.serve import LABEL_FACE_URL, VIS_CSS_URL, VIS_JS_URL
@@ -47,15 +46,6 @@ _KIND_ORDER = (
     "Deck", "Pilot", "Card", "Archetype", "Macro", "Event", "Placement", "Intersection",
 )
 _KIND_COLOURS = assign(_KIND_ORDER)
-
-# What a reader is told a kind is, where that is not the kind's own name. No surface
-# prints the word "Macro" (CONTEXT.md): it is a broad class to anyone reading.
-_KIND_NAMES = {"Macro": "Broad class"}
-
-
-def kind_name(kind: str) -> str:
-    """A node kind as a reader is told it: on the colour key, and on a hover."""
-    return _KIND_NAMES.get(kind, kind)
 
 
 # Grouped views colour by group instead of by kind, so the groups read apart at
@@ -214,7 +204,7 @@ def colour_key(subgraph: Subgraph) -> list[tuple[str, str]]:
             if (name := _group_name(group, subgraph.nodes))
         ]
     kinds_present = {n.kind for n in subgraph.nodes}
-    return [(kind_name(k), _KIND_COLOURS[k]) for k in _KIND_ORDER if k in kinds_present]
+    return [(k, _KIND_COLOURS[k]) for k in _KIND_ORDER if k in kinds_present]
 
 
 def render_subgraph(subgraph: Subgraph, subjects: Collection[str] = ()) -> str:
@@ -246,7 +236,7 @@ def render_subgraph(subgraph: Subgraph, subjects: Collection[str] = ()) -> str:
         net.add_node(
             node.id,
             label=node.label,
-            title=f"{kind_name(node.kind)}: {node.label}",
+            title=f"{node.kind}: {node.label}",
             # A grouped node takes its player colour; a plain node the kind colour.
             color=colours[node.id],
             **shaped,
@@ -277,15 +267,9 @@ def render_subgraph(subgraph: Subgraph, subjects: Collection[str] = ()) -> str:
         # well past the 3:1 WCAG asks of a graphical object that carries meaning, which
         # an edge here does: it is the relation the whole view exists to show.
         tint = {"color": palette[player] if player is not None else TOKENS["text-dim"]}
-        # A visible label is drawn on the edge; otherwise it is a hover tooltip.
-        text = {"label": edge.label} if edge.visible else {"title": edge.label}
-        # A drawn rate is a percent with its base out of sight, and the base is what
-        # says how far one deck moves it: the usage tier keeps every archetype slice
-        # rather than flooring the thin ones (#211), so a visible rate edge hovers
-        # its own counts, in the one sample-size form the charts already use.
-        if edge.visible and edge.total_decks is not None:
-            text["title"] = count_of(edge.decks, edge.total_decks, "decks")
-        net.add_edge(edge.source, edge.target, **text, **tint)
+        # An edge's label is its hover tooltip. None is drawn on the edge: the one
+        # graph that drew its rates there, a card's usage, went with #432.
+        net.add_edge(edge.source, edge.target, title=edge.label, **tint)
 
     # A fully pinned graph (the two-seed co-occurrence layout) has nothing for
     # physics to solve, so turn it off: the fixed positions render as-is with no
@@ -449,7 +433,7 @@ _SETTLE = """
   const faceIn = document.fonts.load(LABEL_PX + "px " + LABEL_FACE).catch(() => {});
   function settleInTheFace() {
     faceIn.then(() => {
-      network.setOptions({nodes: {font: {face: LABEL_FACE}}, edges: {font: {face: LABEL_FACE}}});
+      network.setOptions({nodes: {font: {face: LABEL_FACE}}});
       settle();
     });
   }
@@ -495,8 +479,7 @@ DIM_NAME = 0.72
 # nodes drawn as bright as they were (#331). A node in focus, the one under the
 # pointer or else the selected one, brings its neighbourhood forward: every node it
 # does not reach, and every edge that does not touch it, is taken most of the way to
-# the ground, and each edge it reaches is drawn in the text colour, `PATH_PX` wider,
-# with its quantity at the size of a name.
+# the ground, and each edge it reaches is drawn in the text colour, `PATH_PX` wider.
 # Nothing changes at rest, and losing the focus puts every colour back.
 #
 # The focus is read as the graph is drawn, off what is hovered and selected at that
@@ -509,9 +492,9 @@ DIM_NAME = 0.72
 # It writes colours and widths onto the nodes and edges vis.js already holds, and adds
 # nothing to the data, so the layout is not asked to run again: no node is moved and
 # physics is never touched (ADR 0018). It runs after pyvis's ``drawGraph()`` has
-# assigned the global ``network``, and after `_SETTLE`, whose `SUBJECTS`, `LABEL_PX`
-# and `HALO_PX` it reads. It is inside a function so that it adds no name of its own
-# to the ones the document's scripts share.
+# assigned the global ``network``, and after `_SETTLE`, whose `SUBJECTS` it reads.
+# It is inside a function so that it adds no name of its own to the ones the
+# document's scripts share.
 _FOCUS = """
 <script>
   (() => {
@@ -529,9 +512,7 @@ _FOCUS = """
       nodeRest[id] = {fill: node.options.color.background, border: node.options.color.border};
     }
     for (const [id, edge] of Object.entries(body.edges)) {
-      const {color, strokeColor, size, strokeWidth} = edge.labelModule.fontOptions;
-      edgeRest[id] = {colour: edge.options.color.color, width: edge.options.width,
-                      quantity: {color, strokeColor, size, strokeWidth}};
+      edgeRest[id] = {colour: edge.options.color.color, width: edge.options.width};
     }
     const DIM_INK = toGround(INK, __DIM_NAME__);
     // vis.js draws in the order it holds its nodes and edges in, later over earlier.
@@ -570,16 +551,6 @@ _FOCUS = """
         // alone, the same whether its node is under the pointer or selected.
         Object.assign(edge.options.color, {color: colour, highlight: colour, hover: colour});
         edge.options.width = reached ? rest.width + PATH_PX / scale : rest.width;
-        if (!edge.options.label) continue;
-        // A quantity is drawn at vis.js's own size scaled by the zoom (ADR 0018),
-        // too small to read on a fitted graph. A reached edge states its own as a
-        // name is stated, and the others are not drawn while there is a focus.
-        Object.assign(edge.labelModule.fontOptions, reached
-          ? {color: INK, strokeColor: GROUND,
-             size: LABEL_PX / scale, strokeWidth: HALO_PX / scale}
-          : (focus === null ? rest.quantity
-                            : {...rest.quantity, color: CLEAR, strokeColor: CLEAR}));
-        edge.labelModule.labelDirty = true;
       }
       // The neighbourhood is drawn over what it is not, so nothing dimmed cuts across
       // it, and a subject over whatever the layout has left lying across it. vis.js

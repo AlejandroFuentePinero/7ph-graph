@@ -59,6 +59,7 @@ from graph7ph.query import (
     _ordinal,
     archetypes_on_record,
     card_catalogue,
+    card_classes,
     card_deck_counts,
     coverage,
     deck_records,
@@ -71,7 +72,6 @@ from graph7ph.query import (
 from graph7ph.provenance import built_at
 from graph7ph.render import (
     colour_key,
-    kind_name,
     moxfield_url,
     node_colours,
     render_subgraph,
@@ -120,20 +120,16 @@ class Pages:
 
     def __init__(self, pilots: dict[str, str] | None = None,
                  cards: dict[str, str] | None = None,
-                 archetypes: dict[str, str] | None = None,
-                 here: frozenset[tuple[str, str]] = frozenset()):
+                 archetypes: dict[str, str] | None = None):
         self._labels = {"pilot": pilots or {}, "card": cards or {},
                         "archetype": archetypes or {}}
         # A picker's labels are distinct (`_distinguish`), so a label is one key's.
         self._keys = {kind: {label: key for key, label in labels.items()}
                       for kind, labels in self._labels.items()}
-        # The pages already open, each a kind and a key: a page does not link to
-        # itself (`apart_from`).
-        self._here = here
 
     def has(self, kind: str, key: str) -> bool:
-        """Whether ``key`` is one of ``kind``'s pages, other than one already open."""
-        return key in self._labels.get(kind, {}) and (kind, key) not in self._here
+        """Whether ``key`` is one of ``kind``'s pages."""
+        return key in self._labels.get(kind, {})
 
     def link(self, kind: str, key: str, text: str) -> parts.Markup:
         """``text`` as the link to the page ``key`` has, or as the text it is where
@@ -141,8 +137,7 @@ class Pages:
 
         Where its kind has pages and this one has none of its own (a thin archetype),
         the text is set apart in the muted ink, so it reads as a name with no page
-        rather than as a heading or a link (#340). The subject of the page already
-        open does have one, and stays the plain text it was."""
+        rather than as a heading or a link (#340)."""
         if self.has(kind, key):
             return parts.opens(kind, key, text)
         labels = self._labels.get(kind)
@@ -156,13 +151,6 @@ class Pages:
         record does."""
         return self.link(kind, self._keys[kind].get(name), name)
 
-    def apart_from(self, subjects) -> "Pages":
-        """These pages without ``subjects``, each a kind and a key: what a page
-        about those subjects links to, since a page does not link to itself."""
-        labels = self._labels
-        return Pages(labels["pilot"], labels["card"], labels["archetype"],
-                     here=self._here | frozenset(subjects))
-
 
 _NO_PAGES = Pages()
 
@@ -175,7 +163,7 @@ def _keyed(node_id: str) -> str:
 
 def _page_of(view: str, node: Node) -> tuple[str, str] | None:
     """The kind and key of the page a drawn node could open, or ``None`` for a node
-    that is no subject (an event, a deck, a broad class). A gem's id holds the
+    that is no subject (a deck, a pair's intersection). A gem's id holds the
     archetype it was found in ahead of its card's canon, since one card can be a
     gem in two archetypes."""
     match node.kind:
@@ -381,12 +369,11 @@ _EXAMPLE_ARCHETYPES = 5
 
 # The reader-language name of each graph plot, keyed by its query id. A view now
 # holds several plots (#126), so a drawn subgraph is titled by the plot it draws
-# (usage, co-occurrence, gems), not by the view it sits in.
+# (co-occurrence, gems), not by the view it sits in.
 # The trend plots title themselves through `_chart_heading`. These ids double as the
 # query keys `_spec` and `_graph_captions` dispatch on, so every query the two-view shape
 # reaches keeps a heading here.
 _PLOT_LABELS: dict[str, str] = {
-    "card_usage": "Usage",
     "card_cooccurrence": "Co-occurrence",
     "meta_gems": "Hidden gems",
 }
@@ -409,11 +396,9 @@ def _seeds(cooccurrence: Subgraph) -> list:
 
 def _subjects(view: str, subgraph: Subgraph) -> list[str]:
     """The nodes a graph was asked about, by id, which it draws to stand out (#331):
-    the card, or the one or two cards a co-occurrence graph starts from. The gem
-    view is about the whole format and has none."""
+    the one or two cards a co-occurrence graph starts from. The gem view is about
+    the whole format and has none."""
     match view:
-        case "card_usage":
-            return [node.id for node in subgraph.nodes if node.kind == "Card"]
         case "card_cooccurrence":
             return [node.id for node in _seeds(subgraph)]
     return []
@@ -431,10 +416,6 @@ def _graph_captions(view: str, values: dict, subgraph: Subgraph) -> list[str]:
         return sum(node.kind == kind for node in subgraph.nodes)
 
     match view:
-        case "card_usage":
-            # The board is said once, in the page's descriptor (§14).
-            return [parts.caption(
-                "How much of each broad class and archetype runs it.")]
         case "card_cooccurrence":
             beside = sum(node.group == "cooccur" for node in subgraph.nodes)
             cards = "{} card" + ("" if beside == 1 else "s")
@@ -597,6 +578,8 @@ _HOW_MEASURED = {
     "Finishes": "faq-pilot-page",
     "Specialisation": "faq-affinity",
     "Finishes at shared events": "faq-head-to-head",
+    # A table beside a box, and no chart since #432.
+    "Usage": "faq-usage",
     # No chart, and the one table with a score and a range to explain (issue #417).
     "Standings": "faq-race",
 }
@@ -1040,9 +1023,12 @@ def _has_specialisation(record: Sequence[PilotDeck]) -> bool:
     return bool(played) and played[0][1] >= _FINISHES_CHART_FLOOR
 
 
-def _class_pie(slices: Sequence[tuple[str, int, str]], n: int) -> str:
-    """The broad classes as a pie: each of ``slices`` a name, its events of the
-    pilot's ``n`` and its fill, the largest first and starting at twelve o'clock.
+def _class_pie(slices: Sequence[tuple[str, int, str]], n: int, counted: str,
+               label: str) -> str:
+    """The broad classes as a pie: each of ``slices`` a name, its count of ``n``
+    and its fill, the largest first and starting at twelve o'clock. ``counted`` is
+    what the counts are of, as each slice's title says it ("events" on a pilot's
+    page, "decks running it" on a card's), and ``label`` what the pie is called.
 
     Each slice is named beside it, with a short line to it. Down each side of the
     pie the names keep a line's height clear of each other, and one moved to make
@@ -1059,7 +1045,7 @@ def _class_pie(slices: Sequence[tuple[str, int, str]], n: int) -> str:
     for name, events, fill in slices:
         start, turned = turned, turned + events / n
         (x0, y0), (x1, y1) = at(start), at(turned)
-        said = html.escape(f"{name}, {events:,} of {n:,} events")
+        said = html.escape(f"{name}, {events:,} of {n:,} {counted}")
         paths += (f"<path d='M0 0 L{x0:.4f} {y0:.4f} A1 1 0 {int(2 * events > n)} 1 "
                   f"{x1:.4f} {y1:.4f} Z' fill='{fill}'><title>{said}</title></path>")
         labels.append((*at((start + turned) / 2), name))
@@ -1084,12 +1070,36 @@ def _class_pie(slices: Sequence[tuple[str, int, str]], n: int) -> str:
                 f"y='{height + 0.055:.3f}' text-anchor='{'start' if side > 0 else 'end'}'>"
                 f"{html.escape(name)}</text>")
     return ("<svg class='spec-pie' viewBox='-2 -1.4 4 2.8' role='img' "
-            f"aria-label='Events by broad class'>{paths}{marks}</svg>")
+            f"aria-label='{html.escape(label, quote=True)}'>{paths}{marks}</svg>")
 
 
-# How many broad classes a Specialisation card's pie names, the largest first. The
-# rest are one grey slice, "others" (the owner's note of 2026-12-14).
-_PIE_NAMED = len(palette.CLASS_STEPS)
+def _classes_drawn(ranked: Sequence[tuple[str, int]], n: int, steps: Sequence[str],
+                   counted: str, label: str) -> str:
+    """The broad classes of a box, drawn twice in one figure: a bar a class, as
+    long as its share of ``n`` and followed by its count and that share, then a
+    pie of the same counts (:func:`_class_pie`).
+
+    ``ranked`` is each class with its count, the largest first. The first
+    ``len(steps)`` take a step of the violet each, on their bar and on their
+    slice, and the rest are grey: a bar each, and one slice between them, named by
+    how many they are (the owner's note of 2026-12-14). One class has no pie: it
+    would be a disc.
+    """
+    neutral = theme.TOKENS["text-mute"]
+    named, rest = ranked[:len(steps)], ranked[len(steps):]
+    fills = [*steps, *[neutral] * len(rest)]
+    bars = "".join(
+        f"<span>{html.escape(klass)}</span>"
+        f"<span class='spec-bar'><i style='--w:{count / n:.4f};--c:{fill}'></i></span>"
+        f"<span>{count:,} <i>({numfmt.share(count / n)})</i></span>"
+        for (klass, count), fill in zip(ranked, fills))
+    pie = ""
+    if len(ranked) > 1:
+        pie = _class_pie(
+            [(klass, count, fill) for (klass, count), fill in zip(named, fills)]
+            + ([(_counted(len(rest), "other"), sum(count for _, count in rest), neutral)]
+               if rest else []), n, counted, label)
+    return f"<div class='spec-bars'>{bars}</div>{pie}"
 
 
 def _specialisation_card(
@@ -1114,7 +1124,8 @@ def _specialisation_card(
     chart's dots by (:func:`graph7ph.theme.specialisation_js`).
 
     The table is built here and not by :func:`graph7ph.parts.table`, in that
-    table's styles, as the standings are: its rows answer a pointer.
+    table's styles, as the standings are: its rows answer a pointer. The pie names
+    the three classes of :data:`graph7ph.palette.CLASS_STEPS`.
     """
     if not _has_specialisation(record):
         return ""
@@ -1185,21 +1196,10 @@ def _specialisation_card(
         (of_class[deck.deck_id], deck.event) for deck in record if deck.deck_id in of_class)
     lead, most_in = ranked[0]
     said = parts.caption(f"{{}} events in {lead} decks.", f"{most_in:,} of {n:,}")
-    fills = [*palette.CLASS_STEPS, *[neutral] * len(ranked[_PIE_NAMED:])]
-    bars = "".join(
-        f"<span>{html.escape(klass)}</span>"
-        f"<span class='spec-bar'><i style='--w:{events / n:.4f};--c:{fill}'></i></span>"
-        f"<span>{events:,} <i>({numfmt.share(events / n)})</i></span>"
-        for (klass, events), fill in zip(ranked, fills))
-    pie = ""
-    if len(ranked) > 1:
-        rest = ranked[_PIE_NAMED:]
-        pie = _class_pie(
-            [(klass, events, fill) for (klass, events), fill in zip(ranked[:_PIE_NAMED], fills)]
-            + ([(_counted(len(rest), "other"), sum(events for _, events in rest), neutral)]
-               if rest else []), n)
+    drawn = _classes_drawn(ranked, n, palette.CLASS_STEPS, "events",
+                           "Events by broad class")
     box = ("<aside class='spec-classes'><div class='panel-eyebrow'>By broad class</div>"
-           f"{said}<div class='spec-bars'>{bars}</div>{pie}</aside>")
+           f"{said}{drawn}</aside>")
     return (f"<div class='specialisation'>{head}<div class='spec-split'>"
             f"<div>{strip}{table}</div>{box}</div></div>")
 
@@ -1417,19 +1417,26 @@ def _adoption_tiles(adoption: Series, this_year: str) -> list[parts.Tile]:
 
 def _card_tiles(
     usage: Subgraph, adoption: Series, archetypes_on_record: int,
+    classes: Mapping[str, int],
 ) -> list[parts.Tile]:
-    """A card's four tiles, read off its usage graph and its adoption chart (#329).
+    """A card's four tiles, read off its usage query and its adoption chart (#329).
 
     The adoption in the record's latest year and its change from the year before
     are the chart's last two points. The decks running it and the archetypes that
-    do are the usage graph's card node and its archetype nodes. So a tile cannot
-    disagree with the picture, and a board filter scopes all four as it scopes both.
+    do are the usage query's card node and its archetype nodes, the ones the Usage
+    card's table reads (#432). So a tile cannot disagree with the table or the
+    chart, and a board filter scopes all four as it scopes both.
     Each count carries its share of the whole on record (#340): the decks of every
     deck, the archetypes of ``archetypes_on_record``.
+
+    The broad classes the last tile counts are ``classes``, the decks running the
+    card by each deck's own class (:func:`graph7ph.query.card_classes`): the ones
+    the Usage card's box draws a bar for. The usage query's own classes are only
+    those an archetype is drawn under, fewer for a quarter of the cards on the
+    2026-12 record, where the tile read "in 3 broad classes" over four bars.
     """
     card = usage.nodes[0]
     archetypes = sum(node.kind == "Archetype" for node in usage.nodes)
-    classes = sum(node.kind == "Macro" for node in usage.nodes)
     return [
         *_adoption_tiles(adoption, "Adoption"),
         parts.Tile("Decks",
@@ -1438,7 +1445,7 @@ def _card_tiles(
         parts.Tile("Archetypes running it",
                    f"{archetypes:,} ({numfmt.share(archetypes / archetypes_on_record)})",
                    f"of {archetypes_on_record:,} on record"
-                   + (f", in {_counted(classes, 'broad class', 'broad classes')}"
+                   + (f", in {_counted(len(classes), 'broad class', 'broad classes')}"
                       if archetypes else "")),
     ]
 
@@ -1697,58 +1704,108 @@ def _edge_share(edge) -> str:
     return numfmt.share(edge.decks / edge.total_decks)
 
 
-def _by_share(edges, names: dict[str, str]) -> list:
-    """Rate edges by the share each states, largest first, then the larger slice,
-    then by the name of what the edge reaches."""
-    return sorted(edges, key=lambda e: (-e.decks / e.total_decks, -e.total_decks,
-                                        names[e.target], e.target))
+# Which archetypes a card's Usage table lists (issue #432): one with this many decks
+# running the card or more, or with a quarter of its decks or more running it, or
+# holding a tenth or more of the decks running the card. A row of one or two decks
+# says little about a staple, and the third clause is what a card in few decks is
+# listed by: measured over the 5,610 cards on the 2026-12 record, the first two
+# alone left 3,287 (59%) with no row, and with it none has.
+_USAGE_FLOOR = 5
 
 
-def _archetype_card(usage: Subgraph, pages: Pages = _NO_PAGES) -> str:
-    """The archetypes running a card, as a table under the usage graph (issue #329).
+def _usage_card(
+    usage: Subgraph, classes: Mapping[str, int], pages: Pages = _NO_PAGES,
+) -> str:
+    """A card's Usage card (issue #432): which decks run the card, and how much of
+    each. A table of archetypes beside a box of broad classes, and no graph.
 
-    The graph's two tiers as rows: each broad class heads the archetypes drawn under
-    it with its own share under the same columns, and each archetype states the
-    share of its decks that run the card. Every number is an edge's own pair of
-    counts, so the table and the picture cannot disagree; the share is written in
-    the app's one form (§4), as the edge's label is.
+    ``usage`` is the usage query's result and ``classes`` the decks running the
+    card by each deck's own broad class (:func:`graph7ph.query.card_classes`),
+    both under the board picked.
 
-    Listed by that share, largest first, then the larger slice, then by name. Sorted
-    here and not taken in the graph's order, which ranks on the share as written and
-    so can put 16.9% ahead of 17.2% when both are written 17%: the table keys on
-    the exact share instead.
+    The table is a row an archetype, one number a column: the decks of the
+    archetype running the card, the decks it has, and the first over the second.
+    The broad class of a row is the one the query draws the archetype under, the
+    class most of its decks running the card sit in. Not every archetype is listed
+    (:data:`_USAGE_FLOOR`). It opens with the most decks running the card first,
+    then the larger share, then the name, and a heading sorts it by its column
+    (``theme.STANDINGS_JS``, as the standings are): each cell carries what it
+    sorts by in ``data-v``, the share unrounded, and each row its place in the
+    opening order, which rows level on a column keep.
+
+    The box is one figure throughout, the decks running the card cut by broad
+    class: a sentence for the class holding most, then a bar a class and a pie
+    (:func:`_classes_drawn`), in the four steps of
+    :data:`graph7ph.palette.CARD_CLASS_STEPS`. It counts a deck under its own
+    class and the table sets an archetype under one, so a class's rows need not
+    add up to its bar.
+
+    A card no archetype runs under the board picked has its title and one line.
     """
-    card = usage.nodes[0]
     names = {node.id: node.label for node in usage.nodes}
+    kinds = {node.id: node.kind for node in usage.nodes}
+    running = sorted(
+        (edge for edge in usage.edges if kinds[edge.target] == "Archetype"),
+        key=lambda e: (-e.decks, -e.decks / e.total_decks, names[e.target], e.target))
+    if not running:
+        return (f"<div class='usage'>{_chart_heading('Usage')}"
+                + _state_message("No archetype runs it under these filters.") + "</div>")
+    card = usage.nodes[0]
+    # In whole numbers, so a row at a quarter or a tenth exactly is never a
+    # rounding away from it.
+    listed = [edge for edge in running
+              if edge.decks >= _USAGE_FLOOR or 4 * edge.decks >= edge.total_decks
+              or 10 * edge.decks >= card.decks]
 
-    rows: list = []
-    archetypes = 0
-    for tier in _by_share((edge for edge in usage.edges if edge.source == card.id), names):
-        rows.append(parts.Group(
-            names[tier.target].capitalize(),
-            [numfmt.count_of(tier.decks, tier.total_decks), _edge_share(tier)],
-        ))
-        for edge in _by_share((e for e in usage.edges if e.source == tier.target), names):
-            archetypes += 1
-            rows.append([pages.link("archetype", _keyed(edge.target), names[edge.target]),
-                         numfmt.count_of(edge.decks, edge.total_decks), _edge_share(edge)])
-    if not archetypes:
-        return parts.card_head("Archetypes") + _state_message(
-            "No archetype runs it under these filters.")
-    said = ("{} archetype runs it, with the share of its decks that do."
-            if archetypes == 1 else
-            "{} archetypes run it, listed by the share of their decks that do.")
-    return parts.card_head("Archetypes", parts.caption(said, f"{archetypes:,}")) + parts.table(
-        [parts.Column("Archetype"),
-         parts.Column("Decks running it", numeric=True, quiet=True),
-         parts.Column("Share", numeric=True)],
-        rows,
-    )
+    def cell(key, shown: str, classes: str = "") -> str:
+        return (f"<td{f' class={classes!r}' if classes else ''} "
+                f"data-v='{html.escape(str(key), quote=True)}'>{shown}</td>")
 
+    def row(at: int, edge) -> str:
+        name, klass = names[edge.target], names[edge.source].capitalize()
+        return (
+            f"<tr data-at='{at}'>"
+            + cell(name.casefold(),
+                   f"{pages.link('archetype', _keyed(edge.target), name)}"
+                   f"<span class='sub'>{html.escape(klass)}</span>")
+            + cell(klass.casefold(), html.escape(klass), "wide-only quiet")
+            + cell(edge.decks, f"{edge.decks:,}", "num")
+            + cell(edge.total_decks, f"{edge.total_decks:,}", "num quiet")
+            + cell(repr(edge.decks / edge.total_decks),
+                   numfmt.share(edge.decks / edge.total_decks), "num")
+            + "</tr>")
 
-# How many rows a panel's list holds where a table further down the page holds them
-# all. A list no table restates is given whole.
-_PANEL_ROWS = 10
+    def heading(label: str, kind: str, classes: str = "", title: str = "",
+                sorted_now: bool = False) -> str:
+        return (f"<th{f' class={classes!r}' if classes else ''} data-sort='{kind}' "
+                f"data-first='{'low' if kind == 'text' else 'high'}'"
+                f"{' aria-sort=' + repr('descending') if sorted_now else ''}"
+                f"{f' title={title!r}' if title else ''}>"
+                f"<button type='button'>{label}</button></th>")
+
+    table = (
+        "<table class='data-table usage-table'><thead><tr>"
+        + heading("Archetype", "text")
+        + heading("Broad class", "text", "wide-only")
+        + heading("Running it", "num", "num", "Decks of it running the card",
+                  sorted_now=True)
+        + heading("Decks", "num", "num", "Decks of it on record")
+        + heading("Share", "num", "num", "Running it, of its decks")
+        + "</tr></thead><tbody>"
+        + "".join(row(at, edge) for at, edge in enumerate(listed))
+        + "</tbody></table>")
+
+    ranked = sorted(((klass.capitalize(), count) for klass, count in classes.items()),
+                    key=lambda klass: (-klass[1], klass[0]))
+    n = sum(classes.values())
+    lead, most = ranked[0]
+    said = parts.caption(f"{{}} decks running it are {lead.lower()}.", f"{most:,} of {n:,}")
+    drawn = _classes_drawn(ranked, n, palette.CARD_CLASS_STEPS, "decks running it",
+                           "Decks running it, by broad class")
+    box = ("<aside class='spec-classes'><div class='panel-eyebrow'>By broad class</div>"
+           f"{said}{drawn}</aside>")
+    return (f"<div class='usage'>{_chart_heading('Usage')}<div class='spec-split'>"
+            f"<div>{table}</div>{box}</div></div>")
 
 
 def _graph_list(view: str, subgraph: Subgraph, pages: Pages = _NO_PAGES) -> tuple[str, str]:
@@ -1757,8 +1814,6 @@ def _graph_list(view: str, subgraph: Subgraph, pages: Pages = _NO_PAGES) -> tupl
     The readable answer beside the picture, and on a phone ahead of it. Every row
     names the node it is about, so a click on it selects that node in the graph.
 
-    - A card's usage: the ten archetypes running it most, by share. The archetype
-      table under the plots holds them all.
     - A co-occurrence graph: every card the graph draws beside the subject, in the
       graph's own order (most decks together first), with the rate its edge
       carries. With one card a rate is a share of that card's decks; with two it
@@ -1768,28 +1823,8 @@ def _graph_list(view: str, subgraph: Subgraph, pages: Pages = _NO_PAGES) -> tupl
     - The gem view: the gem table, which is where its claims are stated.
     """
     names = {node.id: node.label for node in subgraph.nodes}
-    kinds = {node.id: node.kind for node in subgraph.nodes}
 
     match view:
-        case "card_usage":
-            ranked = _by_share(
-                (edge for edge in subgraph.edges if kinds[edge.target] == "Archetype"), names)
-            if not ranked:
-                return "Archetypes by share", _state_message(
-                    "No archetype runs it under these filters.")
-            said = parts.caption(
-                f"The top {_PANEL_ROWS} of {{}} archetypes.", f"{len(ranked):,}",
-            ) if len(ranked) > _PANEL_ROWS else ""
-            return "Archetypes by share", said + parts.table(
-                [parts.Column("Archetype"),
-                 parts.Column("Decks", numeric=True, quiet=True,
-                              title="Decks running it / decks of the archetype"),
-                 parts.Column("Share", numeric=True)],
-                [parts.Row(edge.target, [
-                    pages.link("archetype", _keyed(edge.target), names[edge.target]),
-                    numfmt.count_of(edge.decks, edge.total_decks),
-                    _edge_share(edge)]) for edge in ranked[:_PANEL_ROWS]],
-            )
         case "card_cooccurrence":
             hub = next((n for n in subgraph.nodes if n.kind == "Intersection"), None)
             seeds = _seeds(subgraph)
@@ -1870,10 +1905,6 @@ def _node_facts(
         return [("Event", deck.event), ("Finish", _finish_of(deck) or "Not on record"),
                 ("Registered", _day(deck.date))]
 
-    def rate(edge) -> list[tuple[str, str]]:
-        return [("Decks running it", numfmt.count_of(edge.decks, edge.total_decks)),
-                ("Share", _edge_share(edge))]
-
     def rows(node: Node) -> list[tuple[str, str]]:
         edge_in = incoming.get(node.id)
         match node.kind:
@@ -1882,10 +1913,6 @@ def _node_facts(
                 return [("Pilot", pages.named("pilot", deck.pilot)), *result(deck),
                         ("Archetype", pages.named("archetype", deck.archetype)
                          if deck.archetype else _NOTHING)]
-            case "Macro":
-                return [*rate(edge_in), ("Archetypes", f"{len(near(node, 'Archetype')):,}")]
-            case "Archetype" if view == "card_usage":
-                return [*rate(edge_in), ("Broad class", by_id[edge_in.source].label)]
             case "Archetype":
                 # The gem view: the archetype a gem is rare in.
                 return [("Scored decks", f"{node.decks:,}"),
@@ -1901,10 +1928,6 @@ def _node_facts(
                     ("Pilots", f"{node.pilots:,}"),
                     (_GEM_LUCK_HEADER, _gem_luck_label(node.gem_luck)),
                 ]
-            case "Card" if view == "card_usage":
-                return [("Decks running it",
-                         numfmt.count_of(node.decks, node.total_decks, "decks")),
-                        ("Share", numfmt.share(node.decks / node.total_decks))]
             case "Card" if node.group == "cooccur":
                 # A card played with the subject: the rate its edge carries.
                 return [("Decks together", numfmt.count_of(edge_in.decks, edge_in.total_decks)),
@@ -1951,7 +1974,7 @@ def _node_facts(
                       for other, edge in named]
         page = _page_of(view, node)
         out.append(parts.Facts(
-            node.id, kind_name(node.kind),
+            node.id, node.kind,
             pages.link(*page, node.label) if page else node.label,
             colours[node.id], rows(node),
             note=f"{_IMPUTED_LEGEND}." if marked else None,
@@ -1973,16 +1996,12 @@ def _drawn_card(
     evidence, the table that stops a threshold crossing reading as a settled fact
     (#176), under the line that says what the list is.
 
-    The panel names each subject with a page as the way to it (#333). On a
-    subject's own page, a card's graphs on its tab's first view (a pilot's page
-    draws no graph since #419), that subject is left as text: a link there would
-    open what is already open. The cards a co-occurrence graph starts from are
-    links, since their own pages are another view.
+    The panel names each subject with a page as the way to it (#333): the cards a
+    co-occurrence graph starts from are links, since their own pages are another
+    view. No graph is drawn on its subject's own page (a pilot's since #419, a
+    card's since #432).
     """
     subjects = _subjects(view, subgraph)
-    if len(subjects) == 1 and view != "card_cooccurrence":
-        pages = pages.apart_from(
-            _page_of(view, node) for node in subgraph.nodes if node.id in subjects)
     said = parts.card_head(_PLOT_LABELS[view], *_graph_captions(view, values, subgraph))
     if view == "meta_gems":
         said += _gem_caption(subgraph)
@@ -2250,10 +2269,6 @@ def _spec(view: str, values: dict) -> QuerySpec | None:
     """Build the query spec a view's control values describe, or ``None`` when a
     required entity has not been chosen yet."""
     match view:
-        case "card_usage":
-            if not values["card"]:
-                return None
-            return CardUsage(values["card"], values["card_board"] or None)
         case "card_cooccurrence":
             if not values["card"]:
                 return None
@@ -2743,21 +2758,28 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
     (
         "faq-usage",
         "Cards",
-        'What do the percentages on the "Usage" graph mean?',
-        "Every one of them is a share of decks, but they do not all share a base, and "
-        "they are not slices of one another.\n\n"
-        "The card itself is labelled with its share of every deck in the graph. A link "
-        "from the card to a broad class (aggro, control and the like) is the share of "
-        "that class's decks running the card. A link from a class to an archetype is "
-        "the share of that archetype's decks running the card, counted across the whole "
-        "archetype rather than just the part sitting under that class. So a number never "
-        "adds up to the one above it, and reading down a branch the percentages can "
-        "climb as easily as fall.\n\n"
-        "An archetype is drawn under whichever class its card-running decks mostly "
-        "sit in. Its share counts the decks whose main archetype it is, the same decks "
-        "meta share counts, so a deck carrying that archetype as a lesser tag beside a "
-        "stronger one is not in either term. Counting every tag instead would describe "
-        "a pool of other engines wearing this archetype's name: Golgari, for one, is "
+        'What do the numbers on a card\'s "Usage" card mean?',
+        "The table has a row for an archetype that runs the card, with three numbers. "
+        '"Running it" is the decks of that archetype running the card, "Decks" is the '
+        'decks the archetype has on record, and "Share" is the first over the second. '
+        "All three are counted on the board picked.\n\n"
+        "Not every archetype running the card has a row. One is listed where five or "
+        "more of its decks run the card, where a quarter or more of its decks do, or "
+        "where it holds a tenth or more of the decks running the card. What is left out "
+        "is at most four decks of an archetype that mostly does not run it. The tile "
+        '"Archetypes running it" counts every one, so it can read higher than the table '
+        "is long.\n\n"
+        "An archetype's decks are not all of one broad class (aggro, control and the "
+        'like). A row\'s "Broad class" is the class most of that archetype\'s decks '
+        'running the card are in. The box "By broad class" counts another way: each '
+        "deck running the card under its own class, whatever its archetype. A bar is "
+        "the decks of that class running the card, and their share of all the decks "
+        "running it. So the rows of a class need not add up to that class's bar.\n\n"
+        "An archetype's numbers count the decks whose main archetype it is, the same "
+        "decks meta share counts, so a deck carrying that archetype as a lesser tag "
+        "beside a stronger one is not in either term. Counting every tag instead would "
+        "describe a pool of other engines wearing this archetype's name: Golgari, for "
+        "one, is "
         "tagged on {golgari_tagged} decks and is the engine of {golgari_primary}.",
     ),
     (
@@ -5326,24 +5348,22 @@ def build_app(artifact: Path) -> gr.Blocks:
                 _state_message(DRAWING_LABEL), visible=False, padding=False,
             )
 
-            # Card overview: one card + board, two plots (usage graph and the adoption
-            # trend, both scoped to the board). Results stack hidden until a card is
-            # picked.
+            # Card overview: one card + board, two cards (the Usage card and the
+            # adoption trend, both scoped to the board). Results stack hidden until a
+            # card is picked.
             with gr.Group(
                 visible=cov_default, elem_classes="view-body", elem_id="card-overview",
             ) as g_card_overview:
                 cov_head = gr.HTML(visible=False, padding=False)
                 with gr.Group(visible=False, elem_classes="results-stack") as cov_results:
+                    # The Usage card (#432): a table of archetypes, which a heading
+                    # sorts in the page as the standings' do, beside the broad classes.
                     with gr.Group(elem_classes="insight-card"):
-                        cov_usage_out = gr.HTML(padding=True)
+                        cov_usage_out = gr.HTML(padding=False, js_on_load=theme.STANDINGS_JS)
                     with gr.Group(elem_classes="insight-card"):
                         cov_adopt_heading = gr.HTML(visible=False, padding=False)
                         cov_adopt_note = gr.Markdown(visible=False)
                         cov_adopt_plot = gr.Plot(visible=False)
-                    # The usage graph as a table (#329): the archetypes running the
-                    # card, under their broad classes.
-                    with gr.Group(elem_classes="insight-card"):
-                        cov_archetypes_out = gr.HTML(padding=False)
 
             # Co-occurrence: card + second card (optional) + top-N + drop-lands, two
             # plots. Board-agnostic: no board control, so the adoption trend counts
@@ -5364,36 +5384,38 @@ def build_app(artifact: Path) -> gr.Blocks:
                     with gr.Group(elem_classes="insight-card", visible=False) as cooc_years_card:
                         cooc_years_out = gr.HTML(padding=False)
 
-            def card_head(c: str, descriptor: str, usage: Subgraph, adoption: Series):
+            def card_head(c: str, descriptor: str, usage: Subgraph, adoption: Series,
+                          classes: Mapping[str, int]):
                 # The top of a card's page (#329): its name, a descriptor, and the four
-                # tiles, read off the usage graph and the adoption chart of this draw.
+                # tiles, read off the usage query, the card's decks by broad class and
+                # the adoption chart of this draw.
                 return gr.update(
                     value=parts.page_head(
                         card_names[c], descriptor,
-                        _card_tiles(usage, adoption, archetype_total)),
+                        _card_tiles(usage, adoption, archetype_total, classes)),
                     visible=True,
                 )
 
             def draw_card_overview(c: str, board: str):
-                # One draw: the usage subgraph and the adoption series, the trend scoped
-                # to the same board the graph is (#126), and each stated twice, as a
-                # picture and as numbers (#329): the tiles over both, the archetype
-                # table under them. No compare card here, so the adoption plots the
-                # subject alone. The results stack shows only when a card is picked
-                # (§14). draw_adoption returns (heading, plot, note).
+                # One draw: the usage query, the card's decks by broad class and the
+                # adoption series, all scoped to the one board (#126). The tiles are
+                # read off all three, and the Usage card off the first two (#432).
+                # No compare card here, so the adoption plots the subject alone.
+                # The results stack shows only when a card is picked (§14).
+                # draw_adoption returns (heading, plot, note).
                 if not c:
                     hide = gr.update(visible=False)
-                    return (hide, hide, gr.update(), *draw_adoption([]), gr.update())
-                values = {"card": c, "card_board": board}
-                usage = run_query(ladybug.Connection(db), _spec("card_usage", values))
+                    return (hide, hide, gr.update(), *draw_adoption([]))
+                conn = ladybug.Connection(db)
+                usage = run_query(conn, CardUsage(c, board or None))
+                classes = card_classes(conn, c, board or None)
                 series = adoption_series(c, None, board)
                 return (
                     card_head(c, f"Card, counted {_board_phrase(board)}.",
-                              usage, series[0][1]),
+                              usage, series[0][1], classes),
                     gr.update(visible=True),
-                    gr.update(value=graph_card("card_usage", values, usage)),
+                    gr.update(value=_usage_card(usage, classes, pages)),
                     *draw_adoption(series),
-                    gr.update(value=_archetype_card(usage, pages)),
                 )
 
             def draw_cooccurrence(c: str, c2: str, n: int, dl: bool):
@@ -5402,7 +5424,8 @@ def build_app(artifact: Path) -> gr.Blocks:
                 # plots the pair: the subject alone, or both cards when a second is
                 # chosen (#126). With one card the head is that card's, over either
                 # board: the view has no board control, so it reads the usage query
-                # unfiltered for the two tiles the co-occurrence graph does not hold.
+                # and the decks by broad class unfiltered, for the two tiles the
+                # co-occurrence graph does not hold.
                 # With two it is the pair's. The cards the graph draws are listed in
                 # the panel beside it (#330).
                 if not c:
@@ -5434,7 +5457,8 @@ def build_app(artifact: Path) -> gr.Blocks:
                 else:
                     head = card_head(
                         c, "Card, and the cards it is most often played with.",
-                        run_query(conn, CardUsage(c)), series[0][1])
+                        run_query(conn, CardUsage(c)), series[0][1],
+                        card_classes(conn, c))
                     years = (gr.update(visible=False), gr.update())
                 return (
                     head,
@@ -5445,8 +5469,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                 )
 
             cov_outputs = [cov_head, cov_results, cov_usage_out,
-                           cov_adopt_heading, cov_adopt_plot, cov_adopt_note,
-                           cov_archetypes_out]
+                           cov_adopt_heading, cov_adopt_plot, cov_adopt_note]
             cooc_outputs = [cooc_head, cooc_results, cooc_graph_out,
                             cooc_adopt_heading, cooc_adopt_plot, cooc_adopt_note,
                             cooc_years_card, cooc_years_out]

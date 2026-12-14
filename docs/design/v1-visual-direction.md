@@ -346,6 +346,9 @@ node scripts/validate_palette.js "#3987e5,#d95926,#199e70,#c98500,#d55181,#00830
   card.** The Specialisation card draws a pilot's archetypes in the palette's first
   five hues and their broad classes in three steps of its violet
   (`palette.CLASS_STEPS`). See "A pilot's Specialisation card (#419)".
+  _Amended 2026-12-14 (#432): a card's Usage card draws its broad classes in four
+  steps of the same violet (`palette.CARD_CLASS_STEPS`), since it names the four
+  largest. See "A card's Usage card (#432)"._
 
 ## 6. Charts
 
@@ -440,7 +443,10 @@ shared palette, the app's body face. See "The Community page" below._
   co-occurrence is the one grouped view drawn. The head-to-head's two pilots keep
   slots 1 and 2 as their hues on its chart and its head._
 - **Edges**: hairline on `--text-dim`; tinted to the group in grouped views,
-  neutral otherwise. Labelled quantities stay on the edge. The neutral hairline
+  neutral otherwise. Labelled quantities stay on the edge. _Amended 2026-12-14
+  (#432): no graph labels an edge any more. A card's usage was the one that did,
+  and the renderer's drawing of an edge's quantity went with it; an edge states
+  its rate on a hover._ The neutral hairline
   was `--border` until it was measured against the ground it is drawn on rather
   than the page ground: 1.36:1 on `--surface`, a line inferred from the gap
   between two nodes rather than seen. `--text-dim` is 7.80:1, well past the 3:1
@@ -1055,7 +1061,10 @@ head's caption (§12) and "subject once" (§14).
   _Amended 2026-12-14 (#411): this holds for a card. A pilot's page has no tiles and
   draws no neighbourhood graph._ _Amended 2026-12-14 (#412): a pilot's tiles are
   back and are counted off the record the Finishes card draws, with the first box
-  read off the leaderboard._
+  read off the leaderboard._ _Amended 2026-12-14 (#432): a card's overview draws no
+  usage graph either. Its two usage tiles are read off the same usage query, the
+  one the Usage card's table reads, so a tile and the table cannot disagree. The
+  broad classes the last tile counts are the ones the Usage card's box draws._
 - **The record.** A pilot's page closes with every deck they entered as a table:
   event, date, archetype, finish, decklist link. A new query feeds it
   (`query.pilot_record`), because no query on the page held a date or a deck's
@@ -1075,7 +1084,10 @@ head's caption (§12) and "subject once" (§14).
   the one form (§4) off the two counts its edge carries, as the edge's own label is, and
   the archetypes are sorted by the exact share, where the graph orders on the share as
   written. _Changed 2026-11-16 (#330): Co-occurrence's list is the panel beside its
-  graph and no longer a card under the plots._
+  graph and no longer a card under the plots._ _Amended 2026-12-14 (#432): Card
+  overview's list is the Usage card's table, a row an archetype with its broad
+  class in a column, and the table under the plots is gone ("A card's Usage card",
+  below)._
 - **One table.** Hairline rows and nothing else: no frame, no band, no fill. Numbers
   right-aligned in tabular figures. A column that qualifies the one beside it is set
   back. A group of rows is headed by a line of its own, with any figures of its own
@@ -1174,7 +1186,8 @@ The prototype is kept as the tag `archive/prototype-330-graph-side-panel`.
   one event at a time_). An affinity
   graph: every archetype played, by events (_until 2026-12-14 (#419), when that
   graph went: the Specialisation card's table lists them_). A card's usage: the ten archetypes
-  running it most, with the full table still under the plots. Co-occurrence: every
+  running it most, with the full table still under the plots (_until 2026-12-14
+  (#432), when that graph went: the Usage card's table lists them_). Co-occurrence: every
   card the graph draws, with its rate, which was a card of its own under the plots
   and is no longer drawn there. The gem view: the gem table.
 - **A row is its node.** A click on a row of the list, or on a neighbour named under
@@ -1272,7 +1285,8 @@ top-ranked pilots (47 nodes). The prototype is kept as the tag
   node in focus reaches state theirs in the text colour at the size of a name, and
   the other quantities are not drawn while there is a focus. On a node with twenty
   or more edges those quantities overprint one another ("tempo" on Brainstorm's
-  graph); the panel's list carries the same figures.
+  graph); the panel's list carries the same figures. _Amended 2026-12-14 (#432):
+  withdrawn with the usage graph, the one that drew a quantity on an edge._
 - **A phone has no pointer**, so there the focus is the selection: a tap on a node.
   The graph is not asked what the pointer is over on a device that cannot hover.
   A browser makes up mouse events for a tap, and they land where the finger was
@@ -1458,7 +1472,10 @@ after.
   node (#330), so the graph can be walked from the panel; the node walked to then
   names its page. The tiles, the head-to-head's column headings and anything a chart
   draws are not links. No query changed: a graph's nodes already carry their keys, and a
-  record's names are matched to the pickers' own catalogues.
+  record's names are matched to the pickers' own catalogues. _Amended 2026-12-14
+  (#432): no overview draws a graph any more, a pilot's since #419 and a card's
+  since #432, so no panel names the page's own subject and the rule has nothing
+  left to do: the code that kept the subject as text went with the usage graph._
 - **In a panel row, the name opens the page and the rest of the row selects the
   node.** Both were wanted of one row. The name is in the accent and the row is not,
   which is what tells them apart.
@@ -1473,7 +1490,8 @@ after.
   (affinity, usage, co-occurrence, gems), since the ticket asks it of charts.
   _Amended 2026-12-14 (#419): the affinity entry is rewritten for the
   Specialisation card under the id it had (`faq-affinity`), and that card carries
-  the link, as the Finishes card does._
+  the link, as the Finishes card does._ _Amended 2026-12-14 (#432): the same for
+  the usage entry, rewritten for a card's Usage card under `faq-usage`._
 - **The accent is a link's, everywhere now.** A card's subtitle was in the accent
   on Metagame, Hidden gems and the leaderboard: the standings' caption
   sat in orange over a table of names that are now orange links. Inside a card both
@@ -2137,3 +2155,98 @@ a dated note of it.
   event's two finishes on screen at once as a table, and the timeline's range
   control. A simple timeline of whether the comparison turned is #398, built on this
   page.
+
+## A card's Usage card (#432)
+
+Picked 2026-12-14 from the #401 prototypes (variant D, kept at the tag
+`archive/prototype-401-card-usage`) and built on #432. Measured on the running app
+over the real record at 390, 1440 and 1920px, before (main at `ac1ed0b`) and after,
+for a card in 1, 5, 19, 35 and 71 archetypes (Goblin Lackey, Time Walk, Kaldra
+Compleat, Snapcaster Mage, Thoughtseize) and for a board with none (Snapcaster Mage
+on the side board). Eight earlier passages carry a dated note of it.
+
+- **One card where there were a graph, a list and a table.** A card's overview drew
+  the card, its broad classes and its archetypes as a graph with a percentage on
+  every link, listed the ten archetypes running it most beside the graph, and
+  listed them all again in a table under the adoption chart. It is now the head,
+  the "Usage" card and "Adoption over time", and nothing else. The Usage card is a
+  table of archetypes beside a box of broad classes, the Specialisation card's own
+  split (#419): from 900px the box is beside the table, under it the box goes
+  below.
+- **A row an archetype, one number a column.** Archetype, Broad class, Running it,
+  Decks, Share: the decks of the archetype running the card, the decks it has, and
+  the first over the second in the one form for a share (§4). The class of a row is
+  the one the usage query sets the archetype under, the class most of its decks
+  running the card are in. The table opens with the most decks running the card
+  first, then the larger share, then the name. No swatch, no strip, and a row
+  answers no pointer.
+- **Which archetypes are listed.** One with 5 decks or more running the card, or
+  with a quarter of its decks or more running it, or holding a tenth or more of the
+  decks running the card, on the counts under the board picked. A fixed floor alone
+  left 59% of cards with no row, so the third clause scales the floor to the card.
+  Over the 5,610 cards on the 2026-12 record no card that an archetype runs has an
+  empty table, on either board or on each: Time Walk lists 1 of its 5 archetypes,
+  Kaldra Compleat 2 of 19, Snapcaster Mage 20 of 35 and Thoughtseize 54 of 71, and
+  the median card in 20 decks or more lists 5 rows (4 on one board). The tile
+  "Archetypes running it" still counts every archetype, by the owner's ruling.
+- **A heading sorts its column, in the page.** A press sorts by the column, a number
+  from the largest and a name from A, and a second press turns it round; rows level
+  on the column keep the opening order. Share sorts on the share itself, so 17.2%
+  is over 16.9% where both are written 17%. The heading sorted by carries the
+  arrow. It is the standings table's own script (#417), with no request to the
+  server.
+- **On a phone the class is under the name.** The "Broad class" column goes and
+  the class is a second line in the name's cell. Each number's column is as wide as
+  its heading needs with the arrow beside it, which leaves the name 124px at 390px.
+- **The box is one figure: the decks running the card, by each deck's own class.**
+  A sentence for the class holding most ("257 of 483 decks running it are
+  control."), a bar a class with its count and share, and a pie of the same counts
+  that names the four largest and sets the rest as one grey slice. A card in one
+  class has no pie. The usage query's result cannot supply these counts: it sets
+  an archetype under one class and keeps only the classes an archetype is set
+  under, so a class that holds some of a card's decks and is no archetype's is
+  missing from it. The classes it keeps hold fewer decks than run the card for
+  1,394 of the 5,610 cards (Thought Lash: 123 of 176), which would have put a
+  total under the box that the Decks tile contradicts. The count is now a query
+  of its own (`query.card_classes`), which the usage query reads too: every deck
+  once under its own class, so the box always adds up to the Decks tile. The
+  table still sets an
+  archetype under one class, so the rows of a class need not add up to its bar,
+  and the FAQ entry says so.
+- **The tile counts the classes the box draws.** "In 3 broad classes" stood over a
+  box of four bars for Time Walk, since the tile counted the classes an archetype
+  is drawn under. For the same 1,394 cards the two differed. The tile now counts
+  the box's classes, on Card overview and on Co-occurrence's head alike.
+- **Four steps of the violet.** `#9085e9`, `#8379d1`, `#766cba` and `#6960a2`,
+  spaced evenly between the fullest and the deepest of the three a pilot's classes
+  take: 5.59:1, 4.68:1, 3.85:1 and 3.16:1 on the card's surface. A bar is in its
+  slice's colour and a class past the fourth is in the grey. A pilot's pie keeps
+  its three.
+- **No caption.** The card is its title and "How this is measured", which opens
+  the usage entry of the FAQ, rewritten for the table and the box.
+- **A board no archetype runs it on.** The card keeps its title and says "No
+  archetype runs it under these filters.", with no table and no box.
+- **What it does to the page.** Every page is shorter. At 1440px the six pages
+  (the five cards, then the empty board) are 1,576, 1,628, 1,681, 1,927, 3,062
+  and 1,262px tall, from 2,182, 2,410, 2,972, 3,554, 4,802 and 2,100px. At 390px
+  they are 2,036, 2,088, 2,188, 3,037, 4,667 and 1,608px, from 2,611, 2,947,
+  3,642, 4,174, 5,314 and 2,486px. No page error and no sideways scroll at any of
+  the three widths for the six.
+- **Weight.** The document as transferred is 264,739 bytes, from 263,961 (778
+  bytes more). Uncompressed it is 1,401,435 bytes, from 1,400,384.
+- **Contrast.** The six pages at three widths, branch against main: none below AA
+  on either, and no pair of ink on ground that main does not have. The audit reads
+  text, so the four violets are held on the card's surface by `test_palette`.
+- **What is lost.** The picture of a card's classes and archetypes as one tree,
+  with a broad class's own adoption rate on its link, and the last graph on a
+  card's own page. With it went the rule that a page's own subject is text in its
+  graph's panel, which no page needs now, and from the renderer the quantity
+  drawn on an edge and the name "Broad class" for a node, which no graph left
+  uses. The query still marks its edges as labelled: the baseline records that
+  mark on every edge, so it stays until a ticket moves the baseline. The graphs
+  left are a card's
+  co-occurrence and the hidden gems. The query that fed the graph stays
+  (`query.card_usage_subgraph`): the table and the tiles read it, as do the
+  no-regression baseline's cases and the bundle comparison script. The forced
+  "too large" acceptance shot, taken on the usage graph, is taken on a card's
+  co-occurrence with 25 cards beside it.
