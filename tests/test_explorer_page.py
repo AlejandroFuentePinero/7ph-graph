@@ -41,6 +41,8 @@ from graph7ph.app import (
     _landscape_figure,
     _leaderboard_box,
     _pilot_tiles,
+    _running_count_card,
+    _shared_events,
     _specialisation_card,
     build_app,
     launch_kwargs,
@@ -3050,7 +3052,7 @@ def _assert_in_view_on_the_faq(page, entry: str, address: str) -> None:
 # Each chart on show on the open tab: its card's title, and the FAQ entry the
 # "How this is measured" link in that card's head names, or null where it has none.
 _MEASURED = "() => { const open = " + _OPEN_TAB + """;
-    return [...open.querySelectorAll('.js-plotly-plot, .share-list, .finishes, .specialisation')]
+    return [...open.querySelectorAll('.js-plotly-plot, .share-list, .finishes, .specialisation, .count-chart')]
       .filter(chart => chart.getBoundingClientRect().height > 0).map(chart => {
         const card = chart.closest('.insight-card');
         const link = card.querySelector('a.measured');
@@ -3069,16 +3071,19 @@ def _assert_each_chart_opens_its_entry(page, walk, entries: dict) -> None:
         # (#334), so its card carries the link too, beside the charts of the walk.
         # So does a pilot's Finishes card, which is no chart of the chart library's,
         # and the Specialisation card under it where the pilot has one (#419), and
-        # the head-to-head's card of finishes at shared events (#422).
+        # the head-to-head's card of finishes at shared events (#422) and, for a
+        # pair with three or more, its running count (#433).
         finishes = name == "Pilots" and [label for label, _ in picks] == ["Pilot"]
         carded = finishes and "Specialisation" in entries
         shared = name == "Pilots" and ("View", "Head-to-head") in picks
-        linked = charts + (name == "Metagame") + finishes + carded + shared
+        counted = shared and "Running count at shared events" in entries
+        linked = charts + (name == "Metagame") + finishes + carded + shared + counted
         if not linked:
             continue
         _walked(page, [(name, picks, charts)])
         if finishes or shared:
             _card_titled(page, "Specialisation" if carded else "Finishes" if finishes
+                         else "Running count at shared events" if counted
                          else "Finishes at shared events").wait_for(
                 timeout=30_000)
         on_show = page.evaluate(_MEASURED)
@@ -3117,6 +3122,7 @@ def test_each_chart_opens_how_it_is_measured_on_the_real_record(chromium, record
             "Adoption over time": "faq-adoption",
             "Finishes": "faq-pilot-page", "Specialisation": "faq-affinity",
             "Finishes at shared events": "faq-head-to-head",
+            "Running count at shared events": "faq-head-to-head",
         })
     finally:
         page.close()
@@ -3631,15 +3637,20 @@ _FIRST, _SECOND = ("ann", "Ann Q"), ("bob", "Bob R")
 @contextmanager
 def _head_to_head_of(chromium, records, width: str = "desktop", boxes=None,
                      pilots=(_FIRST, _SECOND)):
-    """A page holding a head-to-head's head and card, built and scripted as the app
-    builds them, over ``records`` (from :func:`_meetings`)."""
+    """A page holding a head-to-head's head and cards, built and scripted as the app
+    builds them, over ``records`` (from :func:`_meetings`): the Finishes card and,
+    from three shared events, the running count's (#433)."""
     boxes = boxes or (_leaderboard_box(_standing(4, 2, 9, majors=12), 169, (12, 3)),
                       _leaderboard_box(None, 169, (2, 0)))
     head, card = _head_to_head(pilots, records, boxes)
+    count = _running_count_card(_shared_events(records), (pilots[0][1], pilots[1][1]))
     with gr.Blocks() as demo:
         gr.HTML(head, padding=False)
         with gr.Group(elem_classes="insight-card"):
             gr.HTML(card, padding=False, js_on_load=HEAD_TO_HEAD_JS)
+        if count:
+            with gr.Group(elem_classes="insight-card"):
+                gr.HTML(count, padding=False)
     _, url, _ = demo.launch(prevent_thread_lock=True, **launch_kwargs())
     tab = chromium.new_page(**shots.VIEWPORTS[width])
     try:
@@ -3829,6 +3840,58 @@ def test_the_heads_three_boxes_stand_in_one_row_of_one_height_or_one_under_anoth
         assert all(upper["bottom"] <= lower["top"] for upper, lower in zip(drawn, drawn[1:]))
 
 
+# The running count's plot read off the page: its frame, the line's box, each name's
+# box and text, and each year's name with its middle as a share of its plot's width,
+# beside the Finishes chart's years read the same way.
+_COUNT_DRAWN = """() => {
+    const box = el => { const r = el.getBoundingClientRect();
+      return {left: r.left, right: r.right, top: r.top, bottom: r.bottom}; };
+    const years = (chart, plot) => { const p = plot.getBoundingClientRect();
+      return [...chart.querySelectorAll('.fin-year')].map(year => { const r = year.getBoundingClientRect();
+        return [year.innerText, (r.left + r.width / 2 - p.left) / p.width]; }); };
+    const count = document.querySelector('.count-chart'), plot = count.querySelector('.count-plot');
+    const finishes = document.querySelector('.fin-chart');
+    return {plot: box(plot), line: box(count.querySelector('.count-line')),
+            names: [...count.querySelectorAll('.count-who')].map(name => (
+              {text: name.innerText, ...box(name)})),
+            years: years(count, plot),
+            finishes: years(finishes, finishes.querySelector('.fin-plot'))}; }"""
+
+
+@pytest.mark.parametrize("width", ["desktop", "phone"])
+def test_the_running_count_names_its_pilots_in_its_right_corners_clear_of_the_line(
+        chromium, width):
+    # Issue #433, worked by hand: sixty events a week apart from New Year 2025, the
+    # first pilot behind at each of the first thirty and ahead at each after, so the
+    # line falls to 30 behind and climbs back to level: it fills the plot's data top
+    # to foot. 2025 holds 53 of the events and 2026 seven, each named under its run.
+    places = [(2, 1)] * 30 + [(1, 2)] * 30
+    long = (("ann", "Annabel Q-Lowe X"), ("bob", "BobbyRiverso"))
+    with _head_to_head_of(chromium, _meetings(*places), width, pilots=long) as page:
+        page.locator(".count-plot").scroll_into_view_if_needed()
+        drawn = page.evaluate(_COUNT_DRAWN)
+        sideways = _sideways_scroll(page)
+
+    plot, line = drawn["plot"], drawn["line"]
+    first, second = drawn["names"]
+    assert first["text"] == "Annabel Q-Lowe X ahead" and second["text"] == "BobbyRiverso ahead"
+    # Top right and bottom right, inside the plot.
+    assert first["top"] - plot["top"] < 12 and plot["bottom"] - second["bottom"] < 12
+    for name in (first, second):
+        assert plot["right"] - name["right"] < 16 and name["left"] > plot["left"], name
+        # Never on the line: the line keeps to the band between the two names.
+        assert name["bottom"] <= line["top"] or name["top"] >= line["bottom"], (name, line)
+    assert first["bottom"] <= line["top"] and second["top"] >= line["bottom"]
+    # The line reaches from level to 30 behind: the data's top half is empty.
+    assert line["bottom"] - line["top"] > (plot["bottom"] - plot["top"] - 60) / 2 - 2
+    # The years where the Finishes chart has them, at the same share of the plot.
+    assert [name for name, _ in drawn["years"]] == ["2025", "2026"]
+    assert [name for name, _ in drawn["finishes"]] == ["2025", "2026"]
+    for (_, at), (_, there) in zip(drawn["years"], drawn["finishes"]):
+        assert abs(at - there) < 0.005, drawn
+    assert sideways <= 0
+
+
 def _most_met_pair() -> tuple[str, str, int]:
     """The two pilots of the real record who share the most events, as the picker
     names them, and how many they share. Picked by count, never by name."""
@@ -3892,6 +3955,58 @@ def test_the_steps_walk_the_longest_head_to_head_on_the_real_record(chromium, re
         assert _sideways_scroll(page) <= 0
     finally:
         page.close()
+
+
+# The head-to-head as drawn: the subject line, the head, its boxes and each card on
+# show in the view, in the order they stand, each with its box.
+_PAIR_STACK = """() => {
+    const view = document.querySelector('#pilot-head-to-head');
+    const box = el => { const r = el.getBoundingClientRect();
+      return {left: r.left, right: r.right, top: r.top, bottom: r.bottom}; };
+    const shown = el => el.getBoundingClientRect().height > 0;
+    return {
+      subject: box(view.querySelector('.subject-line')),
+      head: box(view.querySelector('.h2h-head')),
+      boxes: [...view.querySelectorAll('.h2h-head .tile')].map(box),
+      cards: [...view.querySelectorAll('.results-stack .insight-card')]
+        .filter(card => shown(card) && !card.parentElement.closest('.insight-card'))
+        .map(card => ({title: card.querySelector('.t-result-title').innerText, ...box(card)})),
+    }; }"""
+
+
+@pytest.mark.parametrize("width", ["desktop", "phone"])
+def test_a_pair_is_its_head_its_finishes_then_its_running_count_held_apart(
+        chromium, record, width):
+    # Issue #433 on the pair who met most: the subject line, the head, the Finishes
+    # card and the running count's, and nothing else. The head's boxes are 16px apart
+    # (12px before) side by side or stacked, and the head 20px over the Finishes card
+    # (1px before), as the Community page holds its boxes; 1px of Gradio's gap allowed.
+    first, second, _ = _most_met_pair()
+    page = _loaded(chromium, record, width)
+    try:
+        shots.tab(page, "Pilots")
+        shots.chip(page, "View", "Head-to-head")
+        shots.pick(page, "Pilot", first)
+        shots.pick(page, "Second pilot (required)", second)
+        shots.draw(page, settle=1000)
+        _card_titled(page, "Running count at shared events").wait_for(timeout=30_000)
+        drawn = page.evaluate(_PAIR_STACK)
+        sideways = _sideways_scroll(page)
+    finally:
+        page.close()
+
+    assert [card["title"] for card in drawn["cards"]] == [
+        "Finishes at shared events", "Running count at shared events"]
+    assert drawn["subject"]["bottom"] <= drawn["head"]["top"]
+    finishes, count = drawn["cards"]
+    assert finishes["bottom"] <= count["top"]
+    assert 20 <= finishes["top"] - drawn["head"]["bottom"] <= 21, drawn
+    boxes = drawn["boxes"]
+    assert len(boxes) == 3
+    gaps = ([b["left"] - a["right"] for a, b in zip(boxes, boxes[1:])] if width == "desktop"
+            else [b["top"] - a["bottom"] for a, b in zip(boxes, boxes[1:])])
+    assert all(abs(gap - 16) <= 0.5 for gap in gaps), (gaps, boxes)
+    assert sideways <= 0
 
 
 # The landscape's names (#337). Plotly prints a name beside every dot and has no way

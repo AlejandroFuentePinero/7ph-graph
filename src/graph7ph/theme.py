@@ -946,7 +946,7 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   display: grid; grid-template-columns: minmax(0, 1fr) 18rem; gap: 0 1.5rem;
   margin-top: 0.9rem; align-items: start;
 }}
-.fin-chart {{ padding-left: 4.4rem; }}
+.fin-chart, .count-chart {{ padding-left: 4.4rem; }}
 .fin-ytitle, .fin-xtitle {{
   font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
   color: var(--text-mute);
@@ -1077,7 +1077,7 @@ a[data-opens]:hover {{ text-decoration: underline; }}
    above them. Three across need about 300px a box: under 1000px "66th of 169
    ranked players" broke onto a second line in each (measured at 800px on #397),
    so the boxes stack. */
-.tiles.h2h-head {{ grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 1.25rem; }}
+.tiles.h2h-head {{ grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }}
 .tiles.h2h-head.two {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
 .h2h-head .tile {{ display: flex; flex-direction: column; }}
 .h2h-head .h2h-about {{ margin: 0 0 0.45rem; font-size: 16px; }}
@@ -1096,6 +1096,46 @@ a[data-opens]:hover {{ text-decoration: underline; }}
 .h2h-split i {{ display: block; height: 100%; }}
 .h2h-split i:first-child {{ width: calc(var(--a) / var(--n) * 100%); background: {palette.CATEGORICAL[0]}; }}
 .h2h-split i:last-child {{ width: calc(var(--b) / var(--n) * 100%); background: {palette.CATEGORICAL[1]}; }}
+/* The head is held 20px over the Finishes card and its boxes 16px apart, as the
+   Community page's are (#433). A margin on the head itself never reached the page
+   (1px measured), so the block it is drawn in takes it: Gradio puts the class on
+   the block and on the text inside it, and only the block is held. */
+.block.pair-head {{ margin-bottom: 20px; }}
+
+/* A head-to-head's running count (#433), a card of its own under the Finishes card:
+   a line an event up or down from level, on the chart's axis of events evenly spaced
+   and with its year marks. The plot keeps a 30px band clear above and under the
+   data, where the two pilots are named in the right corners. The scale is
+   symmetric, so level is the middle of the data, on a solid rule. */
+.count-chart {{ margin-top: 0.9rem; }}
+.count-plot {{
+  position: relative; height: 200px;
+  border-left: 1px solid var(--text-mute); border-bottom: 1px solid var(--text-mute);
+}}
+.count-data {{ position: absolute; left: 0; right: 0; top: 30px; bottom: 30px; }}
+.count-data::before {{
+  content: ""; position: absolute; left: 0; right: 0; top: 50%;
+  border-top: 1px solid var(--text-mute);
+}}
+.count-data svg {{ position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }}
+.count-line {{
+  fill: none; stroke: var(--text); stroke-width: 1.5; stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}}
+.count-data i {{
+  position: absolute; right: calc(100% + 0.6rem); transform: translateY(-50%);
+  white-space: nowrap; font-style: normal; font-size: 12px; color: var(--text-mute);
+  font-variant-numeric: tabular-nums;
+}}
+.count-top {{ top: 0; }}
+.count-level {{ top: 50%; }}
+.count-foot {{ top: 100%; }}
+.count-who {{
+  position: absolute; right: 0.6rem; display: inline-flex; align-items: center; gap: 0.4rem;
+  font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap;
+}}
+.count-who.first {{ top: 6px; }}
+.count-who.second {{ bottom: 6px; }}
 
 /* On a narrow screen the panel goes under the chart, as a graph's does. */
 @media (max-width: {GRAPH_STACK_PX}px) {{
@@ -1107,9 +1147,10 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   /* Room at the right for the ring round the newest dot, which is selected first
      and stands at the plot's edge: the block the card is set in cuts off what
      runs past it. */
-  .fin-chart {{ padding-left: 3.9rem; padding-right: 10px; }}
+  .fin-chart, .count-chart {{ padding-left: 3.9rem; padding-right: 10px; }}
   .fin-ytitle {{ margin-left: -3.9rem; }}
   .fin-plot {{ height: 220px; }}
+  .count-plot {{ height: 160px; }}
   .fin-dot {{ --d: 9px; }}
 }}
 

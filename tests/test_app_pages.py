@@ -36,6 +36,9 @@ from graph7ph.app import (
     _pair_years_card,
     _pilot_descriptor,
     _pilot_tiles,
+    _running_count,
+    _running_count_card,
+    _shared_events,
     _share_list,
     _specialisation_card,
     _trend_figure,
@@ -1043,6 +1046,107 @@ def test_every_class_the_head_to_head_emits_is_one_the_stylesheet_draws():
         assert f".{name}" in css, name
 
 
+# --- The running count at shared events (issue #433) ---
+
+
+def test_the_running_count_moves_up_where_the_first_finished_ahead_and_down_where_the_second():
+    # Worked by hand, oldest first: Ann ahead (up), Bob ahead (down), level (flat),
+    # Bob with no finish (flat), Ann ahead (up), then Bob ahead twice (down, down).
+    places = [(1, 2), (3, 2), (2, 2), (1, None), (1, 5), (4, 1), (6, 2)]
+
+    count = _running_count(_shared_events(_met(*places)))
+
+    assert count == [1, 0, 0, 0, 1, 0, -1]
+    # It ends at the middle box's two counts less each other: 2 ahead, 3 behind.
+    assert _middle(_h2h(*places)[0])["ends"] == ("2", "3")
+
+
+def _count_card(*places, pilots=_PAIR) -> str:
+    """The running count card of Ann's head-to-head with Bob over ``places``."""
+    return _running_count_card(_shared_events(_met(*places)), (pilots[0][1], pilots[1][1]))
+
+
+def _scale(card: str) -> list[str]:
+    return re.findall(r"<i class='count-[a-z]+'>(.*?)</i>", card)
+
+
+def test_the_running_count_card_is_titled_named_in_its_corners_and_says_where_it_ends():
+    from graph7ph import palette
+
+    card = _count_card((2, 1), (3, 1), (1, 2), (4, 1), (1, 2))
+
+    assert "<div class='t-result-title'>Running count at shared events</div>" in card
+    assert "href='#faq-head-to-head'>How this is measured</a>" in card
+    assert "<div class='fin-ytitle'>Events ahead</div>" in card
+    assert "<div class='fin-xtitle'>Shared events, oldest to newest</div>" in card
+    # The first pilot at the top right, the second at the bottom, each by their hue.
+    first, second = re.findall(r"<div class='count-who (\w+)'>(.*?)</div>", card)
+    assert first[0] == "first" and _text(first[1]) == "Ann Q ahead"
+    assert f"background:{palette.CATEGORICAL[0]}" in first[1]
+    assert second[0] == "second" and _text(second[1]) == "Bob R ahead"
+    assert f"background:{palette.CATEGORICAL[1]}" in second[1]
+    # The plot is an image whose label says where the count ends: -1, -2, -1, -2, -1.
+    plot = _attributes(re.search(r"<svg[^>]*>", card)[0])
+    assert plot["role"] == "img"
+    assert plot["aria-label"] == "Running count over 5 shared events: Bob R 1 ahead"
+    assert "Ann Q 1 ahead" in _count_card((1, 2), (1, 2), (2, 1))
+    assert "3 shared events: level" in _count_card((1, 2), (2, 1), (3, 3))
+    # No sentence explains the card: its head is its title and the link alone.
+    assert "t-caption" not in card and "class='caption'" not in card
+
+
+@pytest.mark.parametrize("places, scale", [
+    # Furthest from level is 2, below it: +2 at either end.
+    ([(2, 1), (3, 1), (1, 2), (4, 1), (1, 2)], ["+2", "Level", "+2"]),
+    # Furthest is 3, above it.
+    ([(1, 2), (1, 2), (1, 2), (2, 1)], ["+3", "Level", "+3"]),
+    # Never off level: the scale is 1 either way.
+    ([(1, 1), (None, 2), (3, 3)], ["+1", "Level", "+1"]),
+])
+def test_the_running_counts_scale_reaches_as_far_as_the_count_either_way(places, scale):
+    assert _scale(_count_card(*places)) == scale
+
+
+@pytest.mark.parametrize("pilots, records", [
+    ("under three", _met((1, 2), (2, 1))),
+    ("never met", (_season((1, 9)), [_deck(event="Elsewhere")])),
+])
+def test_a_pair_under_three_shared_events_or_who_never_met_has_no_running_count(
+        pilots, records):
+    assert _running_count_card(_shared_events(records), ("Ann Q", "Bob R")) == ""
+
+
+def test_the_running_counts_year_marks_are_the_finishes_charts_for_the_same_pair():
+    # Twelve events a month apart from November 2024: 2024 has two (under a tenth of
+    # twelve is under 1.2, so two are named), 2025 ten.
+    def record(side: int) -> list[PilotDeck]:
+        return [_deck(event=f"E{i}", deck_id=f"{side}{i}", placement=1 + (i + side) % 3,
+                      field_size=9, date=datetime(2024, 11, 1) + timedelta(days=31 * i))
+                for i in range(12)][::-1]
+    records = (record(0), record(1))
+    _, finishes = _head_to_head(_PAIR, records, (_leaderboard_box(None, 169, (0, 0)),) * 2)
+    count = _running_count_card(_shared_events(records), ("Ann Q", "Bob R"))
+
+    def marks(markup: str) -> list[str]:
+        return re.findall(r"<span class='fin-(?:rule|tick|year)'[^>]*>[^<]*</span>", markup)
+
+    assert marks(count) == marks(finishes)
+    assert [_text(m) for m in marks(count) if "fin-year" in m] == ["2024", "2025"]
+    assert "style='--n:12'" in count
+
+
+def test_every_class_the_running_count_emits_is_one_the_stylesheet_draws():
+    from graph7ph import theme
+
+    css = theme.build_css()
+    markup = _count_card((1, 2), (2, 1), (1, None), (3, 2))
+    classes = {name for group in re.findall(r"class='([^']+)'", markup)
+               for name in group.split()}
+    assert {"count-chart", "count-plot", "count-who", "count-line"} <= classes
+    for name in classes:
+        assert f".{name}" in css, name
+
+
 @pytest.fixture(scope="module")
 def live_demo(live_graph):
     """The app built over the real record (it skips with :func:`live_graph`)."""
@@ -1076,7 +1180,7 @@ def test_each_pilots_box_in_a_head_to_head_is_the_box_of_their_own_page(live_gra
     pair = min((a, b) for (a, b), met in _shared_on_record(live_graph).items()
                if len(met) >= 3 and (a in standing) != (b in standing))
 
-    _, _, head, _ = _drawn(live_demo, "draw_head_to_head_view", *pair)
+    _, _, head, *_ = _drawn(live_demo, "draw_head_to_head_view", *pair)
     shown = {}
     for pilot in pair:
         own, *_ = _drawn(live_demo, "draw_pilots", "pilot_overview", pilot)
@@ -1098,12 +1202,30 @@ def test_a_pair_who_share_an_event_see_it_even_where_a_finish_is_missing(live_gr
     misread = sorted(pair for pair, met in shared.items() if len(met) <= 2 and not all(met))
     assert len(misread) > 40
     for pair in misread[:12] + misread[-12:]:
-        _, _, head, card = _drawn(live_demo, "draw_head_to_head_view", *pair)
+        _, _, head, card, _, count = _drawn(live_demo, "draw_head_to_head_view", *pair)
+        assert count == "", pair
         said = _text(card)
         assert "never met" not in said and "share only" not in said, pair
         assert said.startswith("Finishes at shared events How this is measured "
                                f"{len(shared[pair])} shared event"), (pair, said)
         assert head.count("<div class='tile lead'>") == 2, pair
+
+
+def test_a_pair_with_three_shared_events_or_more_is_drawn_with_its_running_count(
+        live_graph, live_demo):
+    # Issue #433: from three shared events the view's third card is the running
+    # count, ending where the middle box's two counts less each other put it.
+    shared = _shared_on_record(live_graph)
+    draw = next(dep.fn for dep in live_demo.fns.values()
+                if getattr(dep.fn, "__name__", "") == "draw_head_to_head_view")
+    for pair in sorted(pair for pair, met in shared.items() if len(met) >= 3)[:20]:
+        *_, head, _, counted, count = draw(*pair)
+        assert counted["visible"], pair
+        said = _attributes(re.search(r"<svg[^>]*>", count["value"])[0])["aria-label"]
+        ahead, behind = (int(end.replace(",", "")) for end in _middle(head["value"])["ends"])
+        assert said.startswith(f"Running count over {len(shared[pair])} shared events: "), pair
+        assert said.endswith("level" if ahead == behind else f" {abs(ahead - behind)} ahead"), (
+            pair, said)
 
 
 def _every_pilot(conn):

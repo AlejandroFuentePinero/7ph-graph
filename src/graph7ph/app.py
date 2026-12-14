@@ -597,6 +597,7 @@ _HOW_MEASURED = {
     "Finishes": "faq-pilot-page",
     "Specialisation": "faq-affinity",
     "Finishes at shared events": "faq-head-to-head",
+    "Running count at shared events": "faq-head-to-head",
     # No chart, and the one table with a score and a range to explain (issue #417).
     "Standings": "faq-race",
 }
@@ -865,19 +866,16 @@ def _event_facts(deck: PilotDeck, pages: Pages, *, shown: bool = True,
     )
 
 
-def _finishes_frame(years_of: list[int], unplaced: bool, plotted: str, x_title: str,
-                    key: str, facts: str) -> str:
-    """What a Finishes chart is drawn in, the pilot's (:func:`_finishes_chart`) and a
-    head-to-head's (:func:`_pair_chart`) alike, so the two cannot drift apart: the
-    plot's lines and year marks round ``plotted``, the axis titles, the ``key``, and
-    the panel of ``facts`` with the steps, the newest selected. ``years_of`` is each
-    event's year, oldest first, and ``unplaced`` whether any dot is on the row of
-    no finish."""
-    n = len(years_of)
-    # A year's run of events: a rule and a tick where each later year starts, and
-    # its name under the middle of its run. A year whose run is under a tenth of
-    # the axis is marked by its rule alone, since its name ran into its neighbour's
-    # at phone width (as #335 found for the pair timeline).
+def _year_marks(years_of: list[int]) -> tuple[str, str]:
+    """The year marks of a chart of events evenly spaced, ``years_of`` each event's
+    year, oldest first: the rules and ticks for its plot, and the years' names for
+    under it. One place for the Finishes charts and the running count (#433), so
+    their marks cannot drift apart.
+
+    A year's run of events: a rule and a tick where each later year starts, and its
+    name under the middle of its run. A year whose run is under a tenth of the axis
+    is marked by its rule alone, since its name ran into its neighbour's at phone
+    width (as #335 found for the pair timeline)."""
     runs: dict[int, list[int]] = {}
     for at, year in enumerate(years_of):
         runs.setdefault(year, []).append(at)
@@ -887,7 +885,20 @@ def _finishes_frame(years_of: list[int], unplaced: bool, plotted: str, x_title: 
         for run in list(runs.values())[1:])
     years = "".join(
         f"<span class='fin-year' style='--at:{(run[0] + run[-1] + 1) / 2:g}'>{year}</span>"
-        for year, run in runs.items() if len(run) >= n / 10)
+        for year, run in runs.items() if len(run) >= len(years_of) / 10)
+    return starts, years
+
+
+def _finishes_frame(years_of: list[int], unplaced: bool, plotted: str, x_title: str,
+                    key: str, facts: str) -> str:
+    """What a Finishes chart is drawn in, the pilot's (:func:`_finishes_chart`) and a
+    head-to-head's (:func:`_pair_chart`) alike, so the two cannot drift apart: the
+    plot's lines and year marks round ``plotted``, the axis titles, the ``key``, and
+    the panel of ``facts`` with the steps, the newest selected. ``years_of`` is each
+    event's year, oldest first, and ``unplaced`` whether any dot is on the row of
+    no finish."""
+    n = len(years_of)
+    starts, years = _year_marks(years_of)
 
     def line(score: float, label: str = "") -> str:
         named = f"<i>{label}</i>" if label else ""
@@ -1389,6 +1400,76 @@ def _pair_chart(meetings: list[_SharedEvent], names: tuple[str, str], labels: tu
         "Shared events, oldest to newest", key,
         "".join(_meeting_facts(at, m, names, pages, shown=at == n - 1)
                 for at, m in enumerate(meetings)))
+
+
+def _running_count(meetings: list[_SharedEvent]) -> list[int]:
+    """The running count of a head-to-head (issue #433): after each shared event,
+    oldest first, how many events the first pilot is ahead of the second.
+
+    It moves once an event, by the middle box's rules (:func:`_pair_head`): up one
+    where the first finished ahead, down one where the second did, and not at all
+    where the two are level or either has no finish. So it ends at the middle box's
+    two counts less each other."""
+    count, counts = 0, []
+    for meeting in meetings:
+        first, second = (deck.placement for deck in meeting.decks)
+        if first is not None and second is not None:
+            count += (first < second) - (first > second)
+        counts.append(count)
+    return counts
+
+
+def _running_count_card(meetings: list[_SharedEvent], labels: tuple[str, str]) -> str:
+    """A head-to-head's second card (issue #433): the running count
+    (:func:`_running_count`) as a line over the shared events, to see whether the pair
+    turned and when. Empty under :data:`_FINISHES_CHART_FLOOR` shared events.
+
+    The events are evenly spaced, each a step at the middle of its column, under the
+    Finishes chart's year marks (:func:`_year_marks`). The scale is symmetric, the
+    furthest the count goes from level (at least 1) at the top and at the foot. The
+    ground between the line and level is in the first pilot's hue above it and the
+    second's below, and each is named in a right corner of the plot, the first at
+    the top, in a band the line never enters. Each step is one real result, so the
+    count takes no floor (ADR 0013). Nothing on it is clicked.
+    """
+    n = len(meetings)
+    if n < _FINISHES_CHART_FLOOR:
+        return ""
+    counts = _running_count(meetings)
+    top = max(1, *(abs(count) for count in counts))
+    # Drawn on a box ``n`` wide and ``2 * top`` high, level across its middle.
+    line = " ".join(f"{x:g},{top - count:g}" for x, count in (
+        (0, 0), *((at + 0.5, count) for at, count in enumerate(counts)), (n, counts[-1])))
+    ground = f"{line} {n},{top} 0,{top}"
+    end = counts[-1]
+    said = html.escape(
+        f"Running count over {n:,} shared events: "
+        + (f"{labels[0 if end > 0 else 1]} {abs(end):,} ahead" if end else "level"),
+        quote=True)
+    halves = "".join(
+        f"<clipPath id='count-{side}'><rect x='0' y='{y}' width='{n}' height='{top}'/>"
+        "</clipPath>" for side, y in (("first", 0), ("second", top)))
+    fills = "".join(
+        f"<polygon points='{ground}' fill='{hue}' fill-opacity='0.35' "
+        f"clip-path='url(#count-{side})'/>"
+        for side, hue in zip(("first", "second"), _PAIR_HUES))
+    plot = (f"<svg viewBox='0 0 {n} {2 * top}' preserveAspectRatio='none' role='img' "
+            f"aria-label='{said}'><defs>{halves}</defs>{fills}"
+            f"<polyline class='count-line' points='{line}'/></svg>")
+    scale = (f"<i class='count-top'>+{top:,}</i><i class='count-level'>Level</i>"
+             f"<i class='count-foot'>+{top:,}</i>")
+    names = "".join(
+        f"<div class='count-who {side}'>{_swatch(_PAIR_HUES[at])}"
+        f"{html.escape(labels[at])} ahead</div>"
+        for at, side in enumerate(("first", "second")))
+    starts, years = _year_marks([meeting.date.year for meeting in meetings])
+    return (
+        _chart_heading("Running count at shared events")
+        + f"<div class='count-chart' style='--n:{n}'>"
+        "<div class='fin-ytitle'>Events ahead</div>"
+        f"<div class='count-plot'>{starts}<div class='count-data'>{plot}{scale}</div>"
+        f"{names}</div><div class='fin-years'>{years}</div>"
+        "<div class='fin-xtitle'>Shared events, oldest to newest</div></div>")
 
 
 def _adoption_tiles(adoption: Series, this_year: str) -> list[parts.Tile]:
@@ -2584,7 +2665,8 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
     (
         "faq-head-to-head",
         "Pilots",
-        'On a "Head-to-head", how is "Finishes at shared events" built?',
+        'On a "Head-to-head", how are "Finishes at shared events" and '
+        '"Running count at shared events" built?',
         "A shared event is an event both pilots entered, whether or not either has a "
         "finish there. A pair with three shared events or more gets a chart; with one "
         "or two, each event's facts are written out instead.\n\n"
@@ -2604,6 +2686,15 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "and is the share of them where the first pilot named finished ahead of the "
         "second. A level finish counts for neither, so the two counts at the "
         "ends of its bar can add up to less than the events it is of.\n\n"
+        "A pair with three shared events or more also gets the running count: a line "
+        "over the same shared events, in the same order. It starts at level and moves "
+        "once an event, by the box's own rules: up one where the first pilot named "
+        "finished ahead of the second, down one where the second finished ahead, and "
+        "not at all where their finishes are level or either has no finish. So it "
+        "ends at the box's two counts less each other: 5 events ahead and 3 behind "
+        "end at 2 ahead. The top and the foot of its scale are the furthest the count "
+        "reaches from level, either way. A year mark is where that year's shared events "
+        "start, each event in the year its first deck was registered.\n\n"
         "A finish reads like 3 / 24: the placement, then the field it was ranked "
         "against. That second number is the field, not a headcount, and at a teams event "
         "it counts teams (see the finish question above). Placements can be shared, by a "
@@ -4962,17 +5053,21 @@ def build_app(artifact: Path) -> gr.Blocks:
                             js_on_load=theme.specialisation_js(_FINISHES_HUES))
 
             # Head-to-head: two pilots, the second required (#422): the subject line,
-            # a head of the two pilots' boxes and one card of the events both entered.
+            # a head of the two pilots' boxes, a card of the events both entered and,
+            # from three of them, a card of the running count (#433).
             with gr.Group(
                 visible=h2h_default, elem_classes="view-body", elem_id="pilot-head-to-head",
             ) as g_pilot_head_to_head:
                 h2h_subject = gr.HTML(visible=False, padding=True)
                 with gr.Group(visible=False, elem_classes="results-stack") as h2h_results:
-                    h2h_head = gr.HTML(visible=False, padding=False)
+                    h2h_head = gr.HTML(visible=False, padding=False, elem_classes="pair-head")
                     # The card's own script answers a click on a dot or on a step
                     # (`theme.HEAD_TO_HEAD_JS`), so a selection asks the app nothing.
                     with gr.Group(elem_classes="insight-card"):
                         h2h_out = gr.HTML(padding=False, js_on_load=theme.HEAD_TO_HEAD_JS)
+                    # Nothing on it is clicked, so it takes no script.
+                    with gr.Group(elem_classes="insight-card", visible=False) as h2h_count_card:
+                        h2h_count = gr.HTML(padding=False)
 
             def leaderboard_box(p: str) -> parts.Lead:
                 # A pilot's box on the player leaderboard (#412), read off the
@@ -5013,21 +5108,26 @@ def build_app(artifact: Path) -> gr.Blocks:
                 # One Draw draws the pair (#422). A missing pair keeps the stack
                 # hidden; the same pilot twice shows the stack with one message and
                 # no subject line; any other pair is named once above its head and
-                # its card. A pair who never met have no head.
+                # its card. A pair who never met have no head. The running count
+                # (#433) is drawn only for a pair the Finishes card charts.
                 hide = gr.update(visible=False)
                 if not a or not b:
-                    return hide, hide, hide, gr.update()
+                    return hide, hide, hide, gr.update(), hide, gr.update()
                 if a == b:
                     return (hide, gr.update(visible=True), hide, gr.update(
-                        value=_state_message("Pick two different pilots to compare.")))
+                        value=_state_message("Pick two different pilots to compare.")),
+                        hide, gr.update())
                 conn = ladybug.Connection(db)
+                labels = (pilot_labels[a], pilot_labels[b])
+                records = (pilot_record(conn, a), pilot_record(conn, b))
                 head, card = _head_to_head(
-                    ((a, pilot_labels[a]), (b, pilot_labels[b])),
-                    (pilot_record(conn, a), pilot_record(conn, b)),
+                    ((a, labels[0]), (b, labels[1])), records,
                     (leaderboard_box(a), leaderboard_box(b)), pages, majors)
-                subject = _subject_line("Head-to-head", pilot_labels[a], pilot_labels[b])
+                count = _running_count_card(_shared_events(records), labels)
+                subject = _subject_line("Head-to-head", *labels)
                 return (gr.update(value=subject, visible=True), gr.update(visible=True),
-                        gr.update(value=head, visible=bool(head)), gr.update(value=card))
+                        gr.update(value=head, visible=bool(head)), gr.update(value=card),
+                        gr.update(visible=bool(count)), gr.update(value=count))
 
             po_outputs = [po_head, po_results, po_finishes_out, po_spec_card, po_spec_out]
 
@@ -5086,7 +5186,8 @@ def build_app(artifact: Path) -> gr.Blocks:
             h2h_pilot_b.change(pilots_drawing, **pilots_drawing_io)
             _draw_with_progress(
                 h2h_go, draw_head_to_head_view, inputs=[pilot, h2h_pilot_b],
-                outputs=[h2h_subject, h2h_results, h2h_head, h2h_out],
+                outputs=[h2h_subject, h2h_results, h2h_head, h2h_out,
+                         h2h_count_card, h2h_count],
             ).then(fn=None, js=theme.into_view_js("pilot-head-to-head"))
 
         # The race sits after Pilots and asks the question that tab cannot: not how one
