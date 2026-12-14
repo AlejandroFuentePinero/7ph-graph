@@ -32,7 +32,17 @@ Each variant gives the answer a different home:
                   tag under each name. Past eight archetypes, those played once
                   share the last lane
 
-Under b and c the Finishes key names its hues and counts nothing, since the card
+  d      Specialisation  after the owner's first look (2026-12-14): a is too empty,
+                  the card should be about specialisation and mastery, and grey says
+                  very little. So b's strip, with a hue for each of the eight most
+                  played (the chart's dots take the same eight), and under it a row
+                  for every archetype played three times or more: its events and
+                  their share, the top 8s with it, the best finish with it, and where
+                  the pilot stands among everyone who has played it, when that is in
+                  the first three. Broad classes are labelled bars, where a bar's
+                  length is the only thing its colour has to say
+
+Under b, c and d the Finishes key names its hues and counts nothing, since the card
 under it does. Under every variant a pilot with one or two events gets no card: the
 event blocks of the Finishes card already name each archetype.
 
@@ -61,11 +71,21 @@ from pathlib import Path
 from graph7ph import numfmt, palette, parts, theme, trends
 from graph7ph.db import open_for_reading, rows
 
-VARIANTS = [("today", "Today"), ("a", "Key"), ("b", "Strips"), ("c", "Lanes")]
+VARIANTS = [("today", "Today"), ("a", "Key"), ("b", "Strips"), ("c", "Lanes"),
+            ("d", "Specialisation")]
 
 # The Finishes card's own two numbers (`app._FINISHES_CHART_FLOOR`, `_FINISHES_HUES`).
 CHART_FLOOR = 3
 HUES = 5
+
+# Variant d gives a hue to this many archetypes, the whole of the chart palette, and a
+# row to an archetype played this many times, the floor the chart and the head's
+# boxes have. A pilot's standing among an archetype's pilots is stated when the
+# archetype has this many pilots on record and the pilot is in the first few.
+WIDE_HUES = len(palette.CATEGORICAL)
+ROW_FLOOR = 3
+STANDING_PILOTS = 10
+STANDING_TOP = 3
 
 # Variant c gives every archetype a lane up to this many, and past it folds the
 # archetypes played once into one.
@@ -102,7 +122,14 @@ def _field(conn) -> dict:
         board = trends.run_series(conn, trends.PlayerLeaderboard())
         finishes, _, anchor = trends._major_finishes(conn)
         line = trends._months_before(anchor, trends.RACE_RECENCY_MONTHS)
+        with_it: dict[str, Counter] = {}
+        for name, who, events in rows(conn.execute(
+            """MATCH (p:Pilot)<-[:PILOTED_BY]-(d:Deck)-[:PLAYED_AT]->(e:Event),
+                     (d)-[:HAS_ARCHETYPE {isPrimary: true}]->(a:Archetype)
+               RETURN a.name, p.pilot, count(DISTINCT e)""")):
+            with_it.setdefault(name, Counter())[who] = events
         _FIELD.update(
+            with_it=with_it,
             events=next(iter(rows(conn.execute("MATCH (e:Event) RETURN count(e)"))))[0],
             board={cell.pilot: cell for cell in board.cells},
             held={pilot: (len(majors), sum(1 for date, _ in majors if date > line))
@@ -213,11 +240,12 @@ class Played:
     counts: Counter                  # events by archetype
     ranked: list[str]                # archetypes, the most played first, then by name
     hue: dict[str, str]              # the chart's hue for the five most played
+    wide: dict[str, str]             # d's hue for the eight most played
     classes: Counter                 # events by broad class
     of: dict[str, list[str]]         # an archetype's broad classes, the most played first
 
-    def colour(self, name: str) -> str:
-        return self.hue.get(name, NEUTRAL)
+    def colour(self, name: str, wide: bool = False) -> str:
+        return (self.wide if wide else self.hue).get(name, NEUTRAL)
 
     def width(self) -> str:
         app = _app()
@@ -240,7 +268,7 @@ def _played(conn, pilot: str, record) -> Played:
             under.setdefault(deck.archetype, Counter())[klass[deck.deck_id]] += 1
     of = {name: sorted(found, key=lambda k: (-found[k], k)) for name, found in under.items()}
     return Played(decks, counts, ranked, dict(zip(ranked[:HUES], palette.CATEGORICAL)),
-                  classes, of)
+                  dict(zip(ranked[:WIDE_HUES], palette.CATEGORICAL)), classes, of)
 
 
 def _swatch(colour: str) -> str:
@@ -282,17 +310,20 @@ def _key_full(played: Played, pages, majors) -> str:
     )
 
 
-def _key_bare(played: Played, majors) -> str:
-    """Under b and c: the hues named and nothing counted, since the card under the
-    chart counts."""
+def _key_bare(played: Played, majors, wide: bool = False) -> str:
+    """Under b, c and d: the hues named and nothing counted, since the card under
+    the chart counts. Under d grey says what it is where it can: played once."""
     app = _app()
+    hues = played.wide if wide else played.hue
     chips = "".join(
         f"<span class='key-chip'>{_swatch(colour)}{html.escape(name)}</span>"
-        for name, colour in played.hue.items())
-    others = len(played.ranked) - len(played.hue)
-    if others:
+        for name, colour in hues.items())
+    rest = played.ranked[len(hues):]
+    if rest:
+        once = wide and all(played.counts[name] == 1 for name in rest)
         chips += (f"<span class='key-chip'>{_swatch(NEUTRAL)}"
-                  f"{app._counted(others, 'other archetype')}</span>")
+                  + (f"{len(rest):,} more, each played once" if once
+                     else app._counted(len(rest), 'other archetype')) + "</span>")
     return f"<div class='key-chips fin-key'>{chips}{_major_chip(played, majors)}</div>"
 
 
@@ -316,7 +347,8 @@ def finishes(conn, pilot: str, record, pages, majors) -> str:
                 mark, mark.replace(" title=", f" data-arch='{index[deck.archetype]}' title="))
     keys = (_shown("today", f"{opened}{key}</div>")
             + _shown("a", _key_full(played, pages, majors))
-            + _shown("b c", _key_bare(played, majors)))
+            + _shown("b c", _key_bare(played, majors))
+            + _shown("d", _key_bare(played, majors, wide=True)))
     return (app._chart_heading("Finishes") + before + keys
             + "</div><aside class='fin-panel'>" + after)
 
@@ -402,6 +434,86 @@ def _lanes(played: Played, pages) -> str:
     )
 
 
+# --- d: how far one archetype goes, and how it went ------------------------------------
+
+
+def _standing(conn, pilot: str, name: str) -> str:
+    """Where the pilot stands among everyone on record with an archetype, by events
+    with it: said only for the first few, of an archetype with enough pilots. A
+    ranking never shows its foot."""
+    with_it = _field(conn)["with_it"].get(name, Counter())
+    mine = with_it[pilot]
+    ahead = sum(1 for events in with_it.values() if events > mine)
+    if len(with_it) < STANDING_PILOTS or ahead >= STANDING_TOP:
+        return ""
+    level = sum(1 for events in with_it.values() if events == mine) > 1
+    place = ("Level for most" if level else "Most") if not ahead else f"{_ordinal(ahead + 1)} most"
+    return f"{place} events <i>of {len(with_it):,} pilots</i>"
+
+
+def _mastery(conn, pilot: str, played: Played, pages) -> str:
+    n = len(played.decks)
+    strip = "".join(
+        f"<span class='p395-seg' style='--w:{played.counts[name]};"
+        f"--c:{played.colour(name, wide=True)}' title='"
+        + html.escape(f"{name}, {played.counts[name]:,} of {n:,} events", quote=True)
+        + "'></span>" for name in played.ranked)
+
+    def named(name: str) -> str:
+        return (f"{_swatch(played.colour(name, wide=True))}"
+                f"<span>{pages.named('archetype', name)}</span>")
+
+    rows_ = ""
+    deep = [name for name in played.ranked if played.counts[name] >= ROW_FLOOR]
+    for name in deep:
+        with_it = [deck for deck in played.decks if deck.archetype == name]
+        placed = [deck for deck in with_it if deck.placement is not None]
+        cuts = sum(1 for deck in placed if deck.placement <= 8)
+        if placed:
+            lowest = min(deck.placement for deck in placed)
+            at_best = [deck for deck in placed if deck.placement == lowest]
+            ours = all(deck.placement_imputed is not None for deck in at_best)
+            best = (_ordinal(lowest) + (numfmt.IMPUTED_MARK if ours else "") + " <i>"
+                    + ("once" if len(at_best) == 1 else f"{len(at_best)} times") + "</i>")
+        else:
+            best = "<i>No finish on record</i>"
+        events = len(with_it)
+        rows_ += (
+            "<div class='p395-mrow'>"
+            f"<span class='p395-mname'>{named(name)}</span>"
+            f"<span data-l='Events'>{events:,} <i>({round(events / n * 100)}%)</i></span>"
+            f"<span data-l='Top 8s'>{cuts:,} <i>({round(cuts / events * 100)}%)</i></span>"
+            f"<span data-l='Best finish'>{best}</span>"
+            f"<span data-l='Among its pilots'>{_standing(conn, pilot, name)}</span></div>")
+    table = (
+        "<div class='p395-mast'><div class='p395-mrow head'><span>Archetype</span>"
+        "<span>Events</span><span>Top 8s</span><span>Best finish</span>"
+        f"<span>Among its pilots</span></div>{rows_}</div>") if deep else ""
+    rest = [name for name in played.ranked if name not in deep]
+    also = (
+        f"<div class='p395-eyebrow'>{'Also played' if deep else 'Archetypes'}</div>"
+        "<div class='key-chips p395-under'>" + "".join(
+            f"<span class='key-chip'>{named(name)[:-len('</span>')]}"
+            f" ({played.counts[name]:,})</span></span>" for name in rest)
+        + "</div>") if rest else ""
+
+    classes = sorted(played.classes, key=lambda k: (-played.classes[k], k))
+    bars = "".join(
+        f"<span>{html.escape(k)}</span>"
+        f"<span class='p395-cbar'><i style='--w:{played.classes[k] / n:.4f}'></i></span>"
+        f"<span>{played.classes[k]:,}</span>" for k in classes)
+    return (
+        "<div class='insight-card'>"
+        + parts.card_head("Specialisation", parts.caption(f"{played.width()}."))
+        + f"<div class='p395-strip' role='img' aria-label='Events by archetype'>{strip}</div>"
+        "<div class='p395-split'>"
+        f"<div>{table}{also}</div>"
+        "<div><div class='p395-eyebrow'>Broad class</div>"
+        f"<div class='p395-cbars'>{bars}</div></div>"
+        "</div></div>"
+    )
+
+
 def cards(conn, pilot: str, record, pages) -> str:
     """The cards b and c put under the Finishes card, the stylesheet showing one. A
     pilot with one or two events gets none."""
@@ -409,7 +521,8 @@ def cards(conn, pilot: str, record, pages) -> str:
         return ""
     played = _played(conn, pilot, record)
     return (_shown("b", _strips(played, pages), card=True)
-            + _shown("c", _lanes(played, pages), card=True))
+            + _shown("c", _lanes(played, pages), card=True)
+            + _shown("d", _mastery(conn, pilot, played, pages), card=True))
 
 
 # --- what is bolted onto the page -----------------------------------------------------
@@ -531,6 +644,62 @@ def _page_css() -> str:
 @media (max-width: 760px) {{
   .p395-lanes {{ grid-template-columns: 6.2rem minmax(0, 1fr) auto; column-gap: 0.6rem; }}
   .p395-lane-name {{ font-size: 13px; overflow-wrap: anywhere; }}
+}}
+
+/* d: the chart's dots take the eight hues the strip has, by the place each dot's
+   archetype holds among the pilot's own. */
+html[data-p395="d"] .fin-dot[data-arch="0"] {{ --c: #3987e5 !important; }}
+html[data-p395="d"] .fin-dot[data-arch="1"] {{ --c: #d95926 !important; }}
+html[data-p395="d"] .fin-dot[data-arch="2"] {{ --c: #199e70 !important; }}
+html[data-p395="d"] .fin-dot[data-arch="3"] {{ --c: #c98500 !important; }}
+html[data-p395="d"] .fin-dot[data-arch="4"] {{ --c: #d55181 !important; }}
+html[data-p395="d"] .fin-dot[data-arch="5"] {{ --c: #008300 !important; }}
+html[data-p395="d"] .fin-dot[data-arch="6"] {{ --c: #9085e9 !important; }}
+html[data-p395="d"] .fin-dot[data-arch="7"] {{ --c: #e66767 !important; }}
+.p395-d .p395-strip {{ margin-top: 1rem; }}
+.p395-split {{
+  display: grid; grid-template-columns: minmax(0, 1fr) 17rem; gap: 0 2.5rem;
+  margin-top: 1.1rem; align-items: start;
+}}
+.p395-split .p395-eyebrow {{ margin: 0 0 0.5rem; }}
+.p395-mast + .p395-eyebrow {{ margin-top: 1.1rem; }}
+.p395-mrow {{
+  display: grid; align-items: baseline; column-gap: 1rem; padding: 0.5rem 0;
+  grid-template-columns: minmax(7rem, 1.3fr) 5.5rem 5.5rem 7rem minmax(0, 1.5fr);
+  border-top: 1px solid var(--border); font-size: 14px; color: var(--text);
+  font-variant-numeric: tabular-nums;
+}}
+.p395-mrow span {{ color: var(--text); min-width: 0; }}
+.p395-mrow i {{ font-style: normal; color: var(--text-mute); }}
+.p395-mrow.head {{ border-top: 0; padding: 0 0 0.4rem; }}
+.p395-mrow.head span {{
+  font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--text-mute);
+}}
+.p395-mname {{ display: inline-flex; align-items: center; gap: 0.5rem; }}
+.p395-cbars {{
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.5rem 0.7rem;
+  align-items: center; font-size: 13px;
+}}
+.p395-cbars > span {{ color: var(--text-dim); font-variant-numeric: tabular-nums; }}
+.p395-cbar {{ height: 10px; }}
+.p395-cbar i {{
+  display: block; height: 100%; width: calc(var(--w) * 100%); min-width: 2px;
+  border-radius: 2px; background: var(--text-mute);
+}}
+@media (max-width: 900px) {{
+  .p395-split {{ grid-template-columns: minmax(0, 1fr); gap: 1.25rem 0; }}
+}}
+@media (max-width: 760px) {{
+  .p395-mrow.head {{ display: none; }}
+  .p395-mrow {{ grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 0.35rem; }}
+  .p395-mrow:nth-child(2) {{ border-top: 0; padding-top: 0; }}
+  .p395-mname, .p395-mrow span[data-l='Among its pilots'] {{ grid-column: 1 / -1; }}
+  .p395-mrow span[data-l]:empty {{ display: none; }}
+  .p395-mrow span[data-l]:not([data-l='Among its pilots'])::before {{
+    content: attr(data-l); display: block; font-size: 11px; font-weight: 600;
+    letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-mute);
+  }}
 }}
 
 /* The pill: not part of any design. */
