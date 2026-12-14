@@ -311,7 +311,8 @@ def test_the_list_of_the_most_played_fits_a_phone(page):
     assert "CHANGE FROM 2025" in [header.upper() for header in read["headers"]]
     assert read["years"] == ["25", "26"] and read["apart"] > 0
     # Most played in 2026 first (372, 351, 61 and 40 decks), each beside its share of
-    # 2025's 2,096: 16, 238, 262 and none.
-    assert read["from"] == ["from 0.76%", "from 11.35%", "from 12.5%", "from 0%"]
+    # 2025's 2,096: 16, 238, 262 and none, which are 0.76%, 11.35% and 12.5%, written
+    # 0.76%, 11% and 13% (issue #399).
+    assert read["from"] == ["from 0.76%", "from 11%", "from 13%", "from 0%"]
     # The fixture does what it is for: at least one name is on two lines.
     assert max(read["name_lines"]) >= 2
