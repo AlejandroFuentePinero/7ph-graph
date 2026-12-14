@@ -4806,7 +4806,9 @@ def build_app(artifact: Path) -> gr.Blocks:
                             gr.update())  # PROTOTYPE #397
                 # PROTOTYPE #397: the variants' markup for this pair.
                 p397 = gr.update(value=prototype_397.cards(
-                    ladybug.Connection(db), a, b, pilot_labels, pages, majors))
+                    ladybug.Connection(db), a, b, pilot_labels, pages, majors,
+                    lambda p: _leaderboard_box(race_standing.get(p), len(race_standing),
+                                               held.get(p, (0, 0)))))
                 if a == b:
                     return (gr.update(visible=False), gr.update(visible=True),
                             gr.update(value=_state_message("Pick two different pilots to compare.")),

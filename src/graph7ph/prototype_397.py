@@ -17,18 +17,25 @@ Each variant leads with a different part of the question:
   grows the two things only the graph held: what each pilot played, and the way to
   each list. No graph. The timeline under it stays as it is, the one picture left.
 - ``b`` Finishes: leads with how each did. The pilot page's Finishes chart (#411)
-  with two dots an event, one a pilot, joined by a line. A dot, or the Older /
+  with two dots an event, one a pilot, on one vertical line. A dot, or the Older /
   Newer step, shows that event with both pilots' deck, finish and list in the panel.
   Under three shared events it is the facts alone, as on a pilot's page. The
   timeline goes: this is the same finishes on the same scale.
+  After the owner's look of 2026-12-14: a head over the card with each pilot's
+  player leaderboard box, as on a pilot's page, and between them how often the
+  first pilot finished higher than the second; and under the chart, on the same
+  columns, the gap between the two finishes at each event, up in the first
+  pilot's hue and down in the second's. Always the first pilot against the second.
 - ``c`` Tracks: everything on screen, nothing behind a click. One row an event,
   newest first, the first pilot's deck and finish on the left, the second's on the
   right, and between them one track from last to 1st holding both finishes. The
   timeline goes for the same reason.
 
-Rulings held in all three: both finishes are kept on their own scale and no gap is
-stated; nothing counts who finished higher; a finish is place / field with the
-imputed mark and its legend; a deck with no finish says so and is drawn at no bound.
+Rulings held in all three: both finishes are kept on their own scale; a finish is
+place / field with the imputed mark and its legend; a deck with no finish says so
+and is drawn at no bound. ``a`` and ``c`` count nothing between the two pilots.
+``b`` does, at the owner's ask of 2026-12-14, which reverses his ruling of
+2026-11-15 (no tally between two named pilots).
 
 How it is bolted on: ``app.py`` imports this module, gives the head-to-head view one
 more block for the variants' markup, and marks today's cards so the page can fold
@@ -58,8 +65,9 @@ CHART_FLOOR = 3
 # timeline takes them today.
 HUE_A, HUE_B = palette.CATEGORICAL[0], palette.CATEGORICAL[1]
 
-# Two finishes this close on the scale are drawn side by side, not one over the other.
-CLOSE = 0.045
+# Two finishes this close on the scale would be one dot over the other. They keep
+# their one vertical line, and each is drawn as a half: the first pilot's the left.
+CLOSE = 0.025
 
 
 def _app():
@@ -215,8 +223,8 @@ def _chart(meetings: list[Meeting], names: tuple[str, str], labels: tuple[str, s
             marks.append(
                 f"<span class='p397-join' style='--at:{at};--lo:{min(placed):.4f};"
                 f"--hi:{max(placed):.4f}'></span>")
-        # Level finishes (two team mates share a place), or two decks with no finish,
-        # would be one dot over the other: they stand side by side.
+        # Level finishes (two team mates share a place), two a place apart in a big
+        # field, or two decks with no finish: each dot is a half, on the one line.
         level = scores[0] == scores[1] or (
             len(placed) == 2 and abs(placed[0] - placed[1]) < CLOSE)
         major = m.event in majors
@@ -254,16 +262,44 @@ def _chart(meetings: list[Meeting], names: tuple[str, str], labels: tuple[str, s
     lines = (line(1, "1st") + line(0.75) + line(0.5, "Mid field") + line(0.25)
              + line(0, "Last")
              + ("<span class='fin-grid none'><i>No finish</i></span>" if unplaced else ""))
+    # The gap at each event both finished: the first pilot's share of the field
+    # beaten less the second's, as a bar off the level line.
+    bars = []
+    for at, m in enumerate(meetings):
+        mine, theirs = app._field_beaten(m.a), app._field_beaten(m.b)
+        if mine is None or theirs is None:
+            continue
+        gap = mine - theirs
+        side, colour = (("up", HUE_A) if gap > 0 else ("down", HUE_B) if gap < 0
+                        else ("even", theme.TOKENS['text-mute']))
+        said = html.escape(
+            f"{m.event}: {labels[0]} {app._finish_of(m.a)}, {labels[1]} {app._finish_of(m.b)}",
+            quote=True)
+        bars.append(
+            f"<button type='button' class='gap-bar {side}' data-at='{at}' title='{said}' "
+            f"aria-label='{said}' style='--at:{at};--gap:{abs(gap):.4f};--c:{colour}'></button>")
+
+    def whose(score: float, colour: str, label: str) -> str:
+        name = html.escape(label)
+        # The pilot's hue and "higher": a name ran past the gutter ("Brenna...").
+        return (f"<span class='fin-grid' style='--score:{score:g}'><i title='{name} higher'>"
+                f"{_swatch(colour)}higher</i></span>")
+
+    sides = (whose(1, HUE_A, labels[0])
+             + "<span class='fin-grid level' style='--score:0.5'><i>Level</i></span>"
+             + whose(0, HUE_B, labels[1]))
+    band = f"<span class='p397-band' style='--at:{n - 1}'></span>"
     held = sum(m.event in majors for m in meetings)
-    # The pilots' key is the subject line over the card: this one holds the mark
-    # that line cannot.
+    # The pilots' key is the head over the card: this one holds the mark it cannot.
     key = ("<span class='key-chip'><span class='key-dot major'></span>"
            f"Major event ({held:,})</span>" if held else "")
     return (
         f"<div class='finishes p397-fin' data-n='{n}'><div class='fin-chart' style='--n:{n}'>"
         "<div class='fin-ytitle'>Place in the field</div>"
         f"<div class='fin-plot{' has-unplaced' if unplaced else ''}'>"
-        f"{lines}{starts}{''.join(marks)}</div>"
+        f"{band}{lines}{starts}{''.join(marks)}</div>"
+        "<div class='fin-ytitle p397-gap-title'>Gap between the two finishes</div>"
+        f"<div class='p397-gap'>{band}{sides}{starts}{''.join(bars)}</div>"
         f"<div class='fin-years'>{years}</div>"
         "<div class='fin-xtitle'>Shared events, oldest to newest</div>"
         f"<div class='key-chips fin-key'>{key}</div></div>"
@@ -275,6 +311,32 @@ def _chart(meetings: list[Meeting], names: tuple[str, str], labels: tuple[str, s
         "<button type='button' data-step='1' disabled>Newer ›</button></div>"
         "</aside></div>"
     )
+
+
+def _head(meetings: list[Meeting], names: tuple[str, str], labels: tuple[str, str],
+          boxes) -> str:
+    """Over the card: each pilot's player leaderboard box, as their own page leads
+    with, under their name in their hue. With a chart, the box between them says
+    at how many of the events both finished the first pilot finished higher."""
+    def pilot(colour: str, name: str, lead) -> str:
+        return (f"<div class='tile lead'><div class='p397-who'>{_swatch(colour)}{name}</div>"
+                f"<div class='tile-label'>{html.escape(lead.label)}</div>{lead.body}</div>")
+
+    tile = ""
+    both = [m for m in meetings if m.a.placement is not None and m.b.placement is not None]
+    if len(meetings) >= CHART_FLOOR and both:
+        app = _app()
+        higher = sum(app._field_beaten(m.a) > app._field_beaten(m.b) for m in both)
+        of = (app._counted(len(both), "shared event") if len(both) == len(meetings)
+              else f"{app._counted(len(both), 'event')} both finished")
+        tile = (
+            "<div class='tile'>"
+            f"<div class='tile-label'>{html.escape(labels[0])} finished higher</div>"
+            f"<div class='tile-value'>{higher:,} "
+            f"({(200 * higher + len(both)) // (2 * len(both))}%)</div>"
+            f"<div class='tile-note'>of {of}</div></div>")
+    return (f"<div class='tiles p397-head{'' if tile else ' two'}'>"
+            f"{pilot(HUE_A, names[0], boxes[0])}{tile}{pilot(HUE_B, names[1], boxes[1])}</div>")
 
 
 def _finishes(meetings: list[Meeting], names: tuple[str, str], labels: tuple[str, str],
@@ -352,7 +414,7 @@ def _tracks(meetings: list[Meeting], names: tuple[str, str], labels: tuple[str, 
 # --- what the page is handed ------------------------------------------------------------
 
 
-def cards(conn, a: str, b: str, pilot_labels: dict[str, str], pages, majors) -> str:
+def cards(conn, a: str, b: str, pilot_labels: dict[str, str], pages, majors, box) -> str:
     """The head-to-head view's variants for a pair, each on show under its own key."""
     app = _app()
     if a == b:
@@ -370,7 +432,8 @@ def cards(conn, a: str, b: str, pilot_labels: dict[str, str], pages, majors) -> 
                     f"{labels[0]} and {labels[1]} have never met."))))
     return (
         _shown("a", plain + _table(meetings, names, pages))
-        + _shown("b", _subject(names) + _finishes(meetings, names, labels, pages, majors))
+        + _shown("b", plain + _head(meetings, names, labels, (box(a), box(b)))
+                 + _finishes(meetings, names, labels, pages, majors))
         + _shown("c", _subject(names) + _tracks(meetings, names, labels, pages))
     )
 
@@ -460,8 +523,50 @@ def _page_css() -> str:
   height: calc((var(--hi) - var(--lo)) * (100% - 20px));
   border-left: 1px solid var(--text-mute); pointer-events: none; z-index: -1;
 }}
-.p397-fin .fin-dot.level-a {{ translate: -55% 0; }}
-.p397-fin .fin-dot.level-b {{ translate: 55% 0; }}
+.p397-fin .fin-dot.level-a {{ clip-path: inset(-6px 50% -6px -6px); }}
+.p397-fin .fin-dot.level-b {{ clip-path: inset(-6px -6px -6px 50%); }}
+/* The selected event: a band up its column, through the chart and the gaps. */
+.p397-band {{
+  position: absolute; top: 0; bottom: 0; z-index: -2; pointer-events: none;
+  left: calc(var(--at) / var(--n) * 100%); width: calc(100% / var(--n));
+  background: var(--surface-2); border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border); box-sizing: border-box;
+}}
+/* The gap at each event, on the chart's own columns: up where the first pilot
+   finished higher, down where the second did, as long as the gap is wide. */
+.p397-gap-title {{ margin-top: 1.1rem; }}
+.p397-gap {{
+  position: relative; isolation: isolate; height: 110px;
+  border-left: 1px solid var(--text-mute);
+}}
+.p397-gap .fin-grid {{ bottom: calc(var(--score) * 100%); }}
+.p397-gap .fin-grid.level {{ border-top-color: var(--text-mute); }}
+.p397-gap .fin-grid i {{ display: inline-flex; align-items: center; gap: 0.3rem; }}
+.p397-gap .fin-grid .key-dot {{ width: 8px; height: 8px; }}
+.gap-bar {{
+  position: absolute; left: calc((var(--at) + 0.5) / var(--n) * 100%);
+  width: min(calc(100% / var(--n) * 0.56), 18px); translate: -50% 0;
+  height: max(calc(var(--gap) * 50%), 2px); min-width: 0; margin: 0; padding: 0;
+  border: 0; cursor: pointer; background: var(--c);
+}}
+.gap-bar.up {{ bottom: 50%; border-radius: 3px 3px 0 0; }}
+.gap-bar.down {{ top: 50%; border-radius: 0 0 3px 3px; }}
+.gap-bar.even {{
+  top: 50%; height: 6px; translate: -50% -50%; border-radius: 3px;
+  background: var(--text-mute);
+}}
+/* The head: each pilot's leaderboard box, and between them how often the first
+   finished higher. */
+.p397-head {{
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.5fr);
+  margin-bottom: 1.25rem;
+}}
+.p397-head.two {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+.p397-head .p397-who {{ margin: 0 0 0.45rem; font-size: 16px; }}
+@media (max-width: {stack}px) {{
+  .p397-head, .p397-head.two {{ grid-template-columns: minmax(0, 1fr); }}
+  .p397-gap {{ height: 90px; }}
+}}
 .p397-when {{ margin: -0.4rem 0 0.6rem; font-size: 12px; color: var(--text-mute); }}
 .p397-who {{
   display: flex; align-items: center; gap: 0.4rem; margin: 0.75rem 0 0.3rem;
@@ -593,6 +698,7 @@ _PAGE_JS = """
     const n = Number(card.dataset.n);
     card.querySelectorAll(".fin-dot").forEach((dot) =>
       dot.classList.toggle("picked", Number(dot.dataset.at) === now));
+    card.querySelectorAll(".p397-band").forEach((band) => band.style.setProperty("--at", now));
     card.querySelectorAll(".p397-meet").forEach((meet) => {
       meet.hidden = Number(meet.dataset.at) !== now;
     });
@@ -605,7 +711,7 @@ _PAGE_JS = """
   document.addEventListener("click", (event) => {
     const card = event.target.closest(".p397-fin[data-n]");
     if (!card) return;
-    const dot = event.target.closest(".fin-dot");
+    const dot = event.target.closest(".fin-dot, .gap-bar");
     if (dot) return pick(card, Number(dot.dataset.at));
     const step = event.target.closest(".fin-step button");
     if (!step) return;
