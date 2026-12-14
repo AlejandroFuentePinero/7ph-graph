@@ -55,7 +55,7 @@ Each variant gives the answer a different home:
                   look at that: the strip names each segment that has the room (the
                   name alone, by his second note), a pointer over a segment or a row (or a tap) lights
                   the other and that archetype's dots in the chart, every archetype
-                  has a row (no "Also played"), and the broad classes are a box of
+                  has a row (no "Also played") with its top 8 share, and the broad classes are a box of
                   their own beside the strip and the table, with their own sentence
 
 Under b, c and d the Finishes key names its hues and counts nothing, since the card
@@ -593,8 +593,9 @@ def _reviewed(conn, pilot: str, played: Played, pages) -> str:
         events = len(with_it)
         deep = events >= ROW_FLOOR
         standing = _standing(conn, pilot, name, floor=STANDING_EVENTS)
-        # A share of one or two events says nothing the count does not.
-        share = f" <i>({round(cuts / events * 100)}%)</i>" if deep else ""
+        # Every row states its top 8 share, as it states its share of the events (the
+        # owner's note): the events beside it are the sample.
+        share = f" <i>({round(cuts / events * 100)}%)</i>"
         rows_ += (
             f"<div class='p395-mrow{'' if deep else ' thin'}' data-spec='{at}'>"
             f"<span class='p395-mname'>{_swatch(played.colour(name, wide=True))}"
