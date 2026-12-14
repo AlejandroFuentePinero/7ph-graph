@@ -1775,6 +1775,36 @@ def _major_finishes(
     )
 
 
+def _held(
+    finishes: dict[str, list[tuple[datetime, float]]], anchor: datetime | None,
+) -> dict[str, tuple[int, int]]:
+    """Per pilot, the majors they hold and how many of those are recent: the two
+    counts the leaderboard's gates read, worked out in the one place.
+
+    Recent is after the line :data:`RACE_RECENCY_MONTHS` back from ``anchor``, the
+    newest event in the graph.
+    """
+    line = _months_before(anchor, RACE_RECENCY_MONTHS) if anchor else None
+    return {
+        pilot: (len(majors), sum(1 for date, _ in majors if date > line))
+        for pilot, majors in finishes.items()
+    }
+
+
+def majors_held(conn: ladybug.Connection) -> dict[str, tuple[int, int]]:
+    """Per pilot, how many majors they hold a finish at, and how many of those fall
+    inside the leaderboard's recency window (issue #412).
+
+    What a pilot's page states for a pilot the leaderboard does not rank: how far
+    they are from :data:`MIN_CAREER_MAJORS`, or from :data:`MIN_RECENT_MAJORS` once
+    they have those. The counts are the ones :func:`player_leaderboard` gates its
+    field on, so a pilot is ranked exactly when both clear. A pilot with no finish
+    at a major is not listed.
+    """
+    finishes, _, anchor = _major_finishes(conn)
+    return _held(finishes, anchor)
+
+
 def _shrinkage(records: list[list[float]]) -> tuple[float, float | None]:
     """The field average and the shrinkage weight, estimated from the field itself.
 
@@ -1933,12 +1963,10 @@ def player_leaderboard(conn: ladybug.Connection) -> Series:
     :data:`RACE_STEP_MONTHS`).
     """
     finishes, major_events, anchor = _major_finishes(conn)
-    recency_line = _months_before(anchor, RACE_RECENCY_MONTHS) if anchor else None
     contenders = {
-        pilot: majors
-        for pilot, majors in finishes.items()
-        if len(majors) >= MIN_CAREER_MAJORS
-        and sum(1 for date, _ in majors if date > recency_line) >= MIN_RECENT_MAJORS
+        pilot: finishes[pilot]
+        for pilot, (career_majors, recent) in _held(finishes, anchor).items()
+        if career_majors >= MIN_CAREER_MAJORS and recent >= MIN_RECENT_MAJORS
     }
     if len(contenders) < MIN_RACE_CONTENDERS:
         raise NotEnoughHistory(

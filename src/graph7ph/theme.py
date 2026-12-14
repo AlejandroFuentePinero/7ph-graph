@@ -485,7 +485,7 @@ a[data-opens]:hover {{ text-decoration: underline; }}
    tiles, the caption, and the one table.
 
    A subject's page opens with its name in the display face, a one-line descriptor
-   and four tiles (a pilot's has none, #411). A tile is a small card: what the figure is in the control-label
+   and four tiles (a pilot's are led by a wider box, below). A tile is a small card: what the figure is in the control-label
    role (`.tile-label`, set with `.t-control-label` above), the figure in the display
    face, and a quiet note under it. Four across, two across at 640px and under. */
 /* The space under the tiles is padding and not a margin: the block Gradio sets the
@@ -508,6 +508,42 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   color: var(--text); margin-top: 0.15rem; overflow-wrap: anywhere;
 }}
 .tile-note {{ font-size: 13px; line-height: 1.4; color: var(--text-mute); }}
+/* A tile's figure that is a name with a page: the one thing in a tile in the accent. */
+.tile-value a {{ color: var(--accent-bright); text-decoration: none; }}
+.tile-value a:hover {{ text-decoration: underline; }}
+/* A pilot's head (#412): its tiles are led by the leaderboard's box (`parts.Lead`),
+   wider than a tile, five across. Under 1100px five across leaves a tile too
+   narrow for its label, so the box takes a row of its own over the four. A pilot
+   with one or two events has the box alone, no wider than its text needs.
+   Inside it: the rank in the tile's own figure role, "of N ranked players" beside
+   it, and the standings' track (below) between its two ends, as long as the box
+   leaves room for. A pilot who is not ranked has five pips, filled for the major
+   events they hold. Each line states its ink, since Gradio gives every element
+   inside an HTML block the main one. */
+.tiles.led {{ grid-template-columns: minmax(0, 1.7fr) repeat(4, minmax(0, 1fr)); }}
+.tiles.led.alone {{ grid-template-columns: minmax(0, 34rem); }}
+@media (max-width: 1100px) {{
+  .tiles.led {{ grid-template-columns: repeat(4, minmax(0, 1fr)); }}
+  .tiles.led .lead {{ grid-column: 1 / -1; }}
+}}
+.lb-rank {{ font-size: 15px; line-height: 1.2; color: var(--text-dim); margin-top: 0.15rem; }}
+.lb-rank .tile-value {{ margin: 0; }}
+.lb-track {{
+  display: flex; align-items: center; gap: 0.6rem; margin-top: 0.45rem;
+  font-size: 12px; color: var(--text-mute);
+}}
+.lb-track > span {{ color: inherit; }}
+.lb-track .rank-track {{ flex: 1 1 auto; }}
+.lb-short {{
+  display: flex; align-items: center; gap: 0.5rem; margin-top: 0.45rem;
+  font-size: 13px; line-height: 1.4; color: var(--text-mute);
+}}
+.pips {{ display: inline-flex; gap: 4px; }}
+.pip {{
+  width: 10px; height: 10px; border-radius: 999px; box-sizing: border-box;
+  border: 1.5px solid var(--text-mute);
+}}
+.pip.on {{ background: var(--text); border-color: var(--text); }}
 
 /* The caption rule (#329): a caption is ordinary text in the text colour, and never
    in the accent, which is kept for what can be clicked. At most one figure in it is
@@ -582,23 +618,25 @@ a[data-opens]:hover {{ text-decoration: underline; }}
    a dot: a top rank's bar is a few pixels long, and a dot hid it. The bar is set
    back behind the tick, which is the one bright thing on the track. The ends are
    told to take their header's ink: left alone they take the main ink, which Gradio
-   gives every element inside an HTML block (see `.rank-numbers` below). */
+   gives every element inside an HTML block (see `.rank-numbers` below).
+   A pilot's head draws its rank on the same track (`.lb-track`, #412): the same
+   bar and tick on the same scale, as long as its box leaves room for. */
 .standings {{ --track: clamp(4rem, 18vw, 16rem); }}
 .standings .rank-track, .standings .rank-ends {{
   display: inline-block; vertical-align: middle; width: var(--track); margin-right: 0.6rem;
 }}
-.standings .rank-track {{
+.standings .rank-track, .lb-track .rank-track {{
   position: relative; height: 8px; border-radius: 2px; background: var(--border);
 }}
 .standings .rank-ends {{ display: inline-flex; justify-content: space-between; }}
 .standings .rank-ends, .standings .rank-ends span {{ color: inherit; }}
-.standings .rank-bar {{
+.standings .rank-bar, .lb-track .rank-bar {{
   position: absolute; top: 0; bottom: 0; border-radius: 2px;
   left: calc((var(--low) - 1) / var(--places) * 100%);
   width: calc((var(--high) - var(--low) + 1) / var(--places) * 100%);
   background: var(--text-mute);
 }}
-.standings .rank-mark {{
+.standings .rank-mark, .lb-track .rank-mark {{
   position: absolute; top: 50%; width: 2px; height: 14px; border-radius: 1px;
   left: calc((var(--rank) - 0.5) / var(--places) * 100%);
   transform: translate(-50%, -50%);
@@ -680,6 +718,7 @@ a[data-opens]:hover {{ text-decoration: underline; }}
 @media (max-width: 640px) {{
   .page-name {{ font-size: 24px; }}
   .tiles {{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }}
+  .tiles.led {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
   .tile {{ padding: 0.6rem 0.75rem 0.7rem; }}
   .tile-value {{ font-size: 22px; }}
   .data-table {{ font-size: 13px; }}

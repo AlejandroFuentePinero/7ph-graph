@@ -8,8 +8,8 @@ import re
 
 from graph7ph import theme
 from graph7ph.parts import (
-    Column, Facts, Group, Linked, Markup, Row, Tile, beside_graph, caption, card_head,
-    folded, link, opens, page_head, table, tiles,
+    Column, Facts, Group, Lead, Linked, Markup, Row, Tile, beside_graph, caption,
+    card_head, folded, link, opens, page_head, table, tiles,
 )
 
 
@@ -41,11 +41,37 @@ def test_a_page_opens_with_its_name_then_a_descriptor_then_its_tiles():
 
 
 def test_a_page_with_no_tiles_opens_with_its_name_and_descriptor_alone():
-    # A pilot's page states no figure in a tile (issue #411): no empty row is left.
+    # A head with nothing to state in a tile leaves no empty row for them.
     head = page_head("Ada", "Pilot, on record in 2024.")
 
     assert head.index("page-name") < head.index("Ada") < head.index("Pilot, on record")
     assert "tiles" not in head
+
+
+def test_a_tile_whose_value_is_a_link_is_set_as_the_link_it_is():
+    # A pilot's most-played archetype is the way to that archetype's page (#412).
+    row = tiles([Tile("Most-played archetype", opens("archetype", "a<b", "A<b>"),
+                      "at 9 events")])
+
+    assert ("<div class='tile-value'><a href='#' data-opens='archetype' "
+            "data-key='a&lt;b'>A&lt;b&gt;</a></div>") in row
+
+
+def test_a_page_head_opens_its_tiles_with_a_lead_box_and_says_when_it_stands_alone():
+    # Issue #412: a pilot's head leads with their place on the leaderboard, in a box
+    # wider than a tile, labelled as a tile is, its body the app's own markup.
+    lead = Lead("Player <leaderboard>", Markup("<b class='rank'>94th</b>"))
+
+    head = page_head("Ada", "Pilot.", [Tile("Events played", "33")], lead)
+
+    assert "<div class='tiles led'>" in head
+    assert ("<div class='tile lead'><div class='tile-label'>Player &lt;leaderboard&gt;"
+            "</div><b class='rank'>94th</b></div>") in head
+    assert head.index("tile lead") < head.index("Events played")
+    assert head.count("class='tile'") == 1
+    # With no tile after it, the head says so, since the box is then no part of a row.
+    alone = page_head("Ada", "Pilot.", lead=lead)
+    assert "<div class='tiles led alone'>" in alone and "class='tile'" not in alone
 
 
 def test_a_caption_is_a_sentence_with_at_most_one_highlighted_figure():
@@ -150,6 +176,9 @@ def test_every_class_the_parts_emit_is_one_the_stylesheet_draws():
     # draws as the browser's default.
     markup = (
         page_head("Ada", "Card.", [Tile("Decks", "3", "since 2023")])
+        + page_head("Ada", "Pilot.", [Tile("Events played", "3")],
+                    Lead("Player leaderboard", Markup("")))
+        + page_head("Ada", "Pilot.", lead=Lead("Player leaderboard", Markup("")))
         + card_head("Archetypes", caption("{} archetypes.", "3"))
         + table(
             [Column("Event"), Column("Date", wide_only=True),

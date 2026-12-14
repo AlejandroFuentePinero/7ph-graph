@@ -17,36 +17,55 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Tile:
-    """One headline figure of a page: what it is, the figure, and an optional note."""
+    """One headline figure of a page: what it is, the figure, and an optional note.
+    The figure is text, or :class:`Markup` where it is a link."""
 
     label: str
     value: str
     note: str | None = None
 
 
-def tiles(items: Sequence[Tile]) -> str:
-    """A page's headline figures as a row of tiles."""
+@dataclass(frozen=True)
+class Lead:
+    """The box a page head opens its tiles with, wider than a tile (issue #412):
+    what it is, labelled as a tile is, and a body the app has built as markup."""
+
+    label: str
+    body: "Markup"
+
+
+def tiles(items: Sequence[Tile], lead: Lead | None = None) -> str:
+    """A page's headline figures as a row of tiles, after the ``lead`` box where
+    there is one. A lead with no tile after it stands ``alone``."""
     def tile(item: Tile) -> str:
         note = (f"<div class='tile-note'>{html.escape(item.note)}</div>"
                 if item.note else "")
         return (
             "<div class='tile'>"
             f"<div class='tile-label'>{html.escape(item.label)}</div>"
-            f"<div class='tile-value'>{html.escape(item.value)}</div>"
+            f"<div class='tile-value'>{_cell(item.value)}</div>"
             f"{note}</div>"
         )
 
-    return f"<div class='tiles'>{''.join(tile(item) for item in items)}</div>"
+    row = "".join(tile(item) for item in items)
+    if lead is None:
+        return f"<div class='tiles'>{row}</div>"
+    return (
+        f"<div class='tiles led{'' if items else ' alone'}'><div class='tile lead'>"
+        f"<div class='tile-label'>{html.escape(lead.label)}</div>{lead.body}</div>"
+        f"{row}</div>"
+    )
 
 
-def page_head(name: str, descriptor: str, items: Sequence[Tile] = ()) -> str:
+def page_head(name: str, descriptor: str, items: Sequence[Tile] = (),
+              lead: Lead | None = None) -> str:
     """The top of a subject's page: its name, a one-line descriptor, and its tiles,
-    where it has any. A pilot's page has none (issue #411)."""
+    where it has any, after its ``lead`` box, where it has one (a pilot's, #412)."""
     return (
         "<div class='page-head'>"
         f"<h2 class='page-name'>{html.escape(name)}</h2>"
         f"<div class='page-descriptor'>{html.escape(descriptor)}</div>"
-        f"{tiles(items) if items else ''}</div>"
+        f"{tiles(items, lead) if items or lead else ''}</div>"
     )
 
 

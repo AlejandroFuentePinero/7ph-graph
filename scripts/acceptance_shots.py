@@ -52,7 +52,7 @@ VIEWPORTS = {
 # four scored years, a pair who met four times and a pair who never met, a card
 # whose usage draws inside the limit.
 PILOT = "Ariel M"
-PILOT_THIN = "Aaron C"          # played, but no year with enough events to average
+PILOT_THIN = "Aaron C"          # played, but too few events to chart
 PILOT_B = "Alex V"              # four events shared with Adam D
 PILOT_RIVAL = "Adam D"
 PILOT_STRANGER = "Alex B"       # never met Adam D
@@ -357,8 +357,8 @@ def recipes() -> list[Shot]:
         Shot("gems-drawn", "Hidden gems, the whole format's gems, drawn on open", gems),
         Shot("pilots-nothing-picked", "Pilots, nothing picked yet", pilots_nothing_picked),
         Shot("pilots-running", "Pilots, mid-query: progress while a pick draws", pilots_running),
-        Shot("pilots-overview", "Pilots, a pilot's finishes and affinity", pilots_overview),
-        Shot("pilots-thin-history", "Pilots, a pilot with too little history to average or to chart", pilots_thin_history),
+        Shot("pilots-overview", "Pilots, a pilot's player card, finishes and affinity", pilots_overview),
+        Shot("pilots-thin-history", "Pilots, a pilot with too little history to chart", pilots_thin_history),
         Shot("pilots-head-to-head", "Pilots, a rivalry drawn", pilots_head_to_head),
         Shot("pilots-node-details", "Pilots, a deck node clicked: its facts in the panel and its Moxfield link", pilots_node_details),
         Shot("pilots-same-pilot", "Pilots, the same pilot picked twice", pilots_same_pilot),

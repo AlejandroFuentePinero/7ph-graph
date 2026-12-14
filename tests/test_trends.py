@@ -39,6 +39,7 @@ from graph7ph.trends import (
     card_adoption_over_time,
     head_to_head_timeline,
     latest_deck_year,
+    majors_held,
     most_played,
     meta_share_over_time,
     pilot_performance_over_time,
@@ -2071,6 +2072,42 @@ def test_the_race_ranks_the_pilots_who_clear_both_gates_on_their_majors_alone(
     # Every cell carries the graph's own major count, the pool the field is drawn
     # from, so a caption can state it without a second query.
     assert {c.major_events for c in series.cells} == {8}
+
+
+def test_a_pilots_majors_held_are_counted_with_the_ones_inside_the_recency_window(
+    tmp_path, built_graph
+):
+    # Issue #412: a pilot's page says what a pilot who is not ranked holds of what
+    # the leaderboard asks, so the two counts its gates read are the tool's to
+    # state. Worked by hand on the race fixture. The newest event is M8, on
+    # 2026-06-01, so the recency line is 2025-06-01 and M6, M7 and M8 fall after it.
+    conn = _race_graph(tmp_path, built_graph)
+
+    held = majors_held(conn)
+
+    assert {pilot: held[pilot] for pilot in ("ace", "solid", "rookie", "veteran")} == {
+        "ace": (8, 3),      # every major; his two locals are no part of it
+        "solid": (5, 3),    # M4 to M8
+        "rookie": (4, 3),   # M5 to M8: recent enough, one major short
+        "veteran": (6, 1),  # M1 to M6: majors enough, and one of them recent
+    }
+    # A pilot with no finish at a major holds none, and is not listed.
+    assert "grinder" not in held
+    # The field the leaderboard ranks is the pilots whose two counts clear its gates.
+    assert {c.pilot for c in player_leaderboard(conn).cells} == {"ace", "solid"}
+
+
+def test_a_major_that_published_only_its_bracket_is_held_by_nobody(
+    tmp_path, built_graph
+):
+    # ADR 0021: a bracket is worth no finish, so it is no major a pilot holds either.
+    root = tmp_path / "bracket"
+    root.mkdir()
+    entries = [("ace", e, 0.1) for e in _RACE_MAJORS]
+    snapshot = _write_race_snapshot(root, _RACE_EVENTS, entries)
+    _publish_only_a_bracket(snapshot, "M8")
+
+    assert majors_held(built_graph(root, snapshot))["ace"] == (7, 2)
 
 
 def test_a_major_that_published_only_its_bracket_is_worth_no_finish(

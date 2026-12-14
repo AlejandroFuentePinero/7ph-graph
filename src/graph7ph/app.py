@@ -87,10 +87,12 @@ from graph7ph.trends import (
     PairAdoptionOverTime,
     MAJOR_FIELD_SIZE,
     MIN_ARCHETYPE_EVENTS,
+    MIN_CAREER_MAJORS,
     MIN_LISTED_SHARE,
-    PilotPerformanceOverTime,
+    MIN_RECENT_MAJORS,
     PlayerLeaderboard,
     RACE_INTERVAL,
+    RACE_RECENCY_MONTHS,
     RaceCell,
     Series,
     SeriesCell,
@@ -100,6 +102,7 @@ from graph7ph.trends import (
     comparable_points,
     latest_deck_year,
     major_events,
+    majors_held,
     most_played,
     run_series,
 )
@@ -637,7 +640,7 @@ _HOW_MEASURED = {
     "Share over time": "faq-meta",
     "Finishes over time": "faq-archetype-timeline",
     "Adoption over time": "faq-adoption",
-    "Finishes": "faq-performance",
+    "Finishes": "faq-pilot-page",
     "Head-to-head timeline": "faq-head-to-head",
     "Score over time": "faq-race",
 }
@@ -702,6 +705,120 @@ def _pilot_descriptor(record: list[PilotDeck]) -> str:
     return f"Pilot, on record {span}."
 
 
+def _leaderboard_box(
+    ranked: RaceCell | None, places: int, held: tuple[int, int],
+) -> parts.Lead:
+    """The box a pilot's head leads with (issue #412): their place on the player
+    leaderboard, or what they hold of what it asks.
+
+    ``ranked`` is the pilot's cell of the leaderboard, ``None`` for a pilot it does
+    not rank, ``places`` how many it ranks, and ``held`` the major events the pilot
+    holds and how many of those are recent (:func:`trends.majors_held`).
+
+    A ranked pilot reads their rank, of how many, and the standings table's own
+    track on its own scale: the tick is the rank and the bar the range it could sit
+    in (ADR 0017). No sentence is under it, by the owner's word of 2026-12-13 ("it
+    is too much and not needed"), so the range in numbers and the major events it
+    was read off are the track's name, for a screen reader, and its hover text.
+
+    A pilot who is not ranked reads a pip for each major event of the five, filled
+    for the ones they hold, and the count beside them. With the five, what they are
+    short of is the recent ones, and the count is of those.
+    """
+    label = "Player leaderboard"
+    if ranked is not None:
+        said = html.escape(
+            f"Could sit anywhere from {_ordinal(ranked.rank_low)} to "
+            f"{_ordinal(ranked.rank_high)}, read off {ranked.majors:,} major events",
+            quote=True)
+        return parts.Lead(label, parts.Markup(
+            f"<div class='lb-rank'><span class='tile-value'>{_ordinal(ranked.rank)}</span>"
+            f" of {places:,} ranked players</div>"
+            f"<div class='lb-track' style='--places:{places}' title='{said}'>"
+            "<span>1st</span>"
+            f"<span class='rank-track' role='img' aria-label='{said}' "
+            f"style='--low:{ranked.rank_low};--high:{ranked.rank_high};"
+            f"--rank:{ranked.rank}'><span class='rank-bar'></span>"
+            f"<span class='rank-mark'></span></span><span>{_ordinal(places)}</span></div>"
+        ))
+    career, recent = held
+    pips = "".join(f"<span class='pip{' on' if at < career else ''}'></span>"
+                   for at in range(MIN_CAREER_MAJORS))
+    short = (f"{recent} of {MIN_RECENT_MAJORS} in the last "
+             f"{_words(RACE_RECENCY_MONTHS)} months" if career >= MIN_CAREER_MAJORS
+             else f"{career} of {MIN_CAREER_MAJORS} major events")
+    return parts.Lead(label, parts.Markup(
+        "<div class='lb-rank'>Not ranked yet</div>"
+        f"<div class='lb-short'><span class='pips' aria-hidden='true'>{pips}</span>"
+        f"{short}</div>"
+    ))
+
+
+def _pilot_tiles(
+    record: list[PilotDeck], events_on_record: int, pages: Pages = _NO_PAGES,
+) -> list[parts.Tile]:
+    """The four boxes after the leaderboard's in a pilot's head (issue #412): each
+    a count off the record, and none an average.
+
+    An event is counted once however many decks the pilot entered at it. The events
+    carry their share of every event on record, ``events_on_record``.
+
+    Top 8s is a conversion rate over the whole record, the owner's ruling of
+    2026-12-13 ("if it played 61 how many of those ended top 8"): an event counts at
+    the better of the pilot's places there, an event with no finish on record counts
+    as played and not as a top 8, and the events that published only a top cut are
+    counted like any other, which ADR 0021 does not allow a level and he ruled this
+    is not one. A whole percent, a half going up: a share of a few dozen events
+    does not carry decimals.
+
+    The best finish keeps its imputed mark only where every finish at that place is
+    one the project decided. The most-played archetype is by events, named as the
+    way to its page, and says so when others are level with it: the first by name
+    of those, so the one named never moves between runs.
+    """
+    events = len({deck.event for deck in record})
+    best_at: dict[str, int] = {}
+    for deck in record:
+        if deck.placement is not None:
+            best_at[deck.event] = min(deck.placement, best_at.get(deck.event, deck.placement))
+    cuts = sum(place <= 8 for place in best_at.values())
+
+    placed = [deck for deck in record if deck.placement is not None]
+    if placed:
+        lowest = min(deck.placement for deck in placed)
+        at_best = [deck for deck in placed if deck.placement == lowest]
+        ours = all(deck.placement_imputed is not None for deck in at_best)
+        best = parts.Tile(
+            "Best finish", _ordinal(lowest) + (numfmt.IMPUTED_MARK if ours else ""),
+            "once" if len(at_best) == 1 else f"{len(at_best)} times",
+        )
+    else:
+        best = parts.Tile("Best finish", _NOTHING, "No finish on record")
+
+    played_at = Counter(archetype for archetype, _ in {
+        (deck.archetype, deck.event) for deck in record if deck.archetype})
+    if played_at:
+        name = min(played_at, key=lambda name: (-played_at[name], name))
+        level = sum(n == played_at[name] for n in played_at.values()) - 1
+        most = parts.Tile(
+            "Most-played archetype", pages.named("archetype", name),
+            f"at {_counted(played_at[name], 'event')}"
+            + (f", level with {_counted(level, 'other')}" if level else ""),
+        )
+    else:
+        most = parts.Tile("Most-played archetype", _NOTHING, "No archetype on record")
+
+    return [
+        parts.Tile("Events played",
+                   f"{events:,} ({numfmt.share(events / events_on_record)})",
+                   f"of {events_on_record:,} on record"),
+        parts.Tile("Top 8s", f"{cuts:,} ({(200 * cuts + events) // (2 * events)}%)",
+                   f"of {_counted(events, 'event')} played"),
+        best,
+        most,
+    ]
+
+
 def _day(when: datetime) -> str:
     """A date as a person would say it: ``6 Dec 2025``."""
     return f"{when.day} {when:%b %Y}"
@@ -725,23 +842,6 @@ def _finish_of(deck: PilotDeck) -> str:
         count_imputed=deck.placement_imputed is not None,
         total_imputed=deck.field_imputed is not None,
     )
-
-
-def _career_figure(series: Series) -> str:
-    """A pilot's career figure: the share of the field they finish ahead of on
-    average, as a whole percent.
-
-    The mean finish over every scored year of the performance series, weighted by
-    that year's events (a twenty-event season counts ten times a two-event one),
-    and flipped to the share of the field beaten, since the flipped score is exactly
-    that (a 0.74 mean beat about 74% of the field). A year too thin to average is
-    left out. Whole percent: a mean over a handful of events does not carry two
-    decimals. The series reads only events that published a field (ADR 0021), so
-    this does too.
-    """
-    scored = [c for c in series.cells if c.mean_norm is not None]
-    total = sum(c.events for c in scored)
-    return f"{round(sum((1 - c.mean_norm) * c.events for c in scored) / total * 100)}%"
 
 
 # Under this many events a pilot's Finishes card draws no chart (issue #411): one or
@@ -882,30 +982,27 @@ def _finishes_chart(played: list[PilotDeck], pages: Pages, majors: frozenset[str
     )
 
 
-def _finishes_card(record: list[PilotDeck], career: str | None,
-                   pages: Pages = _NO_PAGES, majors: frozenset[str] = frozenset()) -> str:
+def _finishes_card(record: list[PilotDeck], pages: Pages = _NO_PAGES,
+                   majors: frozenset[str] = frozenset()) -> str:
     """A pilot's Finishes card (issue #411): what they played and how they finished,
-    over time, as the first thing under their name.
+    over time, as the first card under their head.
 
-    ``record`` is the pilot's record, newest first, ``career`` their career figure
-    (:func:`_career_figure`), ``None`` for a pilot with no year to average, and
-    ``majors`` the events the leaderboard scores (:func:`trends.major_events`).
-    The subtitle is the owner's wording of 2026-12-13 and nothing more: how many
-    events, and the career figure where there is one. It states no sample (left to
-    issue #392). A deck is an event: no pilot on record entered one event twice,
-    which the real-record test of this card holds.
+    ``record`` is the pilot's record, newest first, and ``majors`` the events the
+    leaderboard scores (:func:`trends.major_events`). A deck is an event: no pilot
+    on record entered one event twice, which the real-record test of this card
+    holds.
 
     With :data:`_FINISHES_CHART_FLOOR` events or more the card is a chart, one dot
-    an event (:func:`_finishes_chart`). With fewer it is the same facts, a block an
-    event, newest first, and the imputed mark's legend once under them where a
-    block carries the mark, since every block is on screen at once.
+    an event (:func:`_finishes_chart`), and states nothing under its title: the
+    event count is a box in the head (issue #412). With fewer it says how many
+    events and is the same facts, a block an event, newest first, and the imputed
+    mark's legend once under them where a block carries the mark, since every
+    block is on screen at once. It states no average either way (issue #412).
     """
-    events = _counted(len(record), "event")
-    subtitle = (parts.caption(f"{events}.") if career is None else parts.caption(
-        f"{events}. Finishes ahead of {{}} of the field on average.", career))
-    head = _chart_heading("Finishes", caption_html=subtitle)
     if len(record) >= _FINISHES_CHART_FLOOR:
-        return head + _finishes_chart(record[::-1], pages, majors)
+        return _chart_heading("Finishes") + _finishes_chart(record[::-1], pages, majors)
+    head = _chart_heading(
+        "Finishes", caption_html=parts.caption(f"{_counted(len(record), 'event')}."))
     legend = (f"<div class='facts-note'>{html.escape(_IMPUTED_LEGEND)}.</div>"
               if any(_finish_is_imputed(deck) for deck in record) else "")
     blocks = "".join(_event_facts(deck, pages, explained=True) for deck in record)
@@ -1984,8 +2081,8 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "misleadingly high: {mean_finish_cut_only}, against {mean_finish_full} at an event "
         "that published its whole "
         "field. Everything that averages finishes leaves those events out: the "
-        "metagame landscape's vertical axis, the archetype timeline, the average on a "
-        "pilot's page, and the player leaderboard. Three charts keep them. A pilot's "
+        "metagame landscape's vertical axis, the archetype timeline and the player "
+        "leaderboard. Three charts keep them. A pilot's "
         "Finishes chart and the pilot head-to-head plot single placements rather than "
         "averages, so there is nothing "
         "to distort; hidden gems asks its question inside one event at a time, "
@@ -2153,31 +2250,47 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         _PRIVACY_NOTE,
     ),
     (
-        "faq-performance",
+        # In `faq-performance`'s place since #412: the average it explained left the
+        # pilot page, and the head's boxes arrived with nothing to explain them.
+        "faq-pilot-page",
         "Pilots",
-        'On a pilot\'s "Finishes", how is the average worked out, and what does a '
-        "dot's height mean?",
-        "Each dot is one event the pilot entered, oldest at the left. Its height is "
-        "the share of the field that deck finished ahead of (see the finish question "
-        "above): a win sits on the top line, last place on the bottom one, and the "
-        "line halfway up is the middle of the field. A diamond is a major event, one "
-        "with a field over 64 that published full standings: the events the player "
-        "leaderboard counts (see its question below). A dot is one real placement, "
-        "not an average, so top-eight-only events are drawn like any other. A deck "
-        "with no finish on record sits on a row of its own under the chart, never at "
-        "a height nobody recorded.\n\n"
-        'The line under the title, "finishes ahead of X% of the field on average", '
-        "is worked out a year at a time. Each year's finishes are averaged, and the "
-        "years are then averaged together, each weighted by its events, so a busy "
-        "year counts for more. Only events that published full standings count (see "
-        "the finish question above), so the average can rest on fewer events than "
-        "the chart draws. A year needs at least two such events to be averaged, and "
-        "a pilot needs at least two such years to be given an average at all. "
-        "Without them the line states the number of events and stops there.\n\n"
-        "The player leaderboard counts only the biggest events, where this average "
-        "counts every event with full standings. The two measure different things, "
-        "and typically put a pilot about {rank_gap} places apart in the player "
-        "leaderboard standings, which rank {leaderboard_pilots} pilots.",
+        "On a pilot's page, how are the boxes at the top counted, and what does a "
+        'dot on "Finishes" mean?',
+        "The boxes under a pilot's name are counts off their record, and none of "
+        'them is an average. "Events played" is every event they entered, with its '
+        'share of all the events on record. "Top 8s" is how many of those events '
+        "ended in a top eight, and the share is of every event they played. That "
+        "includes the events that published only their top eight (see the finish "
+        "question above). At those, a pilot who missed the cut is not on record at "
+        "all, so the event counts only when it went well, and a record holding "
+        "several of them reads higher for it. An event with no finish on record "
+        'counts as played and not as a top 8. "Best finish" is their best place and '
+        "how many times they took it, marked with a * where this project worked the "
+        'place out. "Most-played archetype" is the one they entered at the most '
+        "events, and it says so when others are level with it. These four boxes "
+        "show for a pilot with three or more events. With one or two, the events "
+        "themselves are listed under the name.\n\n"
+        "The first box is the pilot's place on the player leaderboard (see its "
+        "question below). The bar under the rank is the range that rank could sit "
+        "in: the places it landed in across 900 of a thousand redraws of the "
+        "leaderboard (see the question below on how settled the order is). It is "
+        "drawn on a line of every place on the leaderboard, first at the left and "
+        "last at the right, with a tick at the rank itself. Pointing at the bar "
+        "gives the range in numbers, and most bars are wide.\n\n"
+        "Most pilots are not ranked: the leaderboard ranks {leaderboard_pilots} of "
+        "the {pilots_offered} pilots on record. To be ranked a pilot needs five "
+        "major events, two of them in the last twelve months. The five dots in the "
+        "box fill as a pilot collects major events, and once they hold five the box "
+        "counts the recent ones instead. A major event is one with a field over 64 "
+        "that published full standings.\n\n"
+        'On the "Finishes" chart each dot is one event the pilot entered, oldest at '
+        "the left. Its height is the share of the field that deck finished ahead of "
+        "(see the finish question above): a win sits on the top line, last place on "
+        "the bottom one, and the line halfway up is the middle of the field. A "
+        "diamond is a major event. A dot is one real placement, not an average, so "
+        "top-eight-only events are drawn like any other. A deck with no finish on "
+        "record sits on a row of its own under the chart, never at a height nobody "
+        "recorded.",
     ),
     (
         "faq-head-to-head",
@@ -2242,7 +2355,7 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "events, so every pilot here is measured on the same kind of event. "
         "This is the only chart here that drops events for being small, so a pilot's "
         "standing here and their record elsewhere answer different questions and will "
-        "not always agree (see the Finishes question above). Top-eight-only events "
+        "not always agree (see the pilot's page question above). Top-eight-only events "
         "are dropped too (see the finish question above).\n\n"
         "A pilot's score is the average of their finishes at those events, nudged "
         "toward the average score of everyone on the leaderboard when little evidence "
@@ -2463,22 +2576,13 @@ def _faq_fills(figures: dict) -> dict[str, str]:
     """Each figure the answers quote, written the way its sentence writes it.
 
     The figures file (issue #264) holds numbers; the prose holds words in some slots
-    ("twenty-one of those", "the four teams events") and digits in the rest, and two
-    sentences choose their wording by the number (issue #265): the performance
-    answer says "about a dozen places" while the median rank gap rounds to 12 or 13
-    and spells the rounded number otherwise, and the gem certainty answer rounds
-    the luck count into words against the list's length. The bounded event is the one
-    ADR 0024 names; a bundle without one fills its slots with zeros, since the
-    sentence has nothing to describe there.
+    ("twenty-one of those", "the four teams events") and digits in the rest, and
+    one sentence chooses its wording by the number (issue #265): the gem certainty
+    answer rounds the luck count into words against the list's length. The bounded
+    event is the one ADR 0024 names; a bundle without one fills its slots with
+    zeros, since the sentence has nothing to describe there.
     """
     bound = (figures["tail_bounds"] or [{"published": 0, "field": 0}])[0]
-    gap = figures["rank_gap_median"]
-    if gap is None:
-        rank_gap = "an unknown number of"
-    elif round(gap) in (12, 13):
-        rank_gap = "a dozen"
-    else:
-        rank_gap = _words(round(gap))
     return {
         "events": f"{figures['events']:,}",
         "settled_fields": _words(figures["settled_fields"]).capitalize(),
@@ -2495,7 +2599,6 @@ def _faq_fills(figures: dict) -> dict[str, str]:
         "pilots_numbered": f"{figures['pilots_numbered']:,}",
         "pilots_offered": f"{figures['pilots_offered']:,}",
         "pilots_paired": f"{figures['pilots_paired']:,}",
-        "rank_gap": rank_gap,
         "leaderboard_pilots": f"{figures['leaderboard_pilots']:,}",
         "h2h_pairs_affected": f"{figures['h2h_pairs_affected']:,}",
         "h2h_pairs_drawn": f"{figures['h2h_pairs_drawn']:,}",
@@ -4564,6 +4667,10 @@ def build_app(artifact: Path) -> gr.Blocks:
     # The events a pilot's Finishes chart draws as diamonds: the same for every
     # pilot, so read once here and not on each draw.
     majors = frozenset(major_events(catalogue))
+    # The major events each pilot holds, and how many are recent: what the head of
+    # a pilot the leaderboard does not rank states (#412). Read once, as the
+    # leaderboard is.
+    held = majors_held(catalogue)
 
     def draw_archetype_page(a: str | None, b: str | None):
         # One pick draws the whole page (#332): the head with its four tiles, the
@@ -4727,6 +4834,7 @@ def build_app(artifact: Path) -> gr.Blocks:
         race = run_series(catalogue, PlayerLeaderboard())
     except NotEnoughHistory as e:
         race_heading = race_fig = race_table = race_standings = None
+        race_standing = {}
         # One short line in the app's voice (#114, §14), phrased from the count the
         # refusal carries, so a graph one contender short reads differently from one
         # holding no major at all.
@@ -4747,6 +4855,10 @@ def build_app(artifact: Path) -> gr.Blocks:
         )
         race_standings = _standings_caption(race, _LEADERBOARD_ROWS)
         race_note = None
+        # Each contender's own cell, by pilot: what a pilot's head states their rank
+        # and its range from (#412), so the page and this tab cannot disagree. Every
+        # cell of a pilot carries the same career standing.
+        race_standing = {cell.pilot: cell for cell in race.cells}
 
     def graph_card(view: str, values: dict, subgraph: Subgraph) -> str:
         # A query's result as its insight card. Apart from `run_graph` so a view that
@@ -4898,29 +5010,30 @@ def build_app(artifact: Path) -> gr.Blocks:
                         h2h_plot = gr.Plot(visible=False)
 
             def draw_pilot_overview(p: str):
-                # One pick fans out to all the page's parts: the record, the series
-                # its career figure is read off, and the affinity subgraph, each
-                # independent (#126). The results stack shows only when a pilot is
-                # picked (§14); with none the stack stays hidden and the panel above
-                # is the whole surface.
+                # One pick fans out to all the page's parts: the record and the
+                # affinity subgraph, each independent (#126). The results stack
+                # shows only when a pilot is picked (§14); with none the stack
+                # stays hidden and the panel above is the whole surface.
                 if not p:
                     hide = gr.update(visible=False)
                     return hide, hide, gr.update(), gr.update()
                 conn = ladybug.Connection(db)
                 record = pilot_record(conn, p)
-                # A pilot short of two averageable years has no career figure, and
-                # the card says how many events and stops there.
-                try:
-                    career = _career_figure(run_series(conn, PilotPerformanceOverTime(p)))
-                except NotEnoughHistory:
-                    career = None
+                # The head (#412): the leaderboard's box for every pilot, read off
+                # the leaderboard worked out at startup, and the four boxes for a
+                # pilot with a chart. With one or two events each box would only
+                # repeat the event blocks under it.
+                charted = len(record) >= _FINISHES_CHART_FLOOR
+                head = parts.page_head(
+                    pilot_labels[p], _pilot_descriptor(record),
+                    _pilot_tiles(record, cov.events, pages) if charted else (),
+                    _leaderboard_box(race_standing.get(p), len(race_standing),
+                                     held.get(p, (0, 0))),
+                )
                 return (
-                    gr.update(
-                        value=parts.page_head(pilot_labels[p], _pilot_descriptor(record)),
-                        visible=True,
-                    ),
+                    gr.update(value=head, visible=True),
                     gr.update(visible=True),
-                    gr.update(value=_finishes_card(record, career, pages, majors)),
+                    gr.update(value=_finishes_card(record, pages, majors)),
                     gr.update(value=run_graph("pilot_affinity", {"pilot": p})),
                 )
 
