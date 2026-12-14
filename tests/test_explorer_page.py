@@ -1157,7 +1157,9 @@ def test_the_small_options_are_chips_and_a_chip_redraws(page):
     shots.pick(page, "Card", CARD)
     _results_on_show(page).first.wait_for(timeout=20_000)
     shots.chip(page, "Board", "Side")
-    captions.filter(has_text="on the side board").first.wait_for(timeout=20_000)
+    # The board is said once, in the page head (#425).
+    page.locator(".page-descriptor", has_text="on the side board").locator(
+        "visible=true").first.wait_for(timeout=20_000)
     shots.chip(page, "View", "Co-occurrence")
     page.locator(".results-stack .t-result-title", has_text="Co-occurrence").locator(
         "visible=true").wait_for(timeout=20_000)

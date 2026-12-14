@@ -1077,7 +1077,11 @@ head's caption (§12) and "subject once" (§14).
   blue the charts draw with (§5). It is written as short sentences, not as fragments
   joined with middle dots, and it does not count nodes ("106 nodes"). A filter is said
   once: the board is in a card page's descriptor and the adoption chart's caption,
-  and no longer in the usage graph's too. The app's one imputed mark has one legend
+  and no longer in the usage graph's too. _Amended 2026-12-14 (#425): nor in the
+  adoption chart's caption, which is gone; the descriptor alone says it. The same
+  pass cut three more captions that told a reader how to read what the picture
+  already shows: Share over time's, the second sentence of Meta share's, and the
+  pointer under the Usage panel's ten rows._ The app's one imputed mark has one legend
   wherever it is drawn ("* marks a number this project worked out, not one the source
   recorded"). Applied on this ticket to every caption on Pilots and Cards. The other tabs keep the earlier caption
   roles (`.t-caption`, `.t-fieldstat`, accent inside a card) until their own tickets
