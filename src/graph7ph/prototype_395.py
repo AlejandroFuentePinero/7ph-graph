@@ -61,7 +61,8 @@ Each variant gives the answer a different home:
                   keep main's five hues and the rest are "others" in grey, on the
                   strip, the rows and the chart alike, and the broad classes are a box of
                   their own beside the strip and the table, with their own sentence and,
-                  by his note, a pie under the bars in steps of one hue
+                  by his note, a pie under the bars in steps of one hue, naming its three
+                  largest classes and calling the rest "others"
 
 Under b, c and d the Finishes key names its hues and counts nothing, since the card
 under it does. Under every variant a pilot with one or two events gets no card: the
@@ -558,24 +559,27 @@ def _ink(colour: str) -> str:
     return dark if on_dark >= on_white else "#ffffff"
 
 
-def _class_steps(count: int) -> list[str]:
-    """A step of one hue for each of ``count`` broad classes, the largest the fullest.
-    The hue is the palette's violet, which no archetype on the card has now that
-    they take five: a class is never the colour of an archetype. Steps of one hue
-    and not seven hues, since they are only ever drawn touching, in share order."""
+# The pie names this many broad classes and calls the rest "others" (the owner's note).
+PIE_NAMED = 3
+
+
+def _class_steps() -> list[str]:
+    """A step of one hue for each class the pie names, the largest the fullest. The
+    hue is the palette's violet, which no archetype on the card has now that they
+    take five: a class is never the colour of an archetype. Steps of one hue and
+    not three hues, since they are only ever drawn touching, in share order. The
+    deepest still clears 3:1 on the card."""
     top = [int(palette.CATEGORICAL[6][i:i + 2], 16) for i in (1, 3, 5)]
     ground = [int(theme.TOKENS["surface"][i:i + 2], 16) for i in (1, 3, 5)]
-    steps = []
-    for at in range(count):
-        fade = 0.5 * at / max(count - 1, 1)
-        steps.append("#{:02x}{:02x}{:02x}".format(
-            *(round(a + (b - a) * fade) for a, b in zip(top, ground))))
-    return steps
+    return ["#{:02x}{:02x}{:02x}".format(
+        *(round(a + (b - a) * 0.17 * at) for a, b in zip(top, ground)))
+        for at in range(PIE_NAMED)]
 
 
 def _pie(shares: list[tuple[str, int, str]], n: int) -> str:
-    """The broad classes as a pie, the largest first from twelve o'clock."""
-    slices, turned = "", 0.0
+    """The broad classes as a pie, the largest first from twelve o'clock, each slice
+    named beside it. The names keep clear of each other down each side."""
+    slices, turned, labels = "", 0.0, []
     for name, events, colour in shares:
         start, turned = turned, turned + events / n
         (x0, y0), (x1, y1) = ((math.sin(2 * math.pi * t), -math.cos(2 * math.pi * t))
@@ -583,8 +587,26 @@ def _pie(shares: list[tuple[str, int, str]], n: int) -> str:
         said = html.escape(f"{name}, {events:,} of {n:,} events")
         slices += (f"<path d='M0 0 L{x0:.4f} {y0:.4f} A1 1 0 {int(events / n > 0.5)} 1 "
                    f"{x1:.4f} {y1:.4f} Z' fill='{colour}'><title>{said}</title></path>")
-    return (f"<svg class='p395-pie' viewBox='-1.02 -1.02 2.04 2.04' role='img' "
-            f"aria-label='Events by broad class'>{slices}</svg>")
+        mid = 2 * math.pi * (start + turned) / 2
+        labels.append([math.sin(mid), -math.cos(mid), name])
+    marks = ""
+    for side in (1, -1):
+        down = sorted((label for label in labels if (label[0] >= 0) == (side > 0)),
+                      key=lambda label: label[1])
+        heights = []
+        for x, y, _ in down:
+            heights.append(max(y * 1.16, heights[-1] + 0.24) if heights else y * 1.16)
+        over = max(heights[-1] - 1.16, 0) if heights else 0
+        for (x, y, name), at in zip(down, heights):
+            at -= over
+            # A name moved down its side still stands clear of the pie.
+            out = side * max(abs(x) * 1.16, math.sqrt(max(1.16 ** 2 - at ** 2, 0)), 0.12)
+            marks += (
+                f"<line x1='{x * 1.03:.3f}' y1='{y * 1.03:.3f}' x2='{out:.3f}' y2='{at:.3f}'/>"
+                f"<text x='{out + side * 0.06:.3f}' y='{at + 0.055:.3f}' "
+                f"text-anchor='{'start' if side > 0 else 'end'}'>{html.escape(name)}</text>")
+    return ("<svg class='p395-pie' viewBox='-1.95 -1.4 3.9 2.8' role='img' "
+            f"aria-label='Events by broad class'>{slices}{marks}</svg>")
 
 
 def _reviewed(played: Played, pages, majors) -> str:
@@ -641,7 +663,9 @@ def _reviewed(played: Played, pages, majors) -> str:
     classes = sorted(played.classes, key=lambda k: (-played.classes[k], k))
     lead = classes[0]
     said = parts.caption(f"{{}} events in {lead} decks.", f"{played.classes[lead]:,} of {n:,}")
-    steps = _class_steps(len(classes))
+    # The three largest classes take the steps, on the bars and in the pie; the rest
+    # are grey on the bars and one grey slice, "others", in the pie.
+    steps = _class_steps() + [NEUTRAL] * max(len(classes) - PIE_NAMED, 0)
     bars = "".join(
         f"<span>{html.escape(k)}</span>"
         f"<span class='p395-cbar'><i style='--w:{played.classes[k] / n:.4f};--c:{step}'></i></span>"
@@ -649,7 +673,10 @@ def _reviewed(played: Played, pages, majors) -> str:
         for k, step in zip(classes, steps))
     # The pie the owner asked for under the bars, in the bars' own steps. One class
     # would be a disc, so it gets none.
-    pie = (_pie([(k, played.classes[k], step) for k, step in zip(classes, steps)], n)
+    rest = classes[PIE_NAMED:]
+    pie = (_pie([(k, played.classes[k], step) for k, step in zip(classes[:PIE_NAMED], steps)]
+                + ([(_app()._counted(len(rest), "other"),
+                     sum(played.classes[k] for k in rest), NEUTRAL)] if rest else []), n)
            if len(classes) > 1 else "")
     return (
         "<div class='insight-card'>"
@@ -904,8 +931,10 @@ html[data-p395="e"] .p395-head.has-card:has(.tile) {{
 .p395-classbox .p395-cbars > span i {{ font-style: normal; color: var(--text-mute); }}
 .p395-classbox .p395-cbars > span:last-child, .p395-classbox .p395-cbars > span:nth-child(3n) {{ text-align: right; }}
 .p395-classbox .p395-cbar i {{ background: var(--c); }}
-.p395-pie {{ display: block; width: 9.5rem; height: 9.5rem; margin: 1.1rem auto 0.2rem; }}
+.p395-pie {{ display: block; width: 100%; max-width: 18rem; margin: 0.9rem auto 0; }}
 .p395-pie path {{ stroke: var(--surface); stroke-width: 0.03; stroke-linejoin: round; }}
+.p395-pie line {{ stroke: var(--text-mute); stroke-width: 0.012; }}
+.p395-pie text {{ font-size: 0.17px; fill: var(--text-dim); }}
 /* Four counted columns ask the table's full width before the class box sits beside it. */
 @media (max-width: 1200px) {{
   .p395-e .p395-split {{ grid-template-columns: minmax(0, 1fr); gap: 1.25rem 0; }}
