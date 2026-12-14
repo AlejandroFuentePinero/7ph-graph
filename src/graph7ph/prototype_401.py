@@ -34,7 +34,9 @@ Each variant leads with a different reading of the question:
   opening lines, since the tiles hold those counts. The table lists an archetype
   with 5 decks running the card or more, or with a quarter of its decks or more
   running it, or holding a tenth or more of the card's decks. The tile still
-  counts every archetype. The third clause is what a card in few decks is listed
+  counts every archetype. Under the class bars, the pie a pilot's card has: the
+  decks running the card cut by class. The third clause is what a card in few
+  decks is listed
   by: without it 3,287 of the 5,610 cards on record (59%) had an empty table,
   and with it none has.
 
@@ -310,19 +312,39 @@ def _strip(classes: list[Slice], archetypes: list[Slice], card, pages) -> str:
                  f"<div>{strip}{table}</div>{_class_box(classes)}</div></div>")
 
 
-def _class_box(classes: list[Slice]) -> str:
+def _class_box(classes: list[Slice], pie: bool = False) -> str:
     """The broad classes in a box: the largest share as a sentence, then a bar a
-    class, as long as the share of its decks running the card."""
+    class, as long as the share of its decks running the card.
+
+    With ``pie`` (the owner's ask of 2026-12-14, as on a pilot's Specialisation
+    card), a pie under the bars cuts the decks running the card by class: the three
+    classes holding most of them in the steps of violet, the rest one grey slice.
+    A bar is then in its class's colour on the pie, since the two are not the same
+    figure: a bar is a share of the class's decks, a slice a share of the card's."""
+    app = _app()
+    most = sorted(classes, key=lambda k: (-k.run, k.name))
+    fill = dict(zip((k.key for k in most), palette.CLASS_STEPS)) if pie else {}
     bars = "".join(
-        f"<span>{html.escape(klass.name)}</span>{_bar(klass.share, CLASS_HUE)}"
+        f"<span>{html.escape(klass.name)}</span>"
+        f"{_bar(klass.share, fill.get(klass.key, NEUTRAL) if pie else CLASS_HUE)}"
         f"<span>{numfmt.share(klass.share)} "
         f"<i>({numfmt.count_of(klass.run, klass.total)})</i></span>"
         for klass in classes)
     lead = classes[0]
     said = parts.caption(f"{{}} {lead.name.lower()} decks run it.",
                          f"{lead.run:,} of {lead.total:,}")
+    drawn = ""
+    if pie and len(classes) > 1:
+        named, rest = most[:len(palette.CLASS_STEPS)], most[len(palette.CLASS_STEPS):]
+        drawn = app._class_pie(
+            [(k.name, k.run, fill[k.key]) for k in named]
+            + ([(app._counted(len(rest), "other"), sum(k.run for k in rest), NEUTRAL)]
+               if rest else []),
+            sum(k.run for k in classes),
+        ).replace("Events by broad class", "Decks running it, by broad class").replace(
+            " events<", " decks running it<")
     return ("<aside class='spec-classes'><div class='panel-eyebrow'>By broad class</div>"
-            f"{said}<div class='spec-bars p401-classes'>{bars}</div></aside>")
+            f"{said}<div class='spec-bars p401-classes'>{bars}</div>{drawn}</aside>")
 
 
 # --- d: the filtered table --------------------------------------------------------------
@@ -356,7 +378,7 @@ def _filtered(classes: list[Slice], archetypes: list[Slice], card, pages) -> str
         "<th class='num' data-sort='num' title='Running it, of its decks'>Share</th>"
         f"</tr></thead><tbody>{''.join(row(s) for s in listed)}</tbody></table>")
     return _card(f"<div class='specialisation p401-spec'>{_title()}<div class='spec-split'>"
-                 f"<div>{table}</div>{_class_box(classes)}</div></div>")
+                 f"<div>{table}</div>{_class_box(classes, pie=True)}</div></div>")
 
 
 # --- what the page is handed ------------------------------------------------------------
