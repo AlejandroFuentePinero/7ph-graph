@@ -40,7 +40,7 @@ contrast pass and the findings further down are from the two-width run of #118.
 | `archetypes-nothing-picked` | Archetypes before a pick: the picker (added by #332) |
 | `archetypes-timeline` | One archetype's page: four tiles, its share over time and its finishes over time |
 | `archetypes-head-to-head` | Two archetypes compared on both charts |
-| `archetypes-refused` | A pair never both ranked at one event: the refusal, in the finishes card alone |
+| `archetypes-refused` | A pair placed together at fewer than two events, chosen from the build (#408): the refusal, in the finishes card alone |
 | `cards-nothing-picked` | Cards before a pick: the controls over three cards to try (empty ground, until #328) |
 | `cards-overview` | A card's usage graph and its adoption trend |
 | `cards-cooccurrence` | A pair's co-occurrence graph and both adoption lines |
