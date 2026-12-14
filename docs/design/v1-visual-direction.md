@@ -211,13 +211,22 @@ axis, and readout.
 
 | Quantity | Convention | Example |
 |---|---|---|
-| Share | trimmed two-decimal percent | `6.73%`, `0.12%` |
+| Share | whole percent; two decimals, trimmed, under 1% and over 99% | `19%`, `0.12%`, `99.78%` |
 | Count + sample size | `count / total unit`, thousands-comma'd | `134 / 2,000 decks` |
 | Score (inverted finish) | two decimals, with the sense once | `0.62 (1 = 1st)` |
 | Imputed value | a trailing `*` on the decided number | `3 / 24*`, `0.62* (1 = 1st)` |
-| Change in a share | signed, in the share's own form | `+2.31%`, `−0.4%` |
+| Change in a share | signed, the exact gap between the two shares as written | `+2%`, `+1.41%` |
 
 Retires the current split (`n=12` in one chart, `12/2000 decks` in another).
+
+_Changed 2026-12-14 (#399): a share was a trimmed two-decimal percent everywhere, which
+claims a precision a count of a few hundred cannot carry ("33 (19.41%)" of 170 events).
+It is now a whole percent, rounded half up. Within a point of either end it keeps two
+decimals, so a sub-1% share reads its real value and 1,814 of 1,818 reads 99.78%, not a
+100% that claims every one. A change is the exact gap between the two shares as written,
+so it adds up whichever form they take (0.59% and +1.41% make 2%). The graph's own edge
+and card labels follow the same rule, retiring their "<1%". Share axes keep the
+two-decimal tick form: a tick is an exact round value._
 
 _Added 2026-11-16 (#329): the **change in a share** is the difference of two shares
 as they are written, so the three numbers a reader sees add up (31.82% and +2.3% make
@@ -1039,11 +1048,10 @@ head's caption (§12) and "subject once" (§14).
   their broad classes, with the share of each one's decks that do: the usage graph's
   edges as rows. Co-occurrence lists the cards drawn beside the subject, ranked, with
   the rates their edges carry, and its caption says what a rate is a share of. Each
-  list sits on the view whose graph it tabulates. A share in either list is written to
-  two decimals (§4) off the two counts its edge carries, where the edge's own label
-  rounds to a whole percent, and the archetypes are sorted by that share: the graph
-  orders on the rounded percent, which a column of exact shares would show as out of
-  order. _Changed 2026-11-16 (#330): Co-occurrence's list is the panel beside its
+  list sits on the view whose graph it tabulates. A share in either list is written in
+  the one form (§4) off the two counts its edge carries, as the edge's own label is, and
+  the archetypes are sorted by the exact share, where the graph orders on the share as
+  written. _Changed 2026-11-16 (#330): Co-occurrence's list is the panel beside its
   graph and no longer a card under the plots._
 - **One table.** Hairline rows and nothing else: no frame, no band, no fill. Numbers
   right-aligned in tabular figures. A column that qualifies the one beside it is set
@@ -1932,4 +1940,5 @@ note of it.
 - **Three prototype choices built as they stood**, and merged so on 2026-12-14:
   the four boxes are held back from a pilot with one or two events, events played
   keeps two decimals beside a whole percent on top 8s, and the phrase beside an
-  unranked pilot's pips.
+  unranked pilot's pips. _Since #399 (2026-12-14) both are a whole percent, the one
+  form for every share (§4)._

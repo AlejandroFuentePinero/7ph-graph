@@ -415,6 +415,48 @@ def test_card_usage_carries_each_tier_adoption_as_numbers(tmp_path, built_graph)
     assert labels[("macro:aggro", "arch:boros")] == "100%"
 
 
+def test_card_usage_writes_its_rates_as_every_share_is_written(tmp_path, built_graph):
+    # Issue #399: the graph's labels follow the one share rule in numfmt, so a card
+    # in 1 of 170 decks reads its real 0.59%, not a whole "1%" (nor the "<1%" the
+    # labels once wrote under half a percent) that a tile beside it contradicts.
+    _write_snapshot(
+        tmp_path,
+        [{"id": "d0", "tag": "rakdos", "norm": 0.0, "macro": "aggro", "pilot": "p0", "m": ["x"]}]
+        + [
+            {"id": f"d{i}", "tag": "rakdos", "norm": 0.0, "macro": "aggro",
+             "pilot": f"p{i}", "m": [f"pad{i}"]}
+            for i in range(1, 170)
+        ],
+        ["x", *(f"pad{i}" for i in range(1, 170))],
+    )
+    conn = built_graph(tmp_path, tmp_path)
+
+    sub = card_usage_subgraph(conn, "x")
+
+    card = next(n for n in sub.nodes if n.kind == "Card")
+    assert card.label == "X (0.59% of meta)"
+    assert {e.label for e in sub.edges} == {"0.59%"}
+
+
+def test_card_usage_orders_its_archetypes_at_the_resolution_its_labels_are_written(
+        tmp_path, built_graph):
+    # Issue #399: a label under 1% keeps two decimals, so the order keys on the
+    # share as written. 2 of Small's 250 decks (0.8%) is drawn ahead of 7 of Big's
+    # 1,000 (0.7%), where a whole-percent key ties them at 1 and the larger Big
+    # goes first under a label that reads lower.
+    decks = [{"id": f"s{i}", "tag": "small", "norm": 0.0, "macro": "aggro",
+              "pilot": f"ps{i}", "m": ["x" if i < 2 else f"pads{i}"]} for i in range(250)]
+    decks += [{"id": f"b{i}", "tag": "big", "norm": 0.0, "macro": "aggro",
+               "pilot": f"pb{i}", "m": ["x" if i < 7 else f"padb{i}"]} for i in range(1000)]
+    _write_snapshot(tmp_path, decks, ["x", *(c for d in decks for c in d["m"] if c != "x")])
+    conn = built_graph(tmp_path, tmp_path)
+
+    sub = card_usage_subgraph(conn, "x")
+
+    drawn = [(e.target, e.label) for e in sub.edges if e.source == "macro:aggro"]
+    assert drawn == [("arch:small", "0.8%"), ("arch:big", "0.7%")]
+
+
 def test_card_usage_counts_only_the_decks_an_archetype_is_primary_of(tmp_path, built_graph):
     # An adoption rate names one archetype, so both its terms count that
     # archetype's own decks and not the decks that merely carry its tag beside a

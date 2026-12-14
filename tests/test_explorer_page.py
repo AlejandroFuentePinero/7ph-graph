@@ -395,23 +395,26 @@ def test_each_standings_row_draws_the_rank_range_it_states_on_the_real_record(
 
 
 # Metagame's list of the most played, read off the open tab: the two years the
-# header names over the history, and for each row the share it states, its bar on its
-# track, and each year's column in the frame it stands in.
+# header names over the history, and for each row the share it states, the exact share
+# its markup carries (`--share`), its bar on its track, and each year's column in the
+# frame it stands in.
 _SHARE_LIST = "() => { const open = " + _OPEN_TAB + """;
     const box = el => { const r = el.getBoundingClientRect();
                         return {left: r.left, right: r.right, top: r.top, bottom: r.bottom,
                                 width: r.width, height: r.height}; };
+    const exact = el => 100 * parseFloat(getComputedStyle(el).getPropertyValue('--share'));
     const table = open.querySelector('.share-list table.data-table');
     const ends = [...table.querySelector('thead .share-years').children];
     return {
       ends: ends.map(box), named: ends.map(el => el.innerText),
       rows: [...table.querySelectorAll('tbody tr')].map(row => ({
         said: row.querySelector('.share-now').innerText,
+        exact: exact(row.querySelector('.share-track')),
         track: box(row.querySelector('.share-track')),
         bar: box(row.querySelector('.share-bar')),
         frame: box(row.querySelector('.share-history')),
         years: [...row.querySelectorAll('.share-year')].map(column => ({
-          said: column.title, box: box(column),
+          said: column.title, exact: exact(column), box: box(column),
           colour: getComputedStyle(column).backgroundColor,
         })),
       })),
@@ -420,6 +423,14 @@ _SHARE_LIST = "() => { const open = " + _OPEN_TAB + """;
 
 def _percent(said: str) -> float:
     return float(re.search(r"([\d.]+)%", said).group(1))
+
+
+def _assert_said_rounds(said: str, exact: float) -> None:
+    """The share written is the exact one rounded to the step it is written in: a
+    whole percent, or two decimals within a point of either end (issue #399)."""
+    written = re.search(r"([\d.]+)%", said).group(1)
+    half_step = 0.005 if "." in written else 0.5
+    assert abs(float(written) - exact) <= half_step + 1e-9, (said, exact)
 
 
 def _assert_the_list_draws_the_shares_it_states(page, width: str) -> None:
@@ -435,16 +446,19 @@ def _assert_the_list_draws_the_shares_it_states(page, width: str) -> None:
     shares = [_percent(row["said"]) for row in rows]
     assert shares == sorted(shares, reverse=True)
     # One scale for the bars: every track starts at one point and is one length, and
-    # the leader's bar fills it. A bar is read back as a share, to within a pixel.
+    # the leader's bar fills it. A bar is read back as the exact share its markup
+    # carries, to within a pixel, and the share written beside it is that one rounded.
     assert len({(round(row["track"]["left"], 1), round(row["track"]["width"], 1))
                 for row in rows}) == 1
-    for row, share in zip(rows, shares):
-        a_pixel = shares[0] / row["track"]["width"]
+    for row in rows:
+        a_pixel = rows[0]["exact"] / row["track"]["width"]
         assert abs(row["bar"]["left"] - row["track"]["left"]) <= 0.5, row
-        assert abs(row["bar"]["width"] * a_pixel - share) <= a_pixel, row
+        assert abs(row["bar"]["width"] * a_pixel - row["exact"]) <= a_pixel, row
+        _assert_said_rounds(row["said"], row["exact"])
     # And one for the years: the tallest column on the list fills its frame, each
-    # stands on the frame's foot, and each is read back as the share its year states.
-    tallest = max(_percent(year["said"]) for row in rows for year in row["years"])
+    # stands on the frame's foot, and each is read back as the share its year carries,
+    # which its title writes rounded.
+    tallest = max(year["exact"] for row in rows for year in row["years"])
     assert len({round(row["frame"]["height"], 1) for row in rows}) == 1
     for row in rows:
         a_pixel = tallest / row["frame"]["height"]
@@ -452,7 +466,8 @@ def _assert_the_list_draws_the_shares_it_states(page, width: str) -> None:
             year["said"][:4] for year in row["years"]), row
         for year in row["years"]:
             assert abs(year["box"]["bottom"] - row["frame"]["bottom"]) <= 0.5, row
-            assert abs(year["box"]["height"] * a_pixel - _percent(year["said"])) <= a_pixel, row
+            assert abs(year["box"]["height"] * a_pixel - year["exact"]) <= a_pixel, row
+            _assert_said_rounds(year["said"], year["exact"])
         # The latest year is in the charts' blue and the years before it are set back.
         *before, now = (year["colour"] for year in row["years"])
         assert now == _rgb(palette.CATEGORICAL[0]), row
