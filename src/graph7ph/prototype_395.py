@@ -48,17 +48,20 @@ Each variant gives the answer a different home:
                   there only for a pilot with an archetype played three times or
                   more (383 of the 588 with a chart): the others keep main's key and
                   get no card. The best finish column is gone (the head states it),
-                  the standing is a note under the name and asks five events, the
-                  strip's tail past the last hue is one segment, a pilot with one
+                  the standing is gone too (a note under the name at first, which the
+                  owner found confusing), the strip's tail past the last hue is one segment, a pilot with one
                   archetype gets no strip, and the head's "Most-played archetype"
                   box is off the page wherever the card is on it. After the owner's
                   look at that: the strip names each segment that has the room (the
                   name alone, by his second note), a pointer over a segment or a row (or a tap) lights
                   the other and that archetype's dots in the chart, every archetype
-                  has a row (no "Also played") with its top 8 share, the five most played
+                  has a row (no "Also played") counting its events, top 8s, wins and
+                  majors, each with its share (wins and majors by his later note, which
+                  also took the standing off), the five most played
                   keep main's five hues and the rest are "others" in grey, on the
                   strip, the rows and the chart alike, and the broad classes are a box of
-                  their own beside the strip and the table, with their own sentence
+                  their own beside the strip and the table, with their own sentence and,
+                  by his note, a pie under the bars in steps of one hue
 
 Under b, c and d the Finishes key names its hues and counts nothing, since the card
 under it does. Under every variant a pilot with one or two events gets no card: the
@@ -82,6 +85,7 @@ the page its variants, each marked ``PROTOTYPE #395``.
 import argparse
 import html
 import json
+import math
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -104,8 +108,6 @@ WIDE_HUES = len(palette.CATEGORICAL)
 ROW_FLOOR = 3
 STANDING_PILOTS = 10
 STANDING_TOP = 3
-# Variant e asks this many events with an archetype before it states a standing.
-STANDING_EVENTS = 5
 
 # Variant c gives every archetype a lane up to this many, and past it folds the
 # archetypes played once into one.
@@ -464,14 +466,14 @@ def _lanes(played: Played, pages) -> str:
 # --- d: how far one archetype goes, and how it went ------------------------------------
 
 
-def _standing(conn, pilot: str, name: str, floor: int = 0) -> str:
+def _standing(conn, pilot: str, name: str) -> str:
     """Where the pilot stands among everyone on record with an archetype, by events
     with it: said only for the first few, of an archetype with enough pilots. A
     ranking never shows its foot."""
     with_it = _field(conn)["with_it"].get(name, Counter())
     mine = with_it[pilot]
     ahead = sum(1 for events in with_it.values() if events > mine)
-    if len(with_it) < STANDING_PILOTS or ahead >= STANDING_TOP or mine < floor:
+    if len(with_it) < STANDING_PILOTS or ahead >= STANDING_TOP:
         return ""
     level = sum(1 for events in with_it.values() if events == mine) > 1
     place = ("Level for most" if level else "Most") if not ahead else f"{_ordinal(ahead + 1)} most"
@@ -556,7 +558,36 @@ def _ink(colour: str) -> str:
     return dark if on_dark >= on_white else "#ffffff"
 
 
-def _reviewed(conn, pilot: str, played: Played, pages) -> str:
+def _class_steps(count: int) -> list[str]:
+    """A step of one hue for each of ``count`` broad classes, the largest the fullest.
+    The hue is the palette's violet, which no archetype on the card has now that
+    they take five: a class is never the colour of an archetype. Steps of one hue
+    and not seven hues, since they are only ever drawn touching, in share order."""
+    top = [int(palette.CATEGORICAL[6][i:i + 2], 16) for i in (1, 3, 5)]
+    ground = [int(theme.TOKENS["surface"][i:i + 2], 16) for i in (1, 3, 5)]
+    steps = []
+    for at in range(count):
+        fade = 0.5 * at / max(count - 1, 1)
+        steps.append("#{:02x}{:02x}{:02x}".format(
+            *(round(a + (b - a) * fade) for a, b in zip(top, ground))))
+    return steps
+
+
+def _pie(shares: list[tuple[str, int, str]], n: int) -> str:
+    """The broad classes as a pie, the largest first from twelve o'clock."""
+    slices, turned = "", 0.0
+    for name, events, colour in shares:
+        start, turned = turned, turned + events / n
+        (x0, y0), (x1, y1) = ((math.sin(2 * math.pi * t), -math.cos(2 * math.pi * t))
+                              for t in (start, turned))
+        said = html.escape(f"{name}, {events:,} of {n:,} events")
+        slices += (f"<path d='M0 0 L{x0:.4f} {y0:.4f} A1 1 0 {int(events / n > 0.5)} 1 "
+                   f"{x1:.4f} {y1:.4f} Z' fill='{colour}'><title>{said}</title></path>")
+    return (f"<svg class='p395-pie' viewBox='-1.02 -1.02 2.04 2.04' role='img' "
+            f"aria-label='Events by broad class'>{slices}</svg>")
+
+
+def _reviewed(played: Played, pages, majors) -> str:
     n = len(played.decks)
     top = played.ranked[0]
     most = played.counts[top]
@@ -590,42 +621,53 @@ def _reviewed(conn, pilot: str, played: Played, pages) -> str:
     rows_ = ""
     for at, name in enumerate(played.ranked):
         with_it = [deck for deck in played.decks if deck.archetype == name]
-        cuts = sum(1 for deck in with_it if deck.placement is not None and deck.placement <= 8)
         events = len(with_it)
         deep = events >= ROW_FLOOR
-        standing = _standing(conn, pilot, name, floor=STANDING_EVENTS)
-        # Every row states its top 8 share, as it states its share of the events (the
-        # owner's note): the events beside it are the sample.
-        share = f" <i>({round(cuts / events * 100)}%)</i>"
+        # Top 8s, wins and majors: each a count of the events with the archetype and
+        # its share of them, in the form the events column has (the owner's notes).
+        # A major is one of the events the leaderboard scores, a diamond in the chart.
+        counted = (
+            sum(1 for deck in with_it if deck.placement is not None and deck.placement <= 8),
+            sum(1 for deck in with_it if deck.placement == 1),
+            sum(1 for deck in with_it if deck.event in majors))
         rows_ += (
             f"<div class='p395-mrow{'' if deep else ' thin'}' data-spec='{at}'>"
             f"<span class='p395-mname'>{_swatch(played.colour(name))}"
-            f"<span>{pages.named('archetype', name)}"
-            + (f"<em>{standing}</em>" if standing else "") + "</span></span>"
+            f"<span>{pages.named('archetype', name)}</span></span>"
             f"<span>{events:,} <i>({round(events / n * 100)}%)</i></span>"
-            f"<span>{cuts:,}{share}</span></div>")
+            + "".join(f"<span>{count:,} <i>({round(count / events * 100)}%)</i></span>"
+                      for count in counted) + "</div>")
 
     classes = sorted(played.classes, key=lambda k: (-played.classes[k], k))
     lead = classes[0]
     said = parts.caption(f"{{}} events in {lead} decks.", f"{played.classes[lead]:,} of {n:,}")
+    steps = _class_steps(len(classes))
     bars = "".join(
         f"<span>{html.escape(k)}</span>"
-        f"<span class='p395-cbar'><i style='--w:{played.classes[k] / n:.4f}'></i></span>"
+        f"<span class='p395-cbar'><i style='--w:{played.classes[k] / n:.4f};--c:{step}'></i></span>"
         f"<span>{played.classes[k]:,} <i>({round(played.classes[k] / n * 100)}%)</i></span>"
-        for k in classes)
+        for k, step in zip(classes, steps))
+    # The pie the owner asked for under the bars, in the bars' own steps. One class
+    # would be a disc, so it gets none.
+    pie = (_pie([(k, played.classes[k], step) for k, step in zip(classes, steps)], n)
+           if len(classes) > 1 else "")
     return (
         "<div class='insight-card'>"
         + parts.card_head("Specialisation", answer)
         + "<div class='p395-split'><div>" + strip
         + "<div class='p395-mast'><div class='p395-mrow head'><span>Archetype</span>"
-        f"<span>Events</span><span>Top 8s</span></div>{rows_}</div></div>"
+        "<span title='Events with the archetype, and their share of the record'>Events</span>"
+        "<span title='Top 8 finishes with it, and their share of its events'>Top 8s</span>"
+        "<span title='Events won with it, and their share of its events'>Wins</span>"
+        "<span title='Major events entered with it, and their share of its events'>Majors</span>"
+        f"</div>{rows_}</div></div>"
         "<aside class='p395-classbox'><div class='p395-eyebrow'>By broad class</div>"
-        f"{said}<div class='p395-cbars'>{bars}</div></aside>"
+        f"{said}<div class='p395-cbars'>{bars}</div>{pie}</aside>"
         "</div></div>"
     )
 
 
-def cards(conn, pilot: str, record, pages) -> str:
+def cards(conn, pilot: str, record, pages, majors) -> str:
     """The cards b and c put under the Finishes card, the stylesheet showing one. A
     pilot with one or two events gets none."""
     if len(record) < CHART_FLOOR:
@@ -634,7 +676,7 @@ def cards(conn, pilot: str, record, pages) -> str:
     return (_shown("b", _strips(played, pages), card=True)
             + _shown("c", _lanes(played, pages), card=True)
             + _shown("d", _mastery(conn, pilot, played, pages), card=True)
-            + (_shown("e", _reviewed(conn, pilot, played, pages), card=True)
+            + (_shown("e", _reviewed(played, pages, majors), card=True)
                if _has_card(record) else ""))
 
 
@@ -861,19 +903,21 @@ html[data-p395="e"] .p395-head.has-card:has(.tile) {{
 .p395-classbox .caption {{ font-size: 13px; margin-bottom: 0.85rem; }}
 .p395-classbox .p395-cbars > span i {{ font-style: normal; color: var(--text-mute); }}
 .p395-classbox .p395-cbars > span:last-child, .p395-classbox .p395-cbars > span:nth-child(3n) {{ text-align: right; }}
-.p395-classbox .p395-cbars > span:nth-child(3n + 2):nth-child(2) i {{ background: var(--text-dim); }}
-@media (max-width: 900px) {{
+.p395-classbox .p395-cbar i {{ background: var(--c); }}
+.p395-pie {{ display: block; width: 9.5rem; height: 9.5rem; margin: 1.1rem auto 0.2rem; }}
+.p395-pie path {{ stroke: var(--surface); stroke-width: 0.03; stroke-linejoin: round; }}
+/* Four counted columns ask the table's full width before the class box sits beside it. */
+@media (max-width: 1200px) {{
   .p395-e .p395-split {{ grid-template-columns: minmax(0, 1fr); gap: 1.25rem 0; }}
 }}
-.p395-e .p395-mrow {{ grid-template-columns: minmax(0, 1fr) 6.5rem 6.5rem; }}
+.p395-e .p395-mrow {{ grid-template-columns: minmax(0, 1fr) repeat(4, 6rem); }}
 .p395-e .p395-mrow > span:not(:first-child) {{ text-align: right; }}
 .p395-e .p395-mname {{ align-items: baseline; }}
-.p395-e .p395-mname em {{
-  display: block; font-style: normal; font-size: 12px; color: var(--text-dim);
-}}
-.p395-e .p395-mname em i {{ color: var(--text-mute); }}
+/* Four counted columns on a phone: the share goes under its count. */
 @media (max-width: 760px) {{
-  .p395-e .p395-mrow {{ grid-template-columns: minmax(0, 1fr) 4.8rem 4.8rem; column-gap: 0.5rem; }}
+  .p395-e .p395-mrow {{ grid-template-columns: minmax(0, 1fr) repeat(4, 3.3rem); column-gap: 0.3rem; }}
+  .p395-e .p395-mrow > span:not(:first-child) i {{ display: block; font-size: 12px; }}
+  .p395-e .p395-mrow.head span {{ letter-spacing: 0.02em; }}
 }}
 
 /* The pill: not part of any design. */
