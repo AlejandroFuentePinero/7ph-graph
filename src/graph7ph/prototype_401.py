@@ -34,8 +34,8 @@ Each variant leads with a different reading of the question:
   opening lines, since the tiles hold those counts. The table lists an archetype
   with 5 decks running the card or more, or with a quarter of its decks or more
   running it, or holding a tenth or more of the card's decks. The tile still
-  counts every archetype. Under the class bars, the pie a pilot's card has: the
-  decks running the card cut by class. The third clause is what a card in few
+  counts every archetype. The class box is a pilot's own: the decks running the
+  card cut by class, as bars and as a pie of the largest four. The third clause is what a card in few
   decks is listed
   by: without it 3,287 of the 5,610 cards on record (59%) had an empty table,
   and with it none has.
@@ -329,34 +329,47 @@ def _strip(classes: list[Slice], archetypes: list[Slice], card, pages) -> str:
 
 
 def _class_box(classes: list[Slice], pie: bool = False) -> str:
-    """The broad classes in a box: the largest share as a sentence, then a bar a
-    class, as long as the share of its decks running the card.
+    """The broad classes in a box. Under ``c``: the largest share as a sentence,
+    then a bar a class, as long as the share of its decks running the card.
 
-    With ``pie`` (the owner's ask of 2026-12-14, as on a pilot's Specialisation
-    card), a pie under the bars cuts the decks running the card by class: the four
-    classes holding most of them in steps of violet, the rest one grey slice.
-    A bar is then in its class's colour on the pie, since the two are not the same
-    figure: a bar is a share of the class's decks, a slice a share of the card's."""
+    With ``pie`` (``d``, the owner's asks of 2026-12-14), the box is a pilot's own
+    (#419) asked of a card, and one figure throughout: the decks running the card,
+    cut by class. A bar a class, as long as its share of those decks, then a pie
+    of the four classes holding most of them in steps of violet and one grey slice
+    for the rest. So a bar and its slice are the same number in the same colour.
+    What goes is the share of the class's own decks running the card."""
     app = _app()
+    if not pie:
+        bars = "".join(
+            f"<span>{html.escape(klass.name)}</span>{_bar(klass.share, CLASS_HUE)}"
+            f"<span>{numfmt.share(klass.share)} "
+            f"<i>({numfmt.count_of(klass.run, klass.total)})</i></span>"
+            for klass in classes)
+        lead = classes[0]
+        said = parts.caption(f"{{}} {lead.name.lower()} decks run it.",
+                             f"{lead.run:,} of {lead.total:,}")
+        return ("<aside class='spec-classes'><div class='panel-eyebrow'>By broad class"
+                f"</div>{said}<div class='spec-bars p401-classes'>{bars}</div></aside>")
+
     most = sorted(classes, key=lambda k: (-k.run, k.name))
-    fill = dict(zip((k.key for k in most), PIE_STEPS)) if pie else {}
+    n = sum(k.run for k in most)
+    fill = dict(zip((k.key for k in most), PIE_STEPS))
     bars = "".join(
         f"<span>{html.escape(klass.name)}</span>"
-        f"{_bar(klass.share, fill.get(klass.key, NEUTRAL) if pie else CLASS_HUE)}"
-        f"<span>{numfmt.share(klass.share)} "
-        f"<i>({numfmt.count_of(klass.run, klass.total)})</i></span>"
-        for klass in classes)
-    lead = classes[0]
-    said = parts.caption(f"{{}} {lead.name.lower()} decks run it.",
-                         f"{lead.run:,} of {lead.total:,}")
+        f"{_bar(klass.run / n, fill.get(klass.key, NEUTRAL))}"
+        f"<span>{klass.run:,} <i>({numfmt.share(klass.run / n)})</i></span>"
+        for klass in most)
+    lead = most[0]
+    said = parts.caption(f"{{}} decks running it are {lead.name.lower()}.",
+                         f"{lead.run:,} of {n:,}")
     drawn = ""
-    if pie and len(classes) > 1:
+    if len(most) > 1:
         named, rest = most[:len(PIE_STEPS)], most[len(PIE_STEPS):]
         drawn = app._class_pie(
             [(k.name, k.run, fill[k.key]) for k in named]
             + ([(app._counted(len(rest), "other"), sum(k.run for k in rest), NEUTRAL)]
                if rest else []),
-            sum(k.run for k in classes),
+            n,
         ).replace("Events by broad class", "Decks running it, by broad class").replace(
             " events<", " decks running it<")
     return ("<aside class='spec-classes'><div class='panel-eyebrow'>By broad class</div>"
