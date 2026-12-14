@@ -1447,8 +1447,7 @@ def _graph_list(
                 return "Archetypes by share", _state_message(
                     "No archetype runs it under these filters.")
             said = parts.caption(
-                f"The top {_PANEL_ROWS} of {{}} archetypes. Every one is in the table "
-                "under the plots.", f"{len(ranked):,}",
+                f"The top {_PANEL_ROWS} of {{}} archetypes.", f"{len(ranked):,}",
             ) if len(ranked) > _PANEL_ROWS else ""
             return "Archetypes by share", said + parts.table(
                 [parts.Column("Archetype"),
@@ -2675,24 +2674,6 @@ def _board_phrase(board: str) -> str:
     return f"on the {_BOARD_LABELS[board]} board"
 
 
-def _adoption_caption(board: str | None) -> str | None:
-    """The adoption card's caption: the board the share is scoped to (§12/§14), or
-    ``None`` when board-agnostic (#126).
-
-    Card overview has a board control, so its caption names the board the share is
-    scoped to (``""`` reads "main or side", the same either-board reading the query
-    takes as no filter). Co-occurrence is board-agnostic: it has no board control, so
-    ``board is None`` drops the qualifier entirely. The string "main or side" must
-    never reach the co-occurrence plot, since there is no control to disambiguate it.
-    The plot title itself is always "Adoption over time" (the plot type, §14); the
-    board is a filter and rides the caption, never the title. A sentence, under the
-    caption rule (issue #329).
-    """
-    if board is None:
-        return None
-    return parts.caption(f"Counted {_board_phrase(board)}.")
-
-
 def _adoption_cards(subject: str, second: str | None) -> list[str]:
     """The cards an adoption trend plots: the subject, then an optional second card.
 
@@ -3284,8 +3265,7 @@ def _share_list(series: Series, pages: Pages) -> str:
     )
     caption = parts.caption(
         f"The {{}} archetypes with at least {numfmt.share(MIN_LISTED_SHARE)} of "
-        f"{latest}'s decks, most played first. The columns at the end of a row are "
-        "its share in each year on record, on one scale.",
+        f"{latest}'s decks, most played first.",
         str(len(tags)),
     )
     return (
@@ -4494,9 +4474,7 @@ def build_app(artifact: Path) -> gr.Blocks:
         return (
             gr.update(value=head, visible=True),
             gr.update(visible=True),
-            gr.update(value=_chart_heading(
-                "Share over time",
-                caption_html=parts.caption("Share of each year's decks."))),
+            gr.update(value=_chart_heading("Share over time")),
             # The meta-share chart of this page's archetypes, in the palette's first
             # two hues in pick order: the ones the finishes chart under it draws the
             # same archetypes in.
@@ -4520,7 +4498,7 @@ def build_app(artifact: Path) -> gr.Blocks:
             for canon in _adoption_cards(subject, second)
         ]
 
-    def draw_adoption(series: list[tuple[str, Series]], board: str | None):
+    def draw_adoption(series: list[tuple[str, Series]]):
         # Returns the heading, the plot, and a refusal note. With no card picked the
         # whole results stack is hidden by the view callback, so this simply hides its
         # three parts; a drawn result fills the heading and plot.
@@ -4529,8 +4507,8 @@ def build_app(artifact: Path) -> gr.Blocks:
             return hide, hide, hide
         return (
             gr.update(
-                value=_chart_heading(
-                    "Adoption over time", caption_html=_adoption_caption(board)),
+                # No caption: the board is stated once, in the page head (#425).
+                value=_chart_heading("Adoption over time"),
                 visible=True,
             ),
             gr.update(value=_adoption_figure(series), visible=True),
@@ -5148,7 +5126,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                 # (§14). draw_adoption returns (heading, plot, note).
                 if not c:
                     hide = gr.update(visible=False)
-                    return (hide, hide, gr.update(), *draw_adoption([], board), gr.update())
+                    return (hide, hide, gr.update(), *draw_adoption([]), gr.update())
                 values = {"card": c, "card_board": board}
                 usage = run_query(ladybug.Connection(db), _spec("card_usage", values))
                 series = adoption_series(c, None, board)
@@ -5157,7 +5135,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                               usage, series[0][1]),
                     gr.update(visible=True),
                     gr.update(value=graph_card("card_usage", values, usage)),
-                    *draw_adoption(series, board),
+                    *draw_adoption(series),
                     gr.update(value=_archetype_card(usage, pages)),
                 )
 
@@ -5172,7 +5150,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                 # the panel beside it (#330).
                 if not c:
                     hide = gr.update(visible=False)
-                    return (hide, hide, gr.update(), *draw_adoption([], None),
+                    return (hide, hide, gr.update(), *draw_adoption([]),
                             hide, gr.update())
                 values = {
                     "card": c, "cooccur_card2": c2,
@@ -5205,7 +5183,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                     head,
                     gr.update(visible=True),
                     gr.update(value=graph_card("card_cooccurrence", values, cooccurrence)),
-                    *draw_adoption(series, None),
+                    *draw_adoption(series),
                     *years,
                 )
 
