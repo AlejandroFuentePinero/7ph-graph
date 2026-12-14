@@ -181,6 +181,14 @@ def _rgba(hex_colour: str, alpha: float) -> str:
     return f"rgba({r}, {g}, {b}, {alpha})"
 
 
+def _tint(hex_colour: str, alpha: float, ground: str) -> str:
+    """``hex_colour`` at ``alpha`` over ``ground``, as the one solid colour that
+    draws: for a tinted cell that must hide what passes under it."""
+    over, under = ([int(colour[i:i + 2], 16) for i in (1, 3, 5)]
+                   for colour in (hex_colour, ground))
+    return "#" + "".join(f"{round(g + (c - g) * alpha):02x}" for c, g in zip(over, under))
+
+
 def build_css() -> str:
     """The stylesheet the app injects at the ``gr.Blocks`` level.
 
@@ -602,8 +610,7 @@ a[data-opens]:hover {{ text-decoration: underline; }}
    element the table sits in, so every row is on the one scale. The numbers take a
    set width, or the tracks would start at a
    different point in each row. Neutral, not a hue: the one colour in this table
-   is a link's. The track is as long as the window leaves room for, since a top
-   rank's range is a small part of it.
+   is a link's. The track is as long as the eight columns leave room for (#417).
    What makes a bar readable: the header names the track's two ends (`.rank-ends`,
    as wide as a track and set where one is, so each end sits over the end it names),
    and a tick marks the pilot's own rank, at the middle of its place. A tick and not
@@ -613,7 +620,7 @@ a[data-opens]:hover {{ text-decoration: underline; }}
    gives every element inside an HTML block (see `.rank-numbers` below).
    A pilot's head draws its rank on the same track (`.lb-track`, #412): the same
    bar and tick on the same scale, as long as its box leaves room for. */
-.standings {{ --track: clamp(4rem, 18vw, 16rem); }}
+.standings {{ --track: clamp(5rem, 13vw, 12rem); --rank-column: 2.75rem; margin-top: 0.8rem; }}
 .standings .rank-track, .standings .rank-ends {{
   display: inline-block; vertical-align: middle; width: var(--track); margin-right: 0.6rem;
 }}
@@ -639,13 +646,95 @@ a[data-opens]:hover {{ text-decoration: underline; }}
    rem and not ch, since the header's label wears this class too, in a smaller face:
    in ch its box was 8px narrower than a row's, and the ends sat 8px off the tracks. */
 .standings .rank-numbers {{ display: inline-block; min-width: 4rem; color: inherit; }}
-/* On a narrow screen the track sits over its numbers, not beside them: beside
-   them it took the room the names need. */
+/* The standings as one sortable table of eight columns (#417). A hundred rows, so a
+   row is a little tighter than the one table's.
+   A row is one line, so the table is never narrower than its columns need (left to
+   wrap, 78 of the 100 rows took two lines at 390px), and where the card is, on a
+   phone, it scrolls sideways inside its own box and the page does not: the rank and
+   the name are held at the box's left edge as the other six pass under them. A held
+   cell is painted in its row's ground (`--ground`: the card's surface, or a lit
+   row's tint over it), or the columns would show through it, and the rank's
+   column takes a set width, which is where the name's is held from. */
+.standings-box {{ overflow-x: auto; }}
+.standings .data-table :is(th, td, a[data-opens]) {{ white-space: nowrap; }}
+.standings .data-table td {{ padding-top: 0.28rem; padding-bottom: 0.28rem; }}
+.standings tr {{ --ground: var(--surface); }}
+.standings tr:not(.over):not(.group) > :nth-child(-n+2) {{
+  position: sticky; z-index: 1; background: var(--ground);
+}}
+.standings tr:not(.over):not(.group) > :nth-child(1) {{
+  left: 0; box-sizing: border-box;
+  width: var(--rank-column); min-width: var(--rank-column); max-width: var(--rank-column);
+}}
+.standings tr:not(.over):not(.group) > :nth-child(2) {{ left: var(--rank-column); }}
+/* A line at the held columns' edge, at the widths where the table is wider than
+   its card and there is something to pass under them (measured: 21px wider at
+   900px, and it fits at 1000px). */
+@media (max-width: 1000px) {{
+  .standings tr:not(.over):not(.group) > :nth-child(2) {{
+    box-shadow: inset -1px 0 0 var(--border);
+  }}
+}}
+/* A heading sorts its column: a button, so it is reached and pressed from the
+   keyboard, set as the heading it is. The sorted column's says which way. */
+.standings th button {{
+  margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit;
+  letter-spacing: inherit; text-transform: inherit; text-align: inherit;
+  white-space: nowrap; cursor: pointer;
+}}
+.standings th button:hover {{ color: var(--text); }}
+.standings th[aria-sort="ascending"] button::after {{ content: " ↑"; }}
+.standings th[aria-sort="descending"] button::after {{ content: " ↓"; }}
+/* What the last four columns are counted over, said once over them, with a rule
+   under it as wide as the four. */
+.standings tr.over > * {{ border-bottom: 0; padding-bottom: 0; }}
+.standings tr.over th {{
+  text-align: center; padding-bottom: 0.25rem; box-shadow: inset 0 -1px 0 var(--border);
+}}
+/* The score is the figure the order is read off. What qualifies a figure is set
+   back beside it: the sense of the score in its heading, how often a best finish
+   was reached, and the events an archetype was played at. */
+.standings td.score {{ font-weight: 650; }}
+.standings .sense {{
+  margin-left: 0.35rem; font-weight: 400; letter-spacing: 0; text-transform: none;
+  color: inherit;
+}}
+.standings .times {{ color: var(--text-mute); }}
+/* A player found by name: their own row over the board, and their row in the board
+   where it lists them, both lit in the accent's tint with a bar at the left edge.
+   The tint is mixed into one solid colour, since a held cell has to hide the
+   columns passing under it. The set-back inks go up a step on it, where the muted
+   one measured 3.76:1. The headings over the two bodies keep their place as the
+   table scrolls sideways. */
+.standings tr.found, .standings tr.lit {{
+  --ground: {_tint(TOKENS["accent"], 0.15, TOKENS["surface"])};
+}}
+.standings tr.found > td, .standings tr.lit > td {{ background: var(--ground); }}
+.standings tr.found > td:first-child, .standings tr.lit > td:first-child {{
+  box-shadow: inset 3px 0 0 {TOKENS["accent"]}; padding-left: 0.5rem;
+}}
+.standings tr.found td.quiet, .standings tr.lit td.quiet,
+.standings tr.found .times, .standings tr.lit .times {{ color: var(--text-dim); }}
+.standings .group th span {{ position: sticky; left: 0; color: inherit; }}
+/* A pilot found who is not ranked: what they hold of what the board asks, at the
+   far end of their row, with the pips a pilot's head draws (`.pips`, #412). */
+.standings td.short {{ text-align: right; color: var(--text-dim); }}
+.standings .short-of {{
+  display: inline-flex; align-items: center; gap: 0.5rem; margin-left: 0.75rem;
+  font-size: 13px; color: var(--text-dim); vertical-align: middle;
+}}
+/* The card's second caption, who is ranked at all, is set back under its first. */
+.standings-card .caption + .caption {{
+  margin-top: 0.15rem; font-size: 13px; color: var(--text-mute);
+}}
+/* The finder takes the width of its panel, where the panel is a row. On a phone the
+   panel is a column, where a flex basis would be a height. */
+@media (min-width: 641px) {{ .control-panel #find-players {{ flex: 1 1 22rem; }} }}
+/* On a narrow screen the track is shorter, and what a pilot who is not ranked is
+   short of starts beside their name, where it is on screen without scrolling. */
 @media (max-width: 640px) {{
-  .standings {{ --track: 3.75rem; }}
-  .standings .rank-track {{ display: block; margin: 0 0 4px auto; }}
-  .standings .rank-ends {{ display: flex; margin: 0 0 4px auto; letter-spacing: 0; }}
-  .standings .rank-numbers {{ min-width: 0; }}
+  .standings {{ --track: 6rem; --rank-column: 2.4rem; }}
+  .standings td.short {{ text-align: left; }}
 }}
 /* Metagame's list of the most played (#334). A row draws its share twice: as a bar
    on a track, and as the last of a column per year on record. Both are placed by
@@ -1727,6 +1816,35 @@ element.addEventListener('click', (event) => {
   const all = dots();
   pick(all[all.findIndex((other) => other.classList.contains('picked'))
            + Number(step.dataset.step)]);
+});
+"""
+
+
+# The standings table (issue #417), as the table's own script (`js_on_load`): a click
+# on a column's heading sorts the listed rows by that column, and a second click
+# turns the order round. Each heading says whether its column is a number or text
+# (`data-sort`) and which end a first click puts first (`data-first`), each cell what
+# it sorts by (`data-v`), and each row its place in the standing order (`data-at`),
+# which rows level on the column keep. The board is the table's last body: the rows
+# found by name are in one of their own before it and stay where they are. It
+# happens here, with no request to the server.
+STANDINGS_JS = """
+element.addEventListener('click', (event) => {
+  const button = event.target.closest('th[data-sort] button');
+  if (!button) return;
+  const heading = button.parentNode, table = heading.closest('table');
+  const column = [...heading.parentNode.children].indexOf(heading);
+  const was = heading.getAttribute('aria-sort');
+  const down = was ? was === 'ascending' : heading.dataset.first === 'high';
+  table.querySelectorAll('th[aria-sort]').forEach((other) => other.removeAttribute('aria-sort'));
+  heading.setAttribute('aria-sort', down ? 'descending' : 'ascending');
+  const text = heading.dataset.sort === 'text';
+  const key = (row) => text ? row.cells[column].dataset.v : Number(row.cells[column].dataset.v);
+  const board = table.tBodies[table.tBodies.length - 1];
+  board.append(...[...board.rows].sort((a, b) => {
+    const order = text ? key(a).localeCompare(key(b)) : key(a) - key(b);
+    return (down ? -order : order) || a.dataset.at - b.dataset.at;
+  }));
 });
 """
 

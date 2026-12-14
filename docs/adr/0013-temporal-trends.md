@@ -274,6 +274,8 @@ It follows this ADR's rules rather than bending them. It is a `Series`, not a `S
 
 _Amended 2026-12-14 (issue #396): the chart was removed, and the eight-line cut with it. The fifty rows are the one display cut the app still applies; the tool returns the whole field and every sample date as before, per ADR 0017's note of the same date._
 
+_Amended 2026-12-14 (issue #417): the leaderboard lists a hundred rows, where it listed fifty. It is still a display cut the app applies, and the tool returns the whole field._
+
 Two things about it are novel enough to need their own decision record, so they live in **ADR 0017**: the y quantity is a running score rather than a rolling window, because the rolling version's movement measured as noise; and every rank carries a resampled interval, because the ordering the scores imply is not one this record supports. ADR 0017 also records the metric's own justification, which alternatives were measured against it, and which were rejected.
 
 **ADR 0017 carries a standing practice for every trend built under this ADR, not just for the race.** Before a trend surface ships, permute the observations within each subject's own record and check that the movement the chart draws beats the shuffle. Where it does not, either the quantity changes or the claim does. Two existing surfaces fail it, both measured and filed: `pilot_performance_over_time` draws movement that is indistinguishable from noise (#175), and the hidden gem band's threshold crossing is a coin flip for most of its members (#176). The floors this ADR sets under aggregates guard against a mean over too little; they do not guard against a *trajectory* over too little, which is what the permutation test is for.
