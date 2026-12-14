@@ -38,6 +38,7 @@ import plotly.graph_objects as pgo
 # charts cannot lose the race on a cold start.
 
 from graph7ph import community, numfmt, palette, parts, theme
+from graph7ph import prototype_398  # PROTOTYPE #398
 from graph7ph.db import open_database
 from graph7ph.explore import RenderPlan, assess, dominant_kind
 from graph7ph.figures import figures_path
@@ -4973,6 +4974,10 @@ def build_app(artifact: Path) -> gr.Blocks:
                     # (`theme.HEAD_TO_HEAD_JS`), so a selection asks the app nothing.
                     with gr.Group(elem_classes="insight-card"):
                         h2h_out = gr.HTML(padding=False, js_on_load=theme.HEAD_TO_HEAD_JS)
+                    # PROTOTYPE #398: the running count in a card of its own.
+                    with gr.Group(elem_classes="insight-card p398 p398-b",
+                                  visible=False) as h2h_lane_card:
+                        h2h_lane = gr.HTML(padding=False)
 
             def leaderboard_box(p: str) -> parts.Lead:
                 # A pilot's box on the player leaderboard (#412), read off the
@@ -5016,18 +5021,23 @@ def build_app(artifact: Path) -> gr.Blocks:
                 # its card. A pair who never met have no head.
                 hide = gr.update(visible=False)
                 if not a or not b:
-                    return hide, hide, hide, gr.update()
+                    return hide, hide, hide, gr.update(), hide, gr.update()  # PROTOTYPE #398
                 if a == b:
                     return (hide, gr.update(visible=True), hide, gr.update(
-                        value=_state_message("Pick two different pilots to compare.")))
+                        value=_state_message("Pick two different pilots to compare.")),
+                        hide, gr.update())  # PROTOTYPE #398
                 conn = ladybug.Connection(db)
+                records = (pilot_record(conn, a), pilot_record(conn, b))  # PROTOTYPE #398
                 head, card = _head_to_head(
                     ((a, pilot_labels[a]), (b, pilot_labels[b])),
-                    (pilot_record(conn, a), pilot_record(conn, b)),
+                    records,
                     (leaderboard_box(a), leaderboard_box(b)), pages, majors)
                 subject = _subject_line("Head-to-head", pilot_labels[a], pilot_labels[b])
+                lane = prototype_398.lane_card(  # PROTOTYPE #398
+                    _shared_events(records), (pilot_labels[a], pilot_labels[b]))
                 return (gr.update(value=subject, visible=True), gr.update(visible=True),
-                        gr.update(value=head, visible=bool(head)), gr.update(value=card))
+                        gr.update(value=head, visible=bool(head)), gr.update(value=card),
+                        gr.update(visible=bool(lane)), gr.update(value=lane))  # PROTOTYPE #398
 
             po_outputs = [po_head, po_results, po_finishes_out, po_spec_card, po_spec_out]
 
@@ -5084,7 +5094,8 @@ def build_app(artifact: Path) -> gr.Blocks:
             # The second pilot draws nothing by being picked: it takes down a rivalry
             # drawn for another pair, and opens or closes the Draw.
             h2h_pilot_b.change(pilots_drawing, **pilots_drawing_io)
-            h2h_outputs = [h2h_subject, h2h_results, h2h_head, h2h_out]  # PROTOTYPE #398
+            h2h_outputs = [h2h_subject, h2h_results, h2h_head, h2h_out,  # PROTOTYPE #398
+                           h2h_lane_card, h2h_lane]
             _draw_with_progress(
                 h2h_go, draw_head_to_head_view, inputs=[pilot, h2h_pilot_b],
                 outputs=h2h_outputs,
@@ -5593,7 +5604,6 @@ def build_app(artifact: Path) -> gr.Blocks:
 
         # PROTOTYPE #398: one of the pill's example pairs. The click sets both pilots
         # and the view, waits for the pickers' own steps to settle, then draws.
-        from graph7ph import prototype_398  # PROTOTYPE #398
         p398_pair = gr.State(("", ""))
 
         def p398_pick(event: gr.EventData):

@@ -22,10 +22,14 @@ for neither, as in the middle box.
   record, and its one bar becomes a bar a year, each as long as that year's
   decided events, the first pilot's share at its left in their hue. Nothing on
   the chart changes.
-- ``b`` Running count: a lane under the chart, on its axis, holding a line that
-  steps up an event the first pilot finished ahead and down one the second did.
-  Its slope is who is winning at that stretch; a turn is a peak or a trough.
-  The head is as on main.
+- ``b`` Running count: a card of its own under the Finishes card, holding a line
+  that steps up an event the first pilot finished ahead and down one the second
+  did, the first pilot named in its top right corner and the second in its bottom
+  right. Its slope is who is winning at that stretch; a turn is a peak or a
+  trough. The head is as on main. (The owner's lean on 2026-12-14, with the names
+  and the card of its own asked for then.)
+
+On every variant the boxes are held apart as the Community page's are.
 - ``c`` Years on the chart: each year's run of the chart is tinted in the hue
   of that year's leader, none where level, and the year's name carries its
   count under it. Nothing is added above or below the chart.
@@ -109,8 +113,15 @@ def _years_box(meetings) -> str:
 # --- b: the running count ---------------------------------------------------------------
 
 
-def _lane(meetings, labels: tuple[str, str]) -> str:
+def lane_card(meetings, labels: tuple[str, str]) -> str:
+    """The running count as a card of its own, under the Finishes card: a line up an
+    event the first pilot finished ahead and down one the second did, on its own
+    axis of shared events with the year marks, the first pilot named in the top
+    right corner and the second in the bottom right. Empty under the chart's floor."""
+    from graph7ph import app
     n = len(meetings)
+    if n < app._FINISHES_CHART_FLOOR:
+        return ""
     count, points = 0, []
     for at, meeting in enumerate(meetings):
         count += _decided(meeting) or 0
@@ -119,8 +130,13 @@ def _lane(meetings, labels: tuple[str, str]) -> str:
     line = [(0, top)] + [(x, top - c) for x, c in points] + [(n, top - points[-1][1])]
     path = " ".join(f"{x:g},{y:g}" for x, y in line)
     area = f"{path} {n},{top} 0,{top}"
-    rules = "".join(f"<span class='fin-rule' style='--at:{run[0]}'></span>"
-                    for run in list(_runs(meetings).values())[1:])
+    runs = _runs(meetings)
+    starts = "".join(f"<span class='fin-rule' style='--at:{run[0]}'></span>"
+                     f"<span class='fin-tick' style='--at:{run[0]}'></span>"
+                     for run in list(runs.values())[1:])
+    years = "".join(
+        f"<span class='fin-year' style='--at:{(run[0] + run[-1] + 1) / 2:g}'>{year}</span>"
+        for year, run in runs.items() if len(run) >= n / 10)
     said = html.escape(f"{labels[0]} ahead, less {labels[1]} ahead, event by event", quote=True)
     svg = (
         f"<svg viewBox='0 0 {n} {2 * top}' preserveAspectRatio='none' role='img' "
@@ -133,13 +149,17 @@ def _lane(meetings, labels: tuple[str, str]) -> str:
         f"<polygon points='{area}' fill='{HUE_B}' fill-opacity='0.35' clip-path='url(#p398-down)'/>"
         f"<polyline points='{path}' fill='none' stroke='var(--text)' stroke-width='1.5' "
         "vector-effect='non-scaling-stroke' stroke-linejoin='round'/></svg>")
-    marks = (f"<i class='hi'>{_swatch(HUE_A)}+{top:,}</i><i class='mid'>Level</i>"
-             f"<i class='lo'>{_swatch(HUE_B)}+{top:,}</i>")
-    return _shown("b", (
-        "<div class='p398-lane'>"
-        "<div class='fin-ytitle'>Events ahead, running count</div>"
-        f"<div class='p398-lane-plot' style='--n:{n}'><span class='zero'></span>"
-        f"{rules}{svg}{marks}</div></div>"))
+    marks = (f"<i class='hi'>+{top:,}</i><i class='mid'>Level</i><i class='lo'>+{top:,}</i>")
+    names = (f"<b class='who hi'>{_swatch(HUE_A)}{html.escape(labels[0])} ahead</b>"
+             f"<b class='who lo'>{_swatch(HUE_B)}{html.escape(labels[1])} ahead</b>")
+    return (
+        app._chart_heading("Running count at shared events")
+        + f"<div class='p398-lane' style='--n:{n}'>"
+        "<div class='fin-ytitle'>Events ahead</div>"
+        f"<div class='p398-lane-plot'><div class='p398-lane-data'><span class='zero'></span>"
+        f"{svg}{marks}</div>{starts}{names}</div>"
+        f"<div class='fin-years'>{years}</div>"
+        "<div class='fin-xtitle'>Shared events, oldest to newest</div></div>")
 
 
 # --- c: the chart's years tinted -------------------------------------------------------
@@ -185,8 +205,7 @@ def wrap(original):
         card = re.sub(r"(<div class='fin-plot[^']*'>)",
                       lambda m: m.group(1) + _tints(meetings), card, count=1)
         card = card.replace("<div class='fin-xtitle'>",
-                            _years_tallied(meetings) + _lane(meetings, labels)
-                            + "<div class='fin-xtitle'>", 1)
+                            _years_tallied(meetings) + "<div class='fin-xtitle'>", 1)
         return head, card
     return head_to_head
 
@@ -228,25 +247,39 @@ html[data-p398="c"] #pilot-head-to-head .fin-years:not(.p398-cyears) {{ display:
 .p398-yrs .w {{ display: block; }}
 .p398-yrs .h2h-split {{ width: calc(var(--w) * 100%); }}
 
-/* b: the lane under the chart, on its axis. */
-.p398-lane {{ margin-top: 0.9rem; padding-bottom: 1.4rem; }}
-.p398-a .h2h-head .lb-rank {{ margin-top: 0; }}
+/* b: the running count, a card of its own. The plot keeps a band clear above and
+   under the data for the two names, in the right corners. */
+.p398-lane {{ margin-top: 0.9rem; padding-left: 4.4rem; }}
+.p398-lane .fin-ytitle {{ margin-left: -4.4rem; }}
 .p398-lane-plot {{
-  position: relative; height: 84px; border-left: 1px solid var(--text-mute);
+  position: relative; height: 200px;
+  border-left: 1px solid var(--text-mute); border-bottom: 1px solid var(--text-mute);
 }}
-.p398-lane-plot svg {{ position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }}
-.p398-lane-plot .zero {{
+.p398-lane-data {{ position: absolute; left: 0; right: 0; top: 30px; bottom: 30px; }}
+.p398-lane-data svg {{ position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }}
+.p398-lane-data .zero {{
   position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--text-mute);
 }}
-.p398-lane-plot i {{
+.p398-lane-data i {{
   position: absolute; right: calc(100% + 0.6rem); transform: translateY(-50%);
-  display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap;
-  font-style: normal; font-size: 12px; color: var(--text-mute);
+  white-space: nowrap; font-style: normal; font-size: 12px; color: var(--text-mute);
   font-variant-numeric: tabular-nums;
 }}
-.p398-lane-plot i.hi {{ top: 0; }}
-.p398-lane-plot i.mid {{ top: 50%; }}
-.p398-lane-plot i.lo {{ top: 100%; }}
+.p398-lane-data i.hi {{ top: 0; }}
+.p398-lane-data i.mid {{ top: 50%; }}
+.p398-lane-data i.lo {{ top: 100%; }}
+.p398-lane-plot .who {{
+  position: absolute; right: 0.6rem; display: inline-flex; align-items: center; gap: 0.4rem;
+  font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap;
+}}
+.p398-lane-plot .who.hi {{ top: 6px; }}
+.p398-lane-plot .who.lo {{ bottom: 6px; }}
+
+/* The page's boxes held apart as the Community page's are: 20px between stacked
+   boxes, 16px between boxes side by side. The head's own margin never reached
+   the page (1px measured between the head and the Finishes card). */
+#pilot-head-to-head .tiles.h2h-head {{ gap: 16px; margin-bottom: 0; }}
+#pilot-head-to-head .block:has(> .html-container .h2h-head) {{ margin-bottom: 20px; }}
 
 /* c: a year's run tinted in its leader's hue, and its count under its name. */
 .p398-tint {{
@@ -262,7 +295,9 @@ html[data-p398="c"] #pilot-head-to-head .fin-years:not(.p398-cyears) {{ display:
 .p398-cyears .fin-year b i {{ font-style: normal; padding: 0 0.15em; }}
 
 @media (max-width: {stack}px) {{
-  .p398-lane-plot {{ height: 64px; }}
+  .p398-lane {{ padding-left: 3.9rem; padding-right: 10px; }}
+  .p398-lane .fin-ytitle {{ margin-left: -3.9rem; }}
+  .p398-lane-plot {{ height: 160px; }}
 }}
 
 /* The pill: not part of any design. */
