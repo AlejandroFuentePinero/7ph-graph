@@ -34,7 +34,7 @@ import plotly.graph_objects as pgo
 # Importing it fully at module load closes that window before launch, so the Trends
 # charts cannot lose the race on a cold start.
 
-from graph7ph import community, numfmt, palette, parts, theme
+from graph7ph import community, numfmt, palette, parts, prototype_397, theme  # PROTOTYPE #397
 from graph7ph.db import open_database
 from graph7ph.explore import RenderPlan, assess, dominant_kind
 from graph7ph.figures import figures_path
@@ -4748,11 +4748,16 @@ def build_app(artifact: Path) -> gr.Blocks:
             with gr.Group(
                 visible=h2h_default, elem_classes="view-body", elem_id="pilot-head-to-head",
             ) as g_pilot_head_to_head:
-                h2h_subject = gr.HTML(visible=False, padding=True)
+                # PROTOTYPE #397: today's subject line and cards are marked so the page
+                # can fold them, and the variants' own markup has one block ahead of them.
+                h2h_subject = gr.HTML(visible=False, padding=True,
+                                      elem_classes="p397g p397-today")
                 with gr.Group(visible=False, elem_classes="results-stack") as h2h_results:
-                    with gr.Group(elem_classes="insight-card"):
+                    h2h_p397 = gr.HTML(padding=False)
+                    with gr.Group(elem_classes="insight-card p397g p397-today"):
                         h2h_nb_out = gr.HTML(padding=True)
-                    with gr.Group(elem_classes="insight-card", visible=False) as h2h_plot_card:
+                    with gr.Group(elem_classes="insight-card p397g p397-today p397-a",
+                                  visible=False) as h2h_plot_card:
                         h2h_heading = gr.HTML(visible=False, padding=False)
                         h2h_note = gr.Markdown(visible=False)
                         h2h_plot = gr.Plot(visible=False)
@@ -4797,18 +4802,22 @@ def build_app(artifact: Path) -> gr.Blocks:
                 hide_card = gr.update(visible=False)
                 if not a or not b:
                     return (gr.update(visible=False), gr.update(visible=False),
-                            gr.update(), *draw_head_to_head(a, b), hide_card)
+                            gr.update(), *draw_head_to_head(a, b), hide_card,
+                            gr.update())  # PROTOTYPE #397
+                # PROTOTYPE #397: the variants' markup for this pair.
+                p397 = gr.update(value=prototype_397.cards(
+                    ladybug.Connection(db), a, b, pilot_labels, pages, majors))
                 if a == b:
                     return (gr.update(visible=False), gr.update(visible=True),
                             gr.update(value=_state_message("Pick two different pilots to compare.")),
-                            *draw_head_to_head(a, b), hide_card)
+                            *draw_head_to_head(a, b), hide_card, p397)
                 subject = gr.update(
                     value=_subject_line("Head-to-head", pilot_labels[a], pilot_labels[b]),
                     visible=True,
                 )
                 nb = gr.update(value=run_graph("pilot_neighbourhood", {"pilot": a, "pilot2": b}))
                 return (subject, gr.update(visible=True), nb,
-                        *draw_head_to_head(a, b), gr.update(visible=True))
+                        *draw_head_to_head(a, b), gr.update(visible=True), p397)
 
             po_outputs = [po_head, po_results, po_finishes_out, po_af_out]
 
@@ -4865,10 +4874,12 @@ def build_app(artifact: Path) -> gr.Blocks:
             # The second pilot draws nothing by being picked: it takes down a rivalry
             # drawn for another pair, and opens or closes the Draw.
             h2h_pilot_b.change(pilots_drawing, **pilots_drawing_io)
+            h2h_outputs = [h2h_subject, h2h_results, h2h_nb_out,
+                           h2h_heading, h2h_plot, h2h_note, h2h_plot_card,
+                           h2h_p397]  # PROTOTYPE #397
             _draw_with_progress(
                 h2h_go, draw_head_to_head_view, inputs=[pilot, h2h_pilot_b],
-                outputs=[h2h_subject, h2h_results, h2h_nb_out,
-                         h2h_heading, h2h_plot, h2h_note, h2h_plot_card],
+                outputs=h2h_outputs,
             ).then(fn=None, js=theme.into_view_js("pilot-head-to-head"))
 
         # The race sits after Pilots and asks the question that tab cannot: not how one
@@ -5354,6 +5365,21 @@ def build_app(artifact: Path) -> gr.Blocks:
             outputs=[pilot, pilots_view, card, cards_view, timeline_a, timeline_b],
             show_progress="hidden",
         )
+
+        # PROTOTYPE #397: one of the pill's example pairs. The click sets both pilots
+        # and the view, waits for the pickers' own steps to settle, then draws.
+        p397_pair = gr.State(("", ""))
+
+        def p397_pick(event: gr.EventData):
+            return event.a, "pilot_head_to_head", event.b, (event.a, event.b)
+
+        gr.HTML("", visible="hidden", js_on_load=prototype_397.PICK_JS).click(
+            p397_pick, outputs=[pilot, pilots_view, h2h_pilot_b, p397_pair],
+            show_progress="hidden",
+        ).then(fn=None, js=prototype_397.SETTLE_JS).then(
+            lambda pair: draw_head_to_head_view(*pair), inputs=p397_pair,
+            outputs=h2h_outputs,
+        ).then(fn=None, js=theme.into_view_js("pilot-head-to-head"))
 
     # The page is not told it runs on a Space. Gradio reads the Space's name from the
     # environment, and a page handed one asks huggingface.co about it so it can draw
