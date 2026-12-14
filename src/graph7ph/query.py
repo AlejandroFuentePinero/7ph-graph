@@ -118,14 +118,15 @@ class Node:
     id: str
     label: str
     kind: Kind
-    # An optional analytic weight the renderer sizes the node by (e.g. a pilot's
-    # event count per archetype). ``None`` renders at the default size.
+    # An optional analytic weight: the events a pilot entered an archetype or a
+    # broad class at (:func:`pilot_affinity_subgraph`). No drawing reads it since
+    # issue #419.
     weight: int | None = None
     # An optional grouping the renderer colours by instead of kind, used to tint
     # a head-to-head by player. ``None`` falls back to the kind colour.
     group: str | None = None
     # An optional vis.js node shape override. ``None`` is the default dot (label
-    # beside it, sized by weight); ``"circle"`` draws the label inside the node.
+    # beside it); ``"circle"`` draws the label inside the node.
     shape: str | None = None
     # An optional fixed ``(x, y)`` position. ``None`` lets the physics layout place
     # the node; set, it pins the node there (physics off) for a deterministic
@@ -178,7 +179,8 @@ class Edge:
     # event count. Named as on ``Node``, so ``decks`` is the count and
     # ``total_decks`` the base wherever it appears. A label like ``"75%"`` is a
     # rounded rendering of the first pair; a consumer that wants the value reads
-    # it here rather than parsing display text (issue #12).
+    # it here rather than parsing display text (issue #12). ``events`` is set by
+    # :func:`pilot_affinity_subgraph` alone, which no page draws since issue #419.
     decks: int | None = None
     total_decks: int | None = None
     events: int | None = None
@@ -1204,7 +1206,7 @@ def pilot_affinity_subgraph(conn: ladybug.Connection, pilot: str) -> Subgraph:
     (aggro, midrange, ...) -> archetype (Rakdos Eclipse, Grixis, ...). The macro
     is the deck's broad strategic class, so it collapses the unstandardised
     archetype names ("Rakdos", "Rakdos Aggro", "Rakdos Eclipse") under one
-    readable class. Every node is sized, and every edge labelled, by the number
+    readable class. Every node is weighted, and every edge labelled, by the number
     of distinct events the pilot registered it at: the macro by its own events,
     the archetype by its events across all macros, and the macro->archetype edge
     by the events the pilot played that archetype within that macro. Events
@@ -1214,6 +1216,11 @@ def pilot_affinity_subgraph(conn: ladybug.Connection, pilot: str) -> Subgraph:
     (ADR 0023): crediting a pilot with every tag their decks carried read half the
     specialists in the record as generalists, which is the one thing this view is
     for. The pilot is keyed on the upstream id but labelled by display name.
+
+    No page draws this graph since issue #419: a pilot's Specialisation card counts
+    the same events off the record (:func:`pilot_record`, :func:`pilot_classes`).
+    It stays as a query the no-regression baseline holds two cases on and
+    ``scripts/compare_bundles.py`` compares bundles through.
     """
     res = conn.execute(
         """MATCH (p:Pilot {pilot: $pilot})
@@ -1317,6 +1324,20 @@ def pilot_record(conn: ladybug.Connection, pilot: str) -> list[PilotDeck]:
         # never rests on the row order of a query with no ORDER BY.
         key=lambda r: (r.date, r.event, r.deck_id), reverse=True,
     )
+
+
+def pilot_classes(conn: ladybug.Connection, pilot: str) -> dict[str, str]:
+    """The broad class of each deck on record for one pilot, by deck id (issue #419).
+
+    What a pilot's Specialisation card counts its events by. The class is the
+    deck's, not the archetype's: one archetype can be entered under two classes, so
+    it is read deck by deck, beside :func:`pilot_record`. An unknown pilot has none.
+    """
+    return dict(rows(conn.execute(
+        """MATCH (:Pilot {pilot: $pilot})<-[:PILOTED_BY]-(d:Deck)-[:HAS_MACRO]->(m:`Macro`)
+           RETURN d.deckId, m.name""",
+        {"pilot": pilot},
+    )))
 
 
 def _registered(conn: ladybug.Connection, events: set[str]) -> dict[str, datetime]:

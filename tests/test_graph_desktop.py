@@ -473,37 +473,6 @@ def test_the_composed_co_occurrence_view_is_labelled_without_being_touched(drawn
         )
 
 
-def test_an_unweighted_node_among_weighted_ones_is_labelled_too(drawn):
-    """The archetype affinity view sizes its archetypes and macros by how many events
-    the pilot took them to, and leaves the pilot at the hub unweighted.
-
-    A weighted node's radius goes through vis.js's scaling machinery and an unweighted
-    one's does not, so this view is where a label size that reaches one population and
-    misses the other would show: the reverted #174 recorded exactly that miss (its
-    hub at 7px among 12px archetypes) on the way to its own fix. Under this settle the
-    graph-level font measures as reaching both, and this test is what holds that.
-
-    Held as one size across the graph and not only as a floor: on a sparse graph the
-    zoom lands near 1, where the size a node was created at clears the floor by luck,
-    and a miss would then show up only on the dense graphs that need the fix most.
-    """
-    hub = Node("pilot:ada", "Ada Lovelace", "Pilot")
-    macros = [Node(f"macro:m{i}", f"Jeskai Midrange {i}", "Macro", weight=i + 1)
-              for i in range(19)]
-    weighted = Subgraph(
-        nodes=[hub, *macros],
-        edges=[Edge(hub.id, macro.id, "PLAYED") for macro in macros],
-    )
-
-    labels = {label["id"]: label["px"] for label in drawn(weighted)["labels"]}
-
-    assert labels["pilot:ada"] >= THEME_MIN_PX
-    assert labels["pilot:ada"] == pytest.approx(max(labels.values()), rel=0.02), (
-        f"the unweighted hub is drawn at {labels['pilot:ada']:.1f}px among labels of "
-        f"{max(labels.values()):.1f}px"
-    )
-
-
 def test_a_graph_that_settles_while_its_tab_is_hidden_still_draws(drawn):
     """The graph lives in a Gradio tab, and a hidden tab's frame reports 0 by 0.
 

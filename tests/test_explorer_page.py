@@ -33,12 +33,14 @@ from graph7ph.app import (
     _FAQ_ENTRIES,
     _FIT_EVENTS_JS,
     _LANDSCAPE_NAMES_JS,
+    Pages,
     _archetype_timeline_figure,
     _distinguish,
     _finishes_card,
     _landscape_figure,
     _leaderboard_box,
     _pilot_tiles,
+    _specialisation_card,
     build_app,
     launch_kwargs,
 )
@@ -48,7 +50,14 @@ from graph7ph.figures import figures_path
 from graph7ph.models import load_snapshot
 from graph7ph.provenance import staleness
 from graph7ph.query import PilotDeck, card_deck_counts, pilot_catalogue
-from graph7ph.theme import FINISHES_JS, FONTS, HEADER_ONE_ROW_PX, TOKENS, contrast_ratio
+from graph7ph.theme import (
+    FINISHES_JS,
+    FONTS,
+    HEADER_ONE_ROW_PX,
+    TOKENS,
+    contrast_ratio,
+    specialisation_js,
+)
 from graph7ph.trends import ArchetypeTimelinePoint, LandscapeCell, RaceCell, Series
 
 sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
@@ -1685,26 +1694,52 @@ def _pilot_with(events: int | None = None) -> tuple[str, int]:
            RETURN p.pilot, count(DISTINCT e)""")))
     events = min(count for count, _ in played if count >= (events or played[-1][0]))
     key = next(key for count, key in played if count == events)
-    label = {key: label for label, key in _distinguish(pilot_catalogue(conn))}
-    return label[key], events
+    return _picker_label(conn, key), events
+
+
+def _picker_label(conn, key: str) -> str:
+    return {key: label for label, key in _distinguish(pilot_catalogue(conn))}[key]
+
+
+def _archetypes_of_each_pilot() -> dict[str, list[int]]:
+    """For every pilot of the real record, the events they played each of their
+    archetypes at, most first, by the deck's primary tag (ADR 0023): the first
+    figure is what the Specialisation card is given on (three or more, #419)."""
+    conn = open_for_reading(artifact_path())
+    played: dict[str, list[int]] = {}
+    for key, _, events in rows(conn.execute(
+        """MATCH (p:Pilot)<-[:PILOTED_BY]-(d:Deck)-[:PLAYED_AT]->(e:Event),
+                 (d)-[:HAS_ARCHETYPE {isPrimary: true}]->(a:Archetype)
+           RETURN p.pilot, a.tag, count(DISTINCT e)""")):
+        played.setdefault(key, []).append(events)
+    return {key: sorted(counts, reverse=True) for key, counts in played.items()}
+
+
+def _carded(pilot: str) -> bool:
+    """Whether the pilot the picker names ``pilot`` has the Specialisation card."""
+    conn = open_for_reading(artifact_path())
+    key = dict(_distinguish(pilot_catalogue(conn)))[pilot]
+    return _archetypes_of_each_pilot().get(key, [0])[0] >= 3
 
 
 _BOXES = ["PLAYER LEADERBOARD", "EVENTS PLAYED", "TOP 8S", "BEST FINISH",
           "MOST-PLAYED ARCHETYPE"]
 
 
-def _pilot_page(charted: bool) -> list[str]:
+def _pilot_page(charted: bool, carded: bool = False) -> list[str]:
     """A pilot's page from the top: the head's boxes say whether the leaderboard's
-    stands alone (issue #412)."""
+    stands alone (issue #412), and the Specialisation card is under the Finishes
+    card where the pilot has one (issue #419)."""
     return ["page-name", "page-descriptor", "tiles led" + ("" if charted else " alone"),
-            "Finishes", "Archetype affinity"]
+            "Finishes", *(["Specialisation"] if carded else [])]
 
 
-def test_a_drawn_pilot_page_runs_head_then_finishes_then_affinity(page):
+def test_a_drawn_pilot_page_runs_head_then_finishes_and_no_graph(page):
     # Issues #411 and #412: a pilot's page is its name in the display face and a
-    # descriptor, then the player card, then the Finishes card, then the affinity
-    # graph. The suite's pilot played two events, which are no chart: the
-    # leaderboard's box alone in the head, and the facts of each event.
+    # descriptor, then the player card, then the Finishes card. The suite's pilot
+    # played two events, which are no chart: the leaderboard's box alone in the
+    # head, and the facts of each event. And no archetype at three events, so no
+    # Specialisation card and nothing in its place (#419): the graph is gone.
     asked = []
     page.on("request", lambda request: "/queue/join" in request.url
             and asked.append(request.post_data_json["data"]))
@@ -1722,15 +1757,18 @@ def test_a_drawn_pilot_page_runs_head_then_finishes_then_affinity(page):
     assert [box["label"] for box in read["boxes"]] == _BOXES[:1] and _display_face(read)
     assert read["finishes"]["said"] == "2 events."
     assert (read["finishes"]["dots"], read["finishes"]["facts"]) == (0, 2)
-    # The one archetype they were played on, beside the affinity graph (#330).
-    assert read["rows"] == [1]
+    assert read["rows"] == [] and page.locator("iframe").locator("visible=true").count() == 0
 
 
-def _assert_the_boxes_are_set_for(width: str, read: dict, charted: bool) -> None:
+def _assert_the_boxes_are_set_for(width: str, read: dict, charted: bool,
+                                  carded: bool = False) -> None:
     """The head's boxes at one width. With a chart there are five: across one row
     on a desktop, the leaderboard's wider than the rest, and on a phone the
-    leaderboard's the full width with the four two by two under it. Alone, the
-    leaderboard's box is no wider than its text needs on a desktop."""
+    leaderboard's the full width with the four two by two under it. Where the
+    Specialisation card is on the page there are four, the most-played archetype
+    being the card's to say (#419): on a phone two side by side and the third the
+    full width under them. Alone, the leaderboard's box is no wider than its text
+    needs on a desktop."""
     boxes = read["boxes"]
     lead, rest = boxes[0], boxes[1:]
     if not charted:
@@ -1738,17 +1776,22 @@ def _assert_the_boxes_are_set_for(width: str, read: dict, charted: bool) -> None
         assert lead["width"] == pytest.approx(
             read["head"] if width == "phone" else 544, abs=1)
         return
-    assert [box["label"] for box in boxes] == _BOXES
-    assert len({round(box["width"]) for box in rest}) == 1
+    assert [box["label"] for box in boxes] == (_BOXES[:4] if carded else _BOXES)
     if width == "phone":
         assert lead["width"] == pytest.approx(read["head"], abs=1)
         assert all(box["top"] >= lead["bottom"] for box in rest)
-        assert [round(box["left"]) for box in rest] == [
-            round(rest[0]["left"]), round(rest[1]["left"])] * 2
         assert rest[0]["left"] < rest[1]["left"]
+        assert round(rest[0]["width"]) == round(rest[1]["width"])
         assert round(rest[0]["top"]) == round(rest[1]["top"]) < round(rest[2]["top"])
-        assert round(rest[2]["top"]) == round(rest[3]["top"])
+        assert round(rest[2]["left"]) == round(rest[0]["left"])
+        if carded:
+            assert rest[2]["width"] == pytest.approx(read["head"], abs=1)
+        else:
+            assert round(rest[2]["top"]) == round(rest[3]["top"])
+            assert round(rest[3]["left"]) == round(rest[1]["left"])
+            assert len({round(box["width"]) for box in rest}) == 1
     else:
+        assert len({round(box["width"]) for box in rest}) == 1
         assert len({round(box["top"]) for box in boxes}) == 1
         assert [box["left"] for box in boxes] == sorted(box["left"] for box in boxes)
         assert lead["width"] > 1.5 * rest[0]["width"]
@@ -1760,25 +1803,31 @@ def test_a_pilots_page_is_in_that_order_at_every_size_of_record_on_the_real_reco
     chromium, record, width, events
 ):
     # One event, the median two, the three a chart starts at, 33 and the longest
-    # record there is: the same parts in the same order at every width, the four
-    # boxes and a chart from three events up with a dot an event and the facts of
-    # one, and nothing wider than its window.
+    # record there is: the same parts in the same order at every width, the boxes
+    # and a chart from three events up with a dot an event and the facts of one,
+    # the Specialisation card under it where the pilot has an archetype at three
+    # events and no other part (#419), and nothing wider than its window.
     pilot, events = _pilot_with(events)
+    carded = _carded(pilot)
     page = _loaded(chromium, record, width)
     errors = []
     page.on("pageerror", lambda error: errors.append(error))
     try:
         shots.tab(page, "Pilots")
         shots.pick(page, "Pilot", pilot)
-        _card_titled(page, "Archetype affinity").wait_for(timeout=30_000)
+        _card_titled(page, "Specialisation" if carded else "Finishes").wait_for(timeout=30_000)
+        shots.wait(page, 300)
         read = page.evaluate(_PAGE_FROM_THE_TOP)
+        graphs = page.locator("iframe").locator("visible=true").count()
     finally:
         page.close()
 
-    assert not errors
+    assert not errors and graphs == 0
     charted = events >= 3
-    assert read["order"] == _pilot_page(charted)
-    _assert_the_boxes_are_set_for(width, read, charted)
+    assert read["order"] == _pilot_page(charted, carded)
+    # The one table on the page is the card's.
+    assert len(read["rows"]) == (1 if carded else 0)
+    _assert_the_boxes_are_set_for(width, read, charted, carded)
     # The event count is a box for a pilot with a chart, so the card states it only
     # for one or two events. No average is stated for anybody (issue #412).
     counted = "" if charted else "1 event." if events == 1 else f"{events} events."
@@ -2089,11 +2138,8 @@ def test_no_table_runs_past_its_card_and_each_is_hairline_rows_and_set_numbers(
     # it must and a number never does, so a table is as wide as its card and no wider.
     page = _loaded(chromium, explorer, width)
     try:
-        shots.tab(page, "Pilots")
-        shots.pick(page, "Pilot", PILOT)
-        _card_titled(page, "Archetype affinity").wait_for(timeout=20_000)
-        _assert_tables_fit_and_are_plain(page, "Pilots")
-
+        # A pilot's page has no table in the suite's snapshot since #419: the
+        # Specialisation card's is the real record's, in the test after this one.
         shots.tab(page, "Cards")
         shots.pick(page, "Card", CARD)
         _card_titled(page, "Archetypes").wait_for(timeout=20_000)
@@ -2109,7 +2155,8 @@ def test_no_table_runs_past_its_card_and_each_is_hairline_rows_and_set_numbers(
 def test_no_table_runs_past_its_card_on_any_tab_of_the_real_record(chromium, record, width):
     # The tables the suite's snapshot cannot fill or draw at all. At 390px the gems
     # table ran 125 to 157px past its card (#314); a pilot's archetypes here run to a
-    # dozen and more, and a staple card's to over a hundred rows. The standings are
+    # dozen and more in the Specialisation card's five columns (#419), and a staple
+    # card's to over a hundred rows. The standings are
     # the one table wider than a phone by design, and scroll inside a box of their
     # own (#417): the test after this one is theirs.
     page = _loaded(chromium, record, width)
@@ -2120,7 +2167,7 @@ def test_no_table_runs_past_its_card_on_any_tab_of_the_real_record(chromium, rec
 
         shots.tab(page, "Pilots")
         shots.pick(page, "Pilot", shots.PILOT)
-        _card_titled(page, "Archetype affinity").wait_for(timeout=30_000)
+        _card_titled(page, "Specialisation").wait_for(timeout=30_000)
         _assert_tables_fit_and_are_plain(page, "Pilots")
 
         shots.tab(page, "Cards")
@@ -2455,7 +2502,7 @@ def test_a_caption_on_the_pilot_and_card_pages_is_text_with_at_most_one_figure(p
     read = []
     shots.tab(page, "Pilots")
     shots.pick(page, "Pilot", PILOT)
-    _card_titled(page, "Archetype affinity").wait_for(timeout=20_000)
+    _card_titled(page, "Finishes").wait_for(timeout=20_000)
     read.append(page.evaluate(_CAPTIONS))
     shots.tab(page, "Cards")
     shots.pick(page, "Card", CARD)
@@ -2465,8 +2512,9 @@ def test_a_caption_on_the_pilot_and_card_pages_is_text_with_at_most_one_figure(p
     _card_titled(page, "Co-occurrence").wait_for(timeout=20_000)
     read.append(page.evaluate(_CAPTIONS))
 
-    for view in read:
-        assert len(view["captions"]) >= 2
+    # A pilot's page states one, the Finishes card's, with the graph gone (#419).
+    for view, least in zip(read, (1, 2, 2), strict=True):
+        assert len(view["captions"]) >= least
         assert view["older"] == []
         for caption in view["captions"]:
             assert caption["colour"] == _rgb(TOKENS["text"]), caption
@@ -2581,11 +2629,8 @@ def test_every_graph_sits_beside_its_panel_on_a_desktop(chromium, explorer, widt
     page = _loaded(chromium, explorer, width)
     try:
         shots.tab(page, "Pilots")
-        shots.pick(page, "Pilot", PILOT)
-        _card_titled(page, "Archetype affinity").wait_for(timeout=20_000)
-        _assert_each_graph_sits_beside_its_panel(page, ["Archetype affinity"])
-
         shots.chip(page, "View", "Head-to-head")
+        shots.pick(page, "Pilot", PILOT)
         shots.pick(page, "Second pilot (required)", PILOT_B)
         shots.draw(page, settle=500)
         _assert_each_graph_sits_beside_its_panel(page, ["Neighbourhood"])
@@ -2900,16 +2945,13 @@ def test_on_a_phone_the_list_comes_before_the_graph(chromium, explorer):
     page = _loaded(chromium, explorer, "phone")
     try:
         shots.tab(page, "Pilots")
-        shots.pick(page, "Pilot", PILOT)
-        _card_titled(page, "Archetype affinity").wait_for(timeout=20_000)
-        affinity = page.evaluate(_GRAPHS)
         _head_to_head(page, PILOT, PILOT_B, settle=500)
-        graphs = affinity + page.evaluate(_GRAPHS)
+        graphs = page.evaluate(_GRAPHS)
         sideways = _sideways_scroll(page)
     finally:
         page.close()
 
-    assert [graph["title"] for graph in graphs] == ["Archetype affinity", "Neighbourhood"]
+    assert [graph["title"] for graph in graphs] == ["Neighbourhood"]
     for graph in graphs:
         assert graph["listed"] > 0
         assert (graph["list"]["bottom"] <= graph["key"]["top"] + 0.5
@@ -3004,7 +3046,7 @@ def _assert_in_view_on_the_faq(page, entry: str, address: str) -> None:
 # Each chart on show on the open tab: its card's title, and the FAQ entry the
 # "How this is measured" link in that card's head names, or null where it has none.
 _MEASURED = "() => { const open = " + _OPEN_TAB + """;
-    return [...open.querySelectorAll('.js-plotly-plot, .share-list, .finishes')]
+    return [...open.querySelectorAll('.js-plotly-plot, .share-list, .finishes, .specialisation')]
       .filter(chart => chart.getBoundingClientRect().height > 0).map(chart => {
         const card = chart.closest('.insight-card');
         const link = card.querySelector('a.measured');
@@ -3021,14 +3063,17 @@ def _assert_each_chart_opens_its_entry(page, walk, entries: dict) -> None:
     for name, picks, charts in walk:
         # Metagame's list of the most played is headed as the chart it replaced was
         # (#334), so its card carries the link too, beside the charts of the walk.
-        # So does a pilot's Finishes card, which is no chart of the chart library's.
+        # So does a pilot's Finishes card, which is no chart of the chart library's,
+        # and the Specialisation card under it where the pilot has one (#419).
         finishes = name == "Pilots" and [label for label, _ in picks] == ["Pilot"]
-        linked = charts + (name == "Metagame") + finishes
+        carded = finishes and "Specialisation" in entries
+        linked = charts + (name == "Metagame") + finishes + carded
         if not linked:
             continue
         _walked(page, [(name, picks, charts)])
         if finishes:
-            _card_titled(page, "Finishes").wait_for(timeout=30_000)
+            _card_titled(page, "Specialisation" if carded else "Finishes").wait_for(
+                timeout=30_000)
         on_show = page.evaluate(_MEASURED)
         assert len(on_show) == linked, (name, on_show)
         for title, href in on_show:
@@ -3052,8 +3097,9 @@ def test_each_chart_carries_a_link_that_opens_how_it_is_measured(page):
 
 
 def test_each_chart_opens_how_it_is_measured_on_the_real_record(chromium, record):
-    # All six charts, which only the real record draws, Metagame's list and a
-    # pilot's Finishes.
+    # All six charts, which only the real record draws, Metagame's list, a pilot's
+    # Finishes and their Specialisation card, which the suite's pilot has none of.
+    assert _carded(shots.PILOT)
     page = _loaded(chromium, record)
     try:
         _assert_each_chart_opens_its_entry(page, RECORD_WALK, {
@@ -3061,7 +3107,7 @@ def test_each_chart_opens_how_it_is_measured_on_the_real_record(chromium, record
             "Metagame landscape": "faq-landscape", "Share over time": "faq-meta",
             "Finishes over time": "faq-archetype-timeline",
             "Adoption over time": "faq-adoption",
-            "Finishes": "faq-pilot-page",
+            "Finishes": "faq-pilot-page", "Specialisation": "faq-affinity",
             "Head-to-head timeline": "faq-head-to-head",
         })
     finally:
@@ -4398,3 +4444,449 @@ def test_a_fitted_pair_follows_its_plots_width_until_a_reader_slices_it(chromium
     assert widened == pytest.approx([-0.75, 39.75])
     assert narrowed == pytest.approx(opened)
     assert sliced == pytest.approx([5, 15])
+
+
+# --- A pilot's Specialisation card (issue #419) ---
+
+
+def _played_on(counts: dict[str, int]) -> list[PilotDeck]:
+    """A record with one deck an event, ``counts`` events on each archetype, handed
+    over newest first as the record is read."""
+    names = [name for name, events in counts.items() for _ in range(events)]
+    return [_finish(at, at % 9 + 1, 20, archetype=name) for at, name in enumerate(names)][::-1]
+
+
+# Seven archetypes over 22 events. The five most played have a segment and a hue
+# each, in this order, and the last two share the grey one.
+_SEVEN = {"Storm": 6, "Grixis": 5, "Lands": 4, "Jund": 3, "Oracle": 2, "Walks": 1, "Zoo": 1}
+
+
+@contextmanager
+def _specialisation_of(chromium, record: list[PilotDeck], classes: list[str],
+                       width: str = "desktop", pages: Pages = Pages()):
+    """A page holding the Finishes card of ``record`` and the Specialisation card
+    under it, as a pilot's page holds them and with the scripts the app draws them
+    with. Each deck's broad class is ``classes`` in turn, oldest event first."""
+    of_class = {deck.deck_id: classes[at % len(classes)]
+                for at, deck in enumerate(record[::-1])}
+    with gr.Blocks() as demo:
+        with gr.Column(elem_id="pilot-overview"):
+            with gr.Group(elem_classes="insight-card"):
+                gr.HTML(_finishes_card(record), padding=False, js_on_load=FINISHES_JS)
+            with gr.Group(elem_classes="insight-card"):
+                gr.HTML(_specialisation_card(record, of_class, pages), padding=False,
+                        js_on_load=specialisation_js(5))
+    _, url, _ = demo.launch(prevent_thread_lock=True, **launch_kwargs())
+    tab = chromium.new_page(**shots.VIEWPORTS[width])
+    try:
+        tab.goto(url, wait_until="networkidle")
+        tab.locator(".spec-table").first.wait_for(timeout=30_000)
+        yield tab
+    finally:
+        tab.close()
+        demo.close()
+
+
+# What the card has lit: the rows by their place in the table, each segment of the
+# strip as lit, dimmed or neither, and the dots of the chart above that are dimmed,
+# by the archetype each says it is. And how a dimmed thing is drawn.
+_LIT = """() => {
+    const state = el => el.classList.contains('on') ? 'on'
+      : el.classList.contains('off') ? 'off' : '';
+    const rows = [...document.querySelectorAll('.spec-table tbody tr')];
+    const dots = [...document.querySelectorAll('.fin-dot')];
+    const dim = dots.filter(dot => dot.classList.contains('dim'));
+    const off = document.querySelector('.spec-seg.off');
+    return {
+      rows: rows.flatMap((row, at) => state(row) === 'on' ? [at] : []),
+      unlit: rows.filter(row => state(row) === 'off').length,
+      strip: [...document.querySelectorAll('.spec-seg')].map(state),
+      dots: dots.length, dimmed: dim.length,
+      left: [...new Set(dots.filter(dot => !dim.includes(dot)).map(dot => dot.dataset.arch))],
+      fade: [off && getComputedStyle(off).opacity, dim[0] && getComputedStyle(dim[0]).opacity],
+      well: rows.flatMap(row => state(row) === 'on'
+        ? [getComputedStyle(row.cells[0]).backgroundColor] : []),
+      inks: [...new Set(rows.filter(row => state(row) === 'on').flatMap(row =>
+        [...row.querySelectorAll('td.num, .spec-name > span:last-child, .spec-name a, .no-page')]
+          .map(el => getComputedStyle(el).color)))],
+    }; }"""
+
+_UNLIT = {"rows": [], "unlit": 0, "strip": [""] * 6, "dots": 22, "dimmed": 0}
+
+
+def _lit(page) -> dict:
+    """Read once a dimmed thing has faded: the strip's segments take 0.12s to."""
+    page.wait_for_timeout(300)
+    return page.evaluate(_LIT)
+
+
+def _assert_lit(read: dict, rows: list[int], segment: int, archetypes: list[str]) -> None:
+    """The card has ``rows`` lit and the others not, the one ``segment`` of the
+    strip lit and the rest dimmed, and in the chart only the dots of
+    ``archetypes`` (by their place among the pilot's own) left as they were."""
+    events = sum(list(_SEVEN.values())[int(at)] for at in archetypes)
+    assert read["rows"] == rows and read["unlit"] == 7 - len(rows), read
+    assert read["strip"] == ["on" if at == segment else "off" for at in range(6)], read
+    assert sorted(read["left"]) == archetypes and read["dimmed"] == 22 - events, read
+    # What is dimmed is drawn well back: under half as strong as what is left.
+    assert all(float(opacity) < 0.5 for opacity in read["fade"]), read
+    # A lit row is on the well, a step lighter than the card, where the muted ink
+    # of a name with no page would miss AA (4.23:1): every ink on it clears 4.5.
+    assert read["well"] == [_rgb(TOKENS["surface-2"])] * len(rows), read
+    assert read["inks"] and all(
+        contrast_ratio(_over(ink, _rgb(TOKENS["surface-2"])), TOKENS["surface-2"]) >= 4.5
+        for ink in read["inks"]), read
+
+
+def test_a_pointer_over_a_segment_or_a_row_lights_both_and_dims_the_other_dots(chromium):
+    # Worked by hand over seven archetypes at 6, 5, 4, 3, 2, 1 and 1 of 22 events. A
+    # segment and its row answer each other, and the chart keeps that archetype's
+    # dots: 5 for the second, so 17 dimmed. The grey segment stands for the two
+    # past the fifth: both rows and both their dots. A row past the fifth lights
+    # the grey segment and its own one dot.
+    with _specialisation_of(chromium, _played_on(_SEVEN), ["combo", "tempo"]) as page:
+        segments, rows = page.locator(".spec-seg"), page.locator(".spec-table tbody tr")
+        opened = _lit(page)
+        segments.nth(1).hover()
+        over_segment = _lit(page)
+        rows.nth(3).hover()
+        over_row = _lit(page)
+        segments.nth(5).hover()
+        over_grey = _lit(page)
+        rows.nth(6).hover()
+        past_the_fifth = _lit(page)
+        page.locator(".t-result-title").first.hover()
+        left = _lit(page)
+
+    assert {key: opened[key] for key in _UNLIT} == _UNLIT
+    _assert_lit(over_segment, [1], 1, ["1"])
+    _assert_lit(over_row, [3], 3, ["3"])
+    _assert_lit(over_grey, [5, 6], 5, ["5", "6"])
+    _assert_lit(past_the_fifth, [6], 5, ["6"])
+    assert {key: left[key] for key in _UNLIT} == _UNLIT
+
+
+def test_a_click_holds_what_is_lit_and_a_second_lets_it_go(chromium):
+    pages = Pages(archetypes={"storm": "Storm"})
+    with _specialisation_of(chromium, _played_on(_SEVEN), ["combo"], pages=pages) as page:
+        segments, rows = page.locator(".spec-seg"), page.locator(".spec-table tbody tr")
+        away = page.locator(".t-result-title").first
+        segments.nth(2).click()
+        away.hover()
+        held = _lit(page)
+        # Another one is lit while the pointer is on it, and what is held comes back.
+        rows.nth(0).hover()
+        passing = _lit(page)
+        away.hover()
+        back = _lit(page)
+        # A dimmed dot is still a button: the newest event is one of Zoo's.
+        page.locator(".fin-dot.dim").last.click()
+        picked = page.locator(".fin-facts").locator("visible=true").inner_text()
+        still = _lit(page)
+        # The same archetype's row lets go of what its segment held.
+        rows.nth(2).click()
+        away.hover()
+        let_go = _lit(page)
+        # A name is a link and nothing else: a click on it holds nothing.
+        rows.nth(0).locator("a[data-opens=archetype]").click()
+        away.hover()
+        named = _lit(page)
+
+    _assert_lit(held, [2], 2, ["2"])
+    _assert_lit(passing, [0], 0, ["0"])
+    _assert_lit(back, [2], 2, ["2"])
+    assert "Event 21" in picked
+    _assert_lit(still, [2], 2, ["2"])
+    assert {key: let_go[key] for key in _UNLIT} == _UNLIT
+    assert {key: named[key] for key in _UNLIT} == _UNLIT
+
+
+def test_on_a_phone_a_tap_holds_what_is_lit_and_a_second_lets_it_go(chromium):
+    with _specialisation_of(chromium, _played_on(_SEVEN), ["combo"], "phone") as page:
+        rows = page.locator(".spec-table tbody tr")
+        rows.nth(1).tap()
+        page.wait_for_timeout(200)
+        held = _lit(page)
+        rows.nth(5).tap()
+        page.wait_for_timeout(200)
+        another = _lit(page)
+        rows.nth(5).tap()
+        page.wait_for_timeout(200)
+        let_go = _lit(page)
+
+    _assert_lit(held, [1], 1, ["1"])
+    _assert_lit(another, [5], 5, ["5"])
+    assert {key: let_go[key] for key in _UNLIT} == _UNLIT
+
+
+# The strip: each segment's width and fill, the name on it with its ink, whether the
+# name is drawn (on the segment's one line, not dropped under it) and, where it is,
+# whether all of it is inside the segment. And each dot's fill, by its archetype.
+_STRIP = """() => ({
+    segments: [...document.querySelectorAll('.spec-seg')].map(seg => {
+      const box = seg.getBoundingClientRect(), name = seg.querySelector('span');
+      const at = name.getBoundingClientRect();
+      return {
+        name: name.innerText, width: box.width, fill: getComputedStyle(seg).backgroundColor,
+        ink: getComputedStyle(name).color, high: box.height,
+        drawn: at.top < box.bottom - 1,
+        whole: at.left >= box.left - 0.5 && at.right <= box.right + 0.5,
+      }; }),
+    strip: document.querySelector('.spec-strip').getBoundingClientRect().width,
+    dots: Object.fromEntries([...document.querySelectorAll('.fin-dot')].map(dot =>
+      [dot.dataset.arch, getComputedStyle(dot).backgroundColor])),
+    sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  })"""
+
+# One long name on a thin segment, which has the room at no width.
+_LONG = {"Storm": 6, "Grixis": 5, "Lands": 4, "Jund": 3,
+         "Four-Colour Omnath Pile Control": 2, "Walks": 1, "Zoo": 1}
+
+
+@pytest.mark.parametrize("width", ["phone", "desktop"])
+def test_a_strip_segment_is_its_dots_colour_and_its_name_is_whole_or_not_there(chromium, width):
+    with _specialisation_of(chromium, _played_on(_LONG), ["combo"], width) as page:
+        read = page.evaluate(_STRIP)
+
+    segments = read["segments"]
+    assert [segment["name"] for segment in segments] == [*list(_LONG)[:5], "2 others"]
+    # As wide as its events, less the 2px between two segments.
+    room = read["strip"] - 2 * 5
+    for segment, events in zip(segments, (6, 5, 4, 3, 2, 2), strict=True):
+        assert segment["width"] == pytest.approx(room * events / 22, abs=1), segment
+        assert segment["high"] == 34
+    # Five hues and one grey, each segment the colour of its archetype's dots.
+    hues = [_rgb(hue) for hue in palette.CATEGORICAL[:5]]
+    grey = _rgb(TOKENS["text-mute"])
+    assert [segment["fill"] for segment in segments] == [*hues, grey]
+    assert read["dots"] == {**{str(at): hue for at, hue in enumerate(hues)},
+                            "5": grey, "6": grey}
+    # A name is all there or not there. The long one is never there, the most
+    # played always is, and a phone has no room for the thin ones.
+    drawn = {segment["name"] for segment in segments if segment["drawn"]}
+    assert all(segment["whole"] for segment in segments if segment["drawn"]), segments
+    assert "Storm" in drawn and "Four-Colour Omnath Pile Control" not in drawn
+    if width == "phone":
+        assert "2 others" not in drawn
+    else:
+        assert drawn == {"Storm", "Grixis", "Lands", "Jund", "2 others"}
+    assert {segment["ink"] for segment in segments} == {_rgb(TOKENS["bg"])}
+    assert read["sideways"] <= 0
+
+
+# The card's two sides and its table: where the table, the box of broad classes and
+# the pie are, each column heading's box and whether its text fits it, and how a row
+# under three events is set beside one over.
+_LAID_OUT = """() => {
+    const box = selector => { const r = document.querySelector(selector).getBoundingClientRect();
+      return {left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width}; };
+    const table = document.querySelector('.spec-table');
+    const pie = document.querySelector('.spec-pie');
+    const body = table.tBodies[0].rows;
+    const cell = (row, at) => getComputedStyle(body[row].cells[at]);
+    return {
+      table: box('.spec-table'), classes: box('.spec-classes'), card: box('.specialisation'),
+      headings: [...table.tHead.rows[0].cells].map(th => {
+        const r = th.getBoundingClientRect();
+        return {said: th.innerText, top: r.top, left: r.left, width: r.width,
+                fits: th.scrollWidth <= th.clientWidth}; }),
+      names: [...table.querySelectorAll('.spec-name > span:last-child')].map(name => {
+        const r = name.getBoundingClientRect(), row = name.closest('tr').getBoundingClientRect();
+        return [r.left >= row.left, r.right <= row.right + 0.5, r.width]; }),
+      sizes: [cell(0, 1).fontSize, cell(body.length - 1, 1).fontSize].map(parseFloat),
+      inks: [cell(0, 1).color, cell(body.length - 1, 1).color],
+      bars: [...document.querySelectorAll('.spec-bar i')].map(bar => [
+        bar.getBoundingClientRect().width / bar.parentNode.getBoundingClientRect().width,
+        getComputedStyle(bar).backgroundColor]),
+      pie: pie && {
+        frame: (r => ({left: r.left, right: r.right, top: r.top, bottom: r.bottom}))(
+          pie.getBoundingClientRect()),
+        slices: [...pie.querySelectorAll('path')].map(path => getComputedStyle(path).fill),
+        names: [...pie.querySelectorAll('text')].map(text => {
+          const r = text.getBoundingClientRect();
+          return {said: text.textContent, left: r.left, right: r.right, top: r.top,
+                  bottom: r.bottom, ink: getComputedStyle(text).fill,
+                  size: parseFloat(getComputedStyle(text).fontSize)
+                        * pie.getBoundingClientRect().width / 4}; }),
+      },
+      sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    }; }"""
+
+
+@pytest.mark.parametrize("width", list(shots.VIEWPORTS))
+def test_the_table_keeps_its_five_columns_and_the_class_box_sits_beside_or_under(
+    chromium, width
+):
+    # Seven archetypes in four classes. From 900px the box of broad classes is
+    # beside the strip and the table; on a phone it is under them, and the table
+    # still has its five columns, the name with room for a word of it.
+    classes = ["combo", "tempo", "ramp", "aggro"]
+    with _specialisation_of(chromium, _played_on(_LONG), classes, width) as page:
+        read = page.evaluate(_LAID_OUT)
+
+    table, box, card = read["table"], read["classes"], read["card"]
+    headings = read["headings"]
+    assert [heading["said"] for heading in headings] == [
+        "ARCHETYPE", "EVENTS", "SHARE", "TOP 8S", "WINS"]
+    assert len({round(heading["top"]) for heading in headings}) == 1
+    assert all(heading["fits"] for heading in headings), headings
+    assert all(inside and within for inside, within, _ in read["names"]), read["names"]
+    if width == "phone":
+        assert box["top"] >= table["bottom"] and box["width"] == pytest.approx(
+            card["width"], abs=1)
+        assert table["width"] == pytest.approx(card["width"], abs=1)
+        # The issue's 105px at 390px, with margin for the wider text of CI's Linux.
+        assert headings[0]["width"] >= 100
+    else:
+        assert box["left"] >= table["right"] and box["top"] < table["bottom"]
+        assert box["width"] == pytest.approx(320, abs=1)
+        assert box["right"] == pytest.approx(card["right"], abs=1)
+    # A row under three events is set smaller, its numbers in a dimmer ink.
+    assert read["sizes"][0] > read["sizes"][1]
+    assert read["inks"] == [_rgb(TOKENS["text"]), _rgb(TOKENS["text-dim"])]
+    # The three largest classes in three steps of the violet and the rest grey, on
+    # the bars and on the pie: 22 events as 6, 6, 5 and 5.
+    steps = [_rgb(step) for step in palette.CLASS_STEPS] + [_rgb(TOKENS["text-mute"])]
+    assert [fill for _, fill in read["bars"]] == steps
+    assert [share for share, _ in read["bars"]] == pytest.approx(
+        [6 / 22, 6 / 22, 5 / 22, 5 / 22], abs=0.01)
+    assert read["pie"]["slices"] == steps
+    assert read["sideways"] <= 0
+
+
+def _apart(a: dict, b: dict) -> bool:
+    return (a["right"] <= b["left"] or b["right"] <= a["left"]
+            or a["bottom"] <= b["top"] or b["bottom"] <= a["top"])
+
+
+@pytest.mark.parametrize("width", ["phone", "desktop"])
+@pytest.mark.parametrize("split, named", [
+    # One class nearly all of it, and three at an event each: the three slivers'
+    # names would be drawn on top of one another at their own angles.
+    ({"combo": 97, "aggro": 1, "ramp": 1, "tempo": 1}, ["combo", "aggro", "ramp", "1 other"]),
+    ({"combo": 3, "aggro": 2}, ["combo", "aggro"]),
+    (dict.fromkeys(("combo", "aggro", "ramp", "tempo", "control", "midrange", "prison"), 1),
+     ["aggro", "combo", "control", "4 others"]),
+    # Two halves, each named at the pie's widest point, one either side: where the
+    # longest class name there is reaches furthest toward the frame.
+    ({"control": 2, "midrange": 2}, ["control", "midrange"]),
+])
+def test_no_name_on_the_pie_leaves_its_frame_or_lies_on_another(chromium, width, split, named):
+    classes = [name for name, events in split.items() for _ in range(events)]
+    record = _played_on({"Storm": len(classes)})
+    with _specialisation_of(chromium, record, classes, width) as page:
+        read = page.evaluate(_LAID_OUT)
+
+    pie, box = read["pie"], read["classes"]
+    names = pie["names"]
+    assert sorted(name["said"] for name in names) == sorted(named)
+    assert len(pie["slices"]) == len(named) <= 4
+    for name in names:
+        # With a twentieth of its width to spare either side: the same text is set
+        # about 3% wider on CI's Linux than on a Mac.
+        spare = 0.05 * (name["right"] - name["left"])
+        assert pie["frame"]["left"] + spare <= name["left"], name
+        assert name["right"] <= pie["frame"]["right"] - spare, name
+        assert pie["frame"]["top"] <= name["top"] and name["bottom"] <= pie["frame"]["bottom"], name
+        assert name["ink"] == _rgb(TOKENS["text-dim"]) and name["size"] >= 11, name
+    for at, name in enumerate(names):
+        assert all(_apart(name, other) for other in names[at + 1:]), names
+    assert box["left"] <= pie["frame"]["left"] and pie["frame"]["right"] <= box["right"]
+    assert read["sideways"] <= 0
+
+
+def test_the_class_box_is_beside_the_table_from_900px_and_under_it_below(chromium):
+    with _specialisation_of(chromium, _played_on(_SEVEN), ["combo", "tempo"]) as page:
+        def at(width: int) -> dict:
+            page.set_viewport_size({"width": width, "height": 900})
+            page.wait_for_timeout(300)
+            return page.evaluate(_LAID_OUT)
+
+        beside, under = at(900), at(899)
+
+    assert beside["classes"]["left"] >= beside["table"]["right"]
+    assert beside["classes"]["top"] < beside["table"]["bottom"]
+    assert under["classes"]["top"] >= under["table"]["bottom"]
+    assert beside["sideways"] <= 0 and under["sideways"] <= 0
+
+
+def test_one_broad_class_has_its_bar_and_no_pie_on_the_page(chromium):
+    with _specialisation_of(chromium, _played_on({"Storm": 4, "Grixis": 3}), ["combo"]) as page:
+        read = page.evaluate(_LAID_OUT)
+        said = page.locator(".spec-classes").inner_text().split("\n")
+
+    assert read["pie"] is None and len(read["bars"]) == 1
+    assert read["bars"][0] == [pytest.approx(1, abs=0.01), _rgb(palette.CLASS_STEPS[0])]
+    assert [line.strip() for line in said if line.strip()] == [
+        "BY BROAD CLASS", "7 of 7 events in combo decks.", "combo", "7 (100%)"]
+
+
+def _pilot_of_the_most_archetypes() -> tuple[str, int, list[int]]:
+    """The pilot of the real record with the most archetypes (the first by key among
+    those level), as the picker names them, with how many events they played and
+    the events on each archetype, most first. Never picked by name."""
+    conn = open_for_reading(artifact_path())
+    played = _archetypes_of_each_pilot()
+    key = min(played, key=lambda pilot: (-len(played[pilot]), pilot))
+    [(events,)] = rows(conn.execute(
+        """MATCH (:Pilot {pilot: $pilot})<-[:PILOTED_BY]-(:Deck)-[:PLAYED_AT]->(e:Event)
+           RETURN count(DISTINCT e)""", {"pilot": key}))
+    return _picker_label(conn, key), events, played[key]
+
+
+@pytest.mark.parametrize("width", ["phone", "desktop"])
+def test_on_the_real_record_the_card_dims_the_chart_over_it_and_a_name_opens_its_page(
+    chromium, record, width
+):
+    # The page itself, for the pilot with the most archetypes on record: the card
+    # under the Finishes chart answers in that chart's dots, counted off the raw
+    # rows, the strip holds five hues and a grey at most with no name cut short,
+    # and an archetype named in the table opens that archetype's page.
+    pilot, events, played = _pilot_of_the_most_archetypes()
+    assert len(played) > 5 and played[0] >= 3
+    page = _loaded(chromium, record, width)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(error))
+    try:
+        shots.tab(page, "Pilots")
+        shots.pick(page, "Pilot", pilot)
+        card = _card_titled(page, "Specialisation")
+        card.wait_for(timeout=30_000)
+        shots.wait(page, 500)
+        strip = page.evaluate(_STRIP)
+        opened = _lit(page)
+        table_rows = card.locator(".spec-table tbody tr")
+        listed = table_rows.count()
+        if width == "phone":
+            # The pick was made with the browser's mouse, which a phone has none of:
+            # left where it clicked, it is over the strip once the page scrolls to
+            # the row, and answers as a pointer would. Parked first, off the card.
+            table_rows.first.scroll_into_view_if_needed()
+            page.mouse.move(1, 1)
+            table_rows.first.tap()
+        else:
+            card.locator(".spec-seg").first.hover()
+        shots.wait(page, 200)
+        lit = _lit(page)
+        sideways = _sideways_scroll(page)
+        address = _marked(page)
+        name = card.locator(".spec-table a[data-opens=archetype]").first
+        archetype = name.inner_text()
+        name.click()
+        _assert_opened(page, "Archetypes", archetype, address)
+    finally:
+        page.close()
+
+    assert not errors
+    assert listed == len(played) and opened["dots"] == events and opened["dimmed"] == 0
+    segments = strip["segments"]
+    assert len(segments) == 6 and len({segment["fill"] for segment in segments}) == 6
+    assert all(segment["whole"] for segment in segments if segment["drawn"]), segments
+    # This pilot's most played is a tenth of their events, a segment with no room
+    # for its name on a phone: the widest segment's is the one always drawn.
+    assert max(segments, key=lambda segment: segment["width"])["drawn"]
+    assert segments[-1]["name"] == f"{len(played) - 5} others"
+    assert lit["rows"] == [0] and lit["strip"] == ["on"] + ["off"] * 5
+    assert lit["left"] == ["0"] and lit["dimmed"] == events - played[0]
+    assert sideways <= 0
+

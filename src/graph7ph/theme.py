@@ -145,6 +145,12 @@ def contrast_ratio(fg: str, bg: str) -> float:
     return (hi + 0.05) / (lo + 0.05)
 
 
+def ink_on(fill: str) -> str:
+    """The ink a name set on ``fill`` reads better in: the page's dark ground or
+    white (issue #419, a segment of the Specialisation strip)."""
+    return max((TOKENS["bg"], "#ffffff"), key=lambda ink: contrast_ratio(ink, fill))
+
+
 # The highlighted figure in a caption (`.caption .figure`) and in a field-standing line
 # (`.t-fieldstat .pct`), taken from the shared categorical set rather than named again
 # here, so the number the eye lands on is the same blue the charts draw a series in.
@@ -520,18 +526,21 @@ a[data-opens]:hover {{ text-decoration: underline; }}
 .tile-value a {{ color: var(--accent-bright); text-decoration: none; }}
 .tile-value a:hover {{ text-decoration: underline; }}
 /* A pilot's head (#412): its tiles are led by the leaderboard's box (`parts.Lead`),
-   wider than a tile, five across. Under 1100px five across leaves a tile too
-   narrow for its label, so the box takes a row of its own over the four. A pilot
+   wider than a tile, five across, or four where the Specialisation card is on the
+   page and the head has three tiles (#419): the row states how many (`--n`).
+   Under 1100px that leaves a tile too narrow for its label, so the box takes a
+   row of its own over the tiles. On a phone they are two across, and the third of
+   three takes the row under them whole. A pilot
    with one or two events has the box alone, no wider than its text needs.
    Inside it: the rank in the tile's own figure role, "of N ranked players" beside
    it, and the standings' track (below) between its two ends, as long as the box
    leaves room for. A pilot who is not ranked has five pips, filled for the major
    events they hold. Each line states its ink, since Gradio gives every element
    inside an HTML block the main one. */
-.tiles.led {{ grid-template-columns: minmax(0, 1.7fr) repeat(4, minmax(0, 1fr)); }}
+.tiles.led {{ grid-template-columns: minmax(0, 1.7fr) repeat(var(--n), minmax(0, 1fr)); }}
 .tiles.led.alone {{ grid-template-columns: minmax(0, 34rem); }}
 @media (max-width: 1100px) {{
-  .tiles.led {{ grid-template-columns: repeat(4, minmax(0, 1fr)); }}
+  .tiles.led {{ grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }}
   .tiles.led .lead {{ grid-column: 1 / -1; }}
 }}
 .lb-rank {{ font-size: 15px; line-height: 1.2; color: var(--text-dim); margin-top: 0.15rem; }}
@@ -800,6 +809,7 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   .page-name {{ font-size: 24px; }}
   .tiles {{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }}
   .tiles.led {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+  .tiles.led .tile:last-child:nth-child(even) {{ grid-column: 1 / -1; }}
   .tile {{ padding: 0.6rem 0.75rem 0.7rem; }}
   .tile-value {{ font-size: 22px; }}
   .data-table {{ font-size: 13px; }}
@@ -1055,6 +1065,92 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   .fin-ytitle {{ margin-left: -3.9rem; }}
   .fin-plot {{ height: 220px; }}
   .fin-dot {{ --d: 9px; }}
+}}
+
+/* A pilot's Specialisation card (#419), under the Finishes card: the answer as a
+   sentence with its figure a step larger, a quieter line on how wide the record
+   is, then the strip and the table beside the box of broad classes. Under 900px
+   the box goes under the table. Each line states its ink, since Gradio gives
+   every element inside an HTML block the main one. */
+.specialisation > .caption .figure {{ font-size: 1.15em; }}
+.spec-breadth {{ font-size: 13px; line-height: 1.5; color: var(--text-mute); margin-top: 0.1rem; }}
+.spec-split {{
+  display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 0 1.5rem;
+  margin-top: 1.1rem; align-items: start;
+}}
+/* The strip: the record cut by archetype, a segment as wide as its events (`--w`),
+   in the Finishes chart's own hues (`--c`). A segment names itself where it has the
+   room, in the ink that reads on its fill (`--ink`): the name is a flex item after
+   an empty first one as tall as the strip, so when it no longer fits beside that
+   one it drops to a second line, which the segment cuts off. A name is whole or
+   not there, never cut short. */
+.spec-strip {{ display: flex; gap: 2px; height: 34px; margin-bottom: 1rem; }}
+.spec-seg {{
+  flex: var(--w) 0 0; min-width: 3px; height: 34px; border-radius: 2px;
+  background: var(--c); overflow: hidden; cursor: default; transition: opacity 0.12s;
+  display: flex; flex-wrap: wrap; align-content: flex-start;
+}}
+.spec-seg b {{ flex: 0 0 0; width: 0; height: 34px; }}
+.spec-seg span {{
+  height: 34px; line-height: 34px; margin: 0 0.3rem 0 0.55rem; white-space: nowrap;
+  font-size: 12px; font-weight: 650; color: var(--ink);
+}}
+/* The table, in the one table's styles: a row an archetype, the name with a swatch
+   in its segment's colour, and one number a column, each column a set width so the
+   name takes the rest. A row under three events is set smaller and dimmer. */
+.spec-table {{ table-layout: fixed; }}
+.spec-table th.num {{ width: 5rem; }}
+.spec-table :is(th, td):first-child {{ padding-left: 0; }}
+.spec-table tbody tr {{ cursor: default; }}
+.spec-name {{ display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; }}
+.spec-name > span:last-child {{ min-width: 0; color: var(--text); }}
+.spec-table tr.thin td {{ padding-top: 0.3rem; padding-bottom: 0.3rem; font-size: 13px; }}
+.spec-table tr.thin td.num {{ color: var(--text-dim); }}
+/* What the card's script sets (`specialisation_js`): a pointer over a segment or a
+   row lights both and dims the rest of the strip, and every dot of another
+   archetype in the chart above. A name with no page is in the muted ink, which
+   misses AA on the lit row's well (4.23:1, design doc §2), so it steps up there. */
+.spec-seg.off {{ opacity: 0.25; }}
+.spec-table tr.on td {{ background: var(--surface-2); }}
+.spec-table tr.on .no-page {{ color: var(--text-dim); }}
+.fin-dot.dim {{ opacity: 0.14; }}
+/* The broad classes, in a box of their own: the same question asked one level up.
+   A bar for every class, as long as its share of the pilot's events (`--w`), then
+   a pie of the three largest in the bars' own steps of violet (`--c`) and one grey
+   slice for the rest. The pie is drawn on a disc of radius 1 and sized here. */
+.spec-classes {{
+  min-width: 0; border: 1px solid var(--border); border-radius: 10px;
+  padding: 0.85rem 1rem 1rem;
+}}
+.spec-classes .panel-eyebrow {{ margin: 0 0 0.35rem; }}
+.spec-classes .caption {{ font-size: 13px; margin-bottom: 0.85rem; }}
+.spec-bars {{
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.5rem 0.7rem;
+  align-items: center; font-size: 13px;
+}}
+.spec-bars > span {{ color: var(--text-dim); font-variant-numeric: tabular-nums; }}
+.spec-bars > span:nth-child(3n) {{ text-align: right; }}
+.spec-bars > span i {{ font-style: normal; color: var(--text-mute); }}
+.spec-bar {{ height: 10px; }}
+.spec-bar i {{
+  display: block; height: 100%; width: calc(var(--w) * 100%); min-width: 2px;
+  border-radius: 2px; background: var(--c);
+}}
+.spec-pie {{ display: block; width: 100%; max-width: 18rem; margin: 0.9rem auto 0; }}
+.spec-pie path {{ stroke: var(--surface); stroke-width: 0.03; stroke-linejoin: round; }}
+.spec-pie line {{ stroke: var(--text-mute); stroke-width: 0.012; }}
+.spec-pie text {{ font-size: 0.17px; fill: var(--text-dim); }}
+@media (max-width: 899px) {{
+  .spec-split {{ grid-template-columns: minmax(0, 1fr); gap: 1.25rem 0; }}
+}}
+/* On a phone the table keeps its five columns in the card's width: narrower
+   numbers, so the name has the room. The one table's text is a step smaller
+   there, so a row under three events is a step under that. */
+@media (max-width: 640px) {{
+  .spec-table th.num {{ width: 3.4rem; letter-spacing: 0.02em; }}
+  .spec-table th.num:nth-child(3) {{ width: 3rem; }}
+  .spec-table th.num:nth-child(5) {{ width: 2.8rem; }}
+  .spec-table tr.thin td {{ font-size: 12px; }}
 }}
 
 /* The results stack wraps a view's insight cards and is toggled as a whole: hidden
@@ -1816,6 +1912,53 @@ element.addEventListener('click', (event) => {
   const all = dots();
   pick(all[all.findIndex((other) => other.classList.contains('picked'))
            + Number(step.dataset.step)]);
+});
+"""
+
+
+def specialisation_js(hues: int) -> str:
+    """A pilot's Specialisation card's own script (``js_on_load``, issue #419).
+
+    A pointer over a segment of the strip or a row of the table lights the other,
+    dims the rest of the strip and dims every dot of another archetype in the
+    Finishes chart above. Leaving restores. A click or a tap holds it and a second
+    lets go; a click on a name is its link's and holds nothing. Each says which
+    archetype it is by its place among the pilot's own (``data-spec``, and
+    ``data-arch`` on a dot), and "tail" is the one grey segment every archetype
+    past the last hue shares: ``hues`` is how many archetypes have a segment of
+    their own. What is held is kept on the card's own markup, so a pick of another
+    pilot writes over it. It happens in the page, with no request to the server.
+    """
+    return _SPECIALISATION_JS.replace("__HUES__", str(hues))
+
+
+_SPECIALISATION_JS = """
+const HUES = __HUES__;
+const same = (a, b) => a === b || (a === 'tail' && Number(b) >= HUES)
+  || (b === 'tail' && Number(a) >= HUES);
+const light = (lit) => {
+  element.querySelectorAll('[data-spec]').forEach((el) => {
+    el.classList.toggle('on', lit !== '' && same(lit, el.dataset.spec));
+    el.classList.toggle('off', lit !== '' && !same(lit, el.dataset.spec));
+  });
+  document.querySelectorAll('#pilot-overview .fin-dot').forEach((dot) =>
+    dot.classList.toggle('dim', lit !== '' && !same(lit, dot.dataset.arch)));
+};
+const held = () => element.querySelector('.spec-split').dataset.held || '';
+const over = (event) => event.target.closest('[data-spec]');
+element.addEventListener('mouseover', (event) => {
+  const el = over(event);
+  if (el) light(el.dataset.spec);
+});
+element.addEventListener('mouseout', (event) => {
+  if (over(event)) light(held());
+});
+element.addEventListener('click', (event) => {
+  const el = over(event);
+  if (!el || event.target.closest('a')) return;
+  const split = element.querySelector('.spec-split');
+  split.dataset.held = held() === el.dataset.spec ? '' : el.dataset.spec;
+  light(held());
 });
 """
 

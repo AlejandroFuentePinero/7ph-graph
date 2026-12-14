@@ -36,7 +36,9 @@ class Lead:
 
 def tiles(items: Sequence[Tile], lead: Lead | None = None) -> str:
     """A page's headline figures as a row of tiles, after the ``lead`` box where
-    there is one. A lead with no tile after it stands ``alone``."""
+    there is one. A lead with no tile after it stands ``alone``. A led row states
+    how many tiles follow the box (``--n``), which the stylesheet sets its columns
+    by."""
     def tile(item: Tile) -> str:
         note = (f"<div class='tile-note'>{html.escape(item.note)}</div>"
                 if item.note else "")
@@ -50,8 +52,9 @@ def tiles(items: Sequence[Tile], lead: Lead | None = None) -> str:
     row = "".join(tile(item) for item in items)
     if lead is None:
         return f"<div class='tiles'>{row}</div>"
+    columns = f" style='--n:{len(items)}'" if items else ""
     return (
-        f"<div class='tiles led{'' if items else ' alone'}'><div class='tile lead'>"
+        f"<div class='tiles led{'' if items else ' alone'}'{columns}><div class='tile lead'>"
         f"<div class='tile-label'>{html.escape(lead.label)}</div>{lead.body}</div>"
         f"{row}</div>"
     )
@@ -174,8 +177,9 @@ def _cell(value: str) -> str:
 
 def table(columns: Sequence[Column], rows: Sequence[Group | Row | Sequence[str]]) -> str:
     """The one table every page draws: hairline rows, numbers set to the right.
-    The leaderboard's standings alone are built apart (``app._leaderboard_html``),
-    in this table's styles: they sort, and are wider than a phone.
+    Two are built apart, in this table's styles: the leaderboard's standings
+    (``app._leaderboard_html``), which sort and are wider than a phone, and a
+    pilot's archetypes (``app._specialisation_card``), whose rows answer a pointer.
 
     A row is its cells in column order, a :class:`Row` naming the graph node those
     cells are about, or a :class:`Group` heading the rows that follow it. A cell is

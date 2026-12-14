@@ -12,8 +12,9 @@ tested in ``tests/test_app.py`` (the captions, the states, and the tab tree a bu
 
 import html
 import json
+import math
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import groupby
@@ -50,7 +51,6 @@ from graph7ph.query import (
     CardUsage,
     Coverage,
     HiddenGems,
-    PilotAffinity,
     PilotNeighbourhood,
     DeckRecord,
     Node,
@@ -65,6 +65,7 @@ from graph7ph.query import (
     deck_records,
     land_cards,
     pilot_catalogue,
+    pilot_classes,
     pilot_record,
     run_query,
 )
@@ -384,13 +385,12 @@ _EXAMPLE_ARCHETYPES = 5
 
 # The reader-language name of each graph plot, keyed by its query id. A view now
 # holds several plots (#126), so a drawn subgraph is titled by the plot it draws
-# (neighbourhood, affinity, usage, co-occurrence, gems), not by the view it sits in.
+# (neighbourhood, usage, co-occurrence, gems), not by the view it sits in.
 # The trend plots title themselves through `_chart_heading`. These ids double as the
 # query keys `_spec` and `_graph_captions` dispatch on, so every query the two-view shape
 # reaches keeps a heading here.
 _PLOT_LABELS: dict[str, str] = {
     "pilot_neighbourhood": "Neighbourhood",
-    "pilot_affinity": "Archetype affinity",
     "card_usage": "Usage",
     "card_cooccurrence": "Co-occurrence",
     "meta_gems": "Hidden gems",
@@ -442,7 +442,7 @@ def _subjects(view: str, subgraph: Subgraph) -> list[str]:
     co-occurrence graph starts from. The gem view is about the whole format and has
     none."""
     match view:
-        case "pilot_neighbourhood" | "pilot_affinity":
+        case "pilot_neighbourhood":
             return [node.id for node in subgraph.nodes if node.kind == "Pilot"]
         case "card_usage":
             return [node.id for node in subgraph.nodes if node.kind == "Card"]
@@ -455,10 +455,9 @@ def _graph_captions(view: str, values: dict, subgraph: Subgraph) -> list[str]:
     """A drawn graph's captions: what the picture holds, in a sentence (issue #329).
 
     Read off the subgraph being drawn, so the caption counts what is on screen: the
-    events two pilots share, the archetypes of an affinity graph, the cards beside
-    a card. A filter is said in the sentence (a second card, lands left out) and
-    never as a fragment of its own. The gem view has no caption here; its
-    own line follows its title.
+    events two pilots share, the cards beside a card. A filter is said in the
+    sentence (a second card, lands left out) and never as a fragment of its own.
+    The gem view has no caption here; its own line follows its title.
     """
     def count(kind: str) -> int:
         return sum(node.kind == kind for node in subgraph.nodes)
@@ -471,13 +470,6 @@ def _graph_captions(view: str, values: dict, subgraph: Subgraph) -> list[str]:
             captions = [parts.caption(said, f"{events:,}")]
             note = _imputed_placement_note(subgraph)
             return captions + ([parts.caption(note)] if note else [])
-        case "pilot_affinity":
-            archetypes = count("Archetype")
-            return [parts.caption(
-                "{} archetype" + ("" if archetypes == 1 else "s")
-                + ", grouped by broad class and sized by the events played.",
-                f"{archetypes:,}",
-            )]
         case "card_usage":
             # The board is said once, in the page's descriptor (§14).
             return [parts.caption(
@@ -642,6 +634,7 @@ _HOW_MEASURED = {
     "Finishes over time": "faq-archetype-timeline",
     "Adoption over time": "faq-adoption",
     "Finishes": "faq-pilot-page",
+    "Specialisation": "faq-affinity",
     "Head-to-head timeline": "faq-head-to-head",
     # No chart, and the one table with a score and a range to explain (issue #417).
     "Standings": "faq-race",
@@ -792,6 +785,10 @@ def _pilot_tiles(
     one the project decided. The most-played archetype is by events, named as the
     way to its page, and says so when others are level with it: the first by name
     of those, so the one named never moves between runs.
+
+    Where the Specialisation card is on the page (:func:`_has_specialisation`,
+    issue #419) the most-played archetype is its to state, with the evidence, and
+    the head has the first three boxes alone.
     """
     events = len({deck.event for deck in record})
     best_at: dict[str, int] = {}
@@ -825,15 +822,15 @@ def _pilot_tiles(
     else:
         most = parts.Tile("Most-played archetype", _NOTHING, "No archetype on record")
 
-    return [
+    boxes = [
         parts.Tile("Events played",
                    f"{events:,} ({numfmt.share(events / events_on_record)})",
                    f"of {events_on_record:,} on record"),
         parts.Tile("Top 8s", f"{cuts:,} ({numfmt.share(cuts / events)})",
                    f"of {_counted(events, 'event')} played"),
         best,
-        most,
     ]
+    return boxes if _has_specialisation(record) else [*boxes, most]
 
 
 def _day(when: datetime) -> str:
@@ -921,10 +918,14 @@ def _finishes_chart(played: list[PilotDeck], pages: Pages, majors: frozenset[str
     the line it is read against cannot drift apart.
     """
     n = len(played)
-    counts = Counter(deck.archetype for deck in played if deck.archetype)
-    ranked = sorted(counts, key=lambda name: (-counts[name], name))
-    hue = dict(zip(ranked[:_FINISHES_HUES], palette.CATEGORICAL))
+    counts = dict(_archetypes_played(played))
+    ranked = list(counts)
+    hue = _archetype_hues(ranked)
     neutral = theme.TOKENS["text-mute"]
+    # Where the Specialisation card is under this one (issue #419), each dot says
+    # which of its rows it answers to, and the key counts nothing: the table does.
+    carded = _has_specialisation(played)
+    row = {name: at for at, name in enumerate(ranked)}
 
     dots = []
     for at, deck in enumerate(played):
@@ -935,9 +936,10 @@ def _finishes_chart(played: list[PilotDeck], pages: Pages, majors: frozenset[str
         classes = "fin-dot" + ("" if score is not None else " unplaced") + (
             " major" if major else "") + (" picked" if at == n - 1 else "")
         height = f"--score:{score:.4f};" if score is not None else ""
+        answers = f"data-arch='{row[deck.archetype]}' " if carded and deck.archetype else ""
         dots.append(
             f"<button type='button' class='{classes}' "
-            f"data-deck='{html.escape(deck.deck_id, quote=True)}' title='{said}' "
+            f"data-deck='{html.escape(deck.deck_id, quote=True)}' {answers}title='{said}' "
             f"aria-label='{said}' "
             f"style='--at:{at};{height}--c:{hue.get(deck.archetype, neutral)}'></button>"
         )
@@ -971,11 +973,12 @@ def _finishes_chart(played: list[PilotDeck], pages: Pages, majors: frozenset[str
         return (f"<span class='key-chip'><span class='key-dot' "
                 f"style='background:{colour}'></span>{html.escape(said)}</span>")
 
-    key = "".join(chip(colour, f"{name} ({counts[name]:,})") for name, colour in hue.items())
+    key = "".join(chip(colour, name if carded else f"{name} ({counts[name]:,})")
+                  for name, colour in hue.items())
     others = ranked[_FINISHES_HUES:]
     if others:
-        key += chip(neutral, f"{_counted(len(others), 'other archetype')} "
-                             f"({sum(counts[name] for name in others):,})")
+        key += chip(neutral, _counted(len(others), "other archetype") + (
+            "" if carded else f" ({sum(counts[name] for name in others):,})"))
     held = sum(deck.event in majors for deck in played)
     if held:
         key += ("<span class='key-chip'><span class='key-dot major'></span>"
@@ -1024,6 +1027,205 @@ def _finishes_card(record: list[PilotDeck], pages: Pages = _NO_PAGES,
               if any(_finish_is_imputed(deck) for deck in record) else "")
     blocks = "".join(_event_facts(deck, pages, explained=True) for deck in record)
     return f"{head}<div class='finishes few'>{blocks}</div>{legend}"
+
+
+def _events_by(pairs: Iterable[tuple[str, str]]) -> list[tuple[str, int]]:
+    """How many events each name was at, from pairs of a name and an event: an event
+    once a name however many times the pair is given, the most events first and
+    then by name."""
+    events = Counter(name for name, _ in set(pairs))
+    return sorted(events.items(), key=lambda entry: (-entry[1], entry[0]))
+
+
+def _archetypes_played(record: Sequence[PilotDeck]) -> list[tuple[str, int]]:
+    """A pilot's archetypes with the events each was entered at, the most events
+    first and then by name: the order the Finishes chart gives its hues in and the
+    Specialisation card its rows. An event counts once for an archetype however
+    many decks of it the pilot entered there, and a deck with no archetype is in
+    none."""
+    return _events_by((deck.archetype, deck.event) for deck in record if deck.archetype)
+
+
+def _archetype_hues(ranked: Sequence[str]) -> dict[str, str]:
+    """The hue of each of a pilot's most played archetypes, ``ranked`` most played
+    first: :data:`_FINISHES_HUES` of them, in the palette's order. One mapping for
+    the Finishes chart's dots and key and for the Specialisation card's strip and
+    swatches, so a segment is the colour of its dots. An archetype past them has
+    none, and is drawn in the muted grey."""
+    return dict(zip(ranked[:_FINISHES_HUES], palette.CATEGORICAL))
+
+
+def _has_specialisation(record: Sequence[PilotDeck]) -> bool:
+    """Whether a pilot's page holds the Specialisation card (issue #419): some
+    archetype entered at :data:`_FINISHES_CHART_FLOOR` events or more. Under that
+    the card was a strip of near-equal blocks and a list the Finishes key already
+    holds (205 of the 588 pilots with a chart on 2026-12-12)."""
+    played = _archetypes_played(record)
+    return bool(played) and played[0][1] >= _FINISHES_CHART_FLOOR
+
+
+def _class_pie(slices: Sequence[tuple[str, int, str]], n: int) -> str:
+    """The broad classes as a pie: each of ``slices`` a name, its events of the
+    pilot's ``n`` and its fill, the largest first and starting at twelve o'clock.
+
+    Each slice is named beside it, with a short line to it. Down each side of the
+    pie the names keep a line's height clear of each other, and one moved to make
+    that room follows the edge of the pie. Drawn on a disc of radius 1, which the
+    stylesheet sizes.
+    """
+    def at(turn: float) -> tuple[float, float]:
+        # A point on the edge, ``turn`` of the way round from twelve o'clock. Rounded
+        # here, so the last slice ends at a plain zero and not at minus nothing.
+        return (round(math.sin(2 * math.pi * turn), 4) + 0.0,
+                round(-math.cos(2 * math.pi * turn), 4) + 0.0)
+
+    paths, labels, turned = "", [], 0.0
+    for name, events, fill in slices:
+        start, turned = turned, turned + events / n
+        (x0, y0), (x1, y1) = at(start), at(turned)
+        said = html.escape(f"{name}, {events:,} of {n:,} events")
+        paths += (f"<path d='M0 0 L{x0:.4f} {y0:.4f} A1 1 0 {int(2 * events > n)} 1 "
+                  f"{x1:.4f} {y1:.4f} Z' fill='{fill}'><title>{said}</title></path>")
+        labels.append((*at((start + turned) / 2), name))
+
+    reach, line = 1.16, 0.24
+    marks = ""
+    for side in (1, -1):
+        down = sorted(((x, y, name) for x, y, name in labels if (x >= 0) == (side > 0)),
+                      key=lambda label: label[1])
+        heights: list[float] = []
+        for _, y, _ in down:
+            heights.append(max(y * reach, heights[-1] + line) if heights else y * reach)
+        # The lowest name is kept no lower than the foot of the pie.
+        over = max(heights[-1] - reach, 0) if heights else 0
+        for (x, y, name), height in zip(down, heights):
+            height -= over
+            out = side * max(abs(x) * reach,
+                             math.sqrt(max(reach ** 2 - height ** 2, 0)), 0.12)
+            marks += (
+                f"<line x1='{x * 1.03:.3f}' y1='{y * 1.03:.3f}' x2='{out:.3f}' "
+                f"y2='{height:.3f}'/><text x='{out + side * 0.06:.3f}' "
+                f"y='{height + 0.055:.3f}' text-anchor='{'start' if side > 0 else 'end'}'>"
+                f"{html.escape(name)}</text>")
+    return ("<svg class='spec-pie' viewBox='-2 -1.4 4 2.8' role='img' "
+            f"aria-label='Events by broad class'>{paths}{marks}</svg>")
+
+
+# How many broad classes a Specialisation card's pie names, the largest first. The
+# rest are one grey slice, "others" (the owner's note of 2026-12-14).
+_PIE_NAMED = len(palette.CLASS_STEPS)
+
+
+def _specialisation_card(
+    record: Sequence[PilotDeck], classes: Mapping[str, str], pages: Pages = _NO_PAGES,
+) -> str:
+    """A pilot's Specialisation card (issue #419): what they play, and whether they
+    are a specialist or play everything. Empty for a pilot who gets none
+    (:func:`_has_specialisation`).
+
+    ``record`` is the pilot's record and ``classes`` the broad class of each of its
+    decks, by deck id (:func:`graph7ph.query.pilot_classes`). Everything is counted
+    in events, a deck under its primary archetype alone (ADR 0023).
+
+    It opens on the answer as a sentence, with its one figure lit, and a quieter
+    line counting how wide the record is. Under them a strip cuts the record by
+    archetype in the Finishes chart's own hues, the five most played a segment
+    each and the rest one grey segment, and a table gives every archetype its
+    events, share, top 8s and wins, one number a column. Beside those, a box asks
+    the same of the broad classes: a bar a class, and a pie of the largest
+    (:func:`_class_pie`). A segment and a row each say which archetype they are
+    (``data-spec``), which is what the card's script lights them and dims the
+    chart's dots by (:func:`graph7ph.theme.specialisation_js`).
+
+    The table is built here and not by :func:`graph7ph.parts.table`, in that
+    table's styles, as the standings are: its rows answer a pointer.
+    """
+    if not _has_specialisation(record):
+        return ""
+    played = _archetypes_played(record)
+    n = len({deck.event for deck in record})
+    top, most = played[0]
+    if most == n:
+        answer = parts.caption(f"All {{}} on {top}.", f"{n:,} events")
+    elif len(played) > 1 and played[1][1] == most:
+        answer = parts.caption("No archetype at more than {} events.", f"{most:,} of {n:,}")
+    elif 2 * most >= n:
+        answer = parts.caption(f"{{}} events on {top}.", f"{most:,} of {n:,}")
+    else:
+        answer = parts.caption(f"Most played: {top}, at {{}} events.", f"{most:,} of {n:,}")
+    of_class = {deck.deck_id: classes[deck.deck_id] for deck in record
+                if deck.deck_id in classes}
+    breadth = (f"{_counted(len(played), 'archetype')} in "
+               f"{_counted(len(set(of_class.values())), 'broad class', 'broad classes')}.")
+    head = _chart_heading("Specialisation", caption_html=(
+        answer + f"<div class='spec-breadth'>{html.escape(breadth)}</div>"))
+
+    hue = _archetype_hues([name for name, _ in played])
+    neutral = theme.TOKENS["text-mute"]
+
+    def row(at: int, name: str, events: int) -> str:
+        with_it: dict[str, int] = {}
+        for deck in record:
+            if deck.archetype == name and deck.placement is not None:
+                with_it[deck.event] = min(deck.placement,
+                                          with_it.get(deck.event, deck.placement))
+        cells = (f"{events:,}", numfmt.share(events / n),
+                 f"{sum(place <= 8 for place in with_it.values()):,}",
+                 f"{sum(place == 1 for place in with_it.values()):,}")
+        thin = "" if events >= _FINISHES_CHART_FLOOR else " class='thin'"
+        return (
+            f"<tr data-spec='{at}'{thin}><td><span class='spec-name'>"
+            f"<span class='key-dot' style='background:{hue.get(name, neutral)}'></span>"
+            f"<span>{pages.named('archetype', name)}</span></span></td>"
+            + "".join(f"<td class='num'>{cell}</td>" for cell in cells) + "</tr>")
+
+    def segment(key: str, name: str, events: int, colour: str) -> str:
+        said = html.escape(f"{name}, {events:,} of {n:,} events", quote=True)
+        return (f"<span class='spec-seg' data-spec='{key}' title='{said}' "
+                f"style='--w:{events};--c:{colour};--ink:{theme.ink_on(colour)}'>"
+                f"<b></b><span>{html.escape(name)}</span></span>")
+
+    strip = ""
+    if len(played) > 1:
+        segments = "".join(segment(str(at), name, events, hue[name])
+                           for at, (name, events) in enumerate(played[:_FINISHES_HUES]))
+        rest = played[_FINISHES_HUES:]
+        if rest:
+            segments += segment("tail", _counted(len(rest), "other"),
+                                sum(events for _, events in rest), neutral)
+        strip = (f"<div class='spec-strip' role='img' aria-label='Events by archetype'>"
+                 f"{segments}</div>")
+
+    table = (
+        "<table class='data-table spec-table'><thead><tr><th>Archetype</th>"
+        "<th class='num' title='Events entered with the archetype'>Events</th>"
+        "<th class='num' title='Their share of the pilot&#39;s events'>Share</th>"
+        "<th class='num' title='Events with it that ended in the top 8'>Top 8s</th>"
+        "<th class='num' title='Events won with it'>Wins</th></tr></thead><tbody>"
+        + "".join(row(at, name, events) for at, (name, events) in enumerate(played))
+        + "</tbody></table>")
+
+    ranked = _events_by(
+        (of_class[deck.deck_id], deck.event) for deck in record if deck.deck_id in of_class)
+    lead, most_in = ranked[0]
+    said = parts.caption(f"{{}} events in {lead} decks.", f"{most_in:,} of {n:,}")
+    fills = [*palette.CLASS_STEPS, *[neutral] * len(ranked[_PIE_NAMED:])]
+    bars = "".join(
+        f"<span>{html.escape(klass)}</span>"
+        f"<span class='spec-bar'><i style='--w:{events / n:.4f};--c:{fill}'></i></span>"
+        f"<span>{events:,} <i>({numfmt.share(events / n)})</i></span>"
+        for (klass, events), fill in zip(ranked, fills))
+    pie = ""
+    if len(ranked) > 1:
+        rest = ranked[_PIE_NAMED:]
+        pie = _class_pie(
+            [(klass, events, fill) for (klass, events), fill in zip(ranked[:_PIE_NAMED], fills)]
+            + ([(_counted(len(rest), "other"), sum(events for _, events in rest), neutral)]
+               if rest else []), n)
+    box = ("<aside class='spec-classes'><div class='panel-eyebrow'>By broad class</div>"
+           f"{said}<div class='spec-bars'>{bars}</div>{pie}</aside>")
+    return (f"<div class='specialisation'>{head}<div class='spec-split'>"
+            f"<div>{strip}{table}</div>{box}</div></div>")
 
 
 def _adoption_tiles(adoption: Series, this_year: str) -> list[parts.Tile]:
@@ -1398,7 +1600,6 @@ def _graph_list(
     head has already ``explained`` it.
 
     - A head-to-head: the events both played, with each pilot's finish.
-    - An affinity graph: every archetype played, by events. No table restates it.
     - A card's usage: the ten archetypes running it most, by share. The archetype
       table under the plots holds them all.
     - A co-occurrence graph: every card the graph draws beside the subject, in the
@@ -1441,23 +1642,6 @@ def _graph_list(
                     event_cell(event, dated[event]),
                     *[finishes.get((event, pilot.id), "") for pilot in pilots]])
                  for event in newest],
-            )
-        case "pilot_affinity":
-            classes: dict[str, list[str]] = {}
-            for edge in subgraph.edges:
-                if kinds[edge.source] == "Macro":
-                    classes.setdefault(edge.target, []).append(names[edge.source])
-            played = sorted((node for node in subgraph.nodes if node.kind == "Archetype"),
-                            key=lambda node: (-node.weight, node.label, node.id))
-            if not played:
-                return "Archetypes played", _state_message("No archetype on record.")
-            return "Archetypes played", parts.table(
-                [parts.Column("Archetype"), parts.Column("Broad class", quiet=True),
-                 parts.Column("Events", numeric=True)],
-                [parts.Row(node.id, [
-                    pages.link("archetype", _keyed(node.id), node.label),
-                    ", ".join(classes.get(node.id, [])),
-                    f"{node.weight:,}"]) for node in played],
             )
         case "card_usage":
             ranked = _by_share(
@@ -1580,19 +1764,9 @@ def _node_facts(
                 mark = numfmt.IMPUTED_MARK if deck.field_imputed is not None else ""
                 return [("Registered", _day(deck.date)),
                         ("Field size", f"{deck.field_size:,}{mark}")]
-            case "Pilot" if view == "pilot_affinity":
-                archetypes = sum(other.kind == "Archetype" for other in subgraph.nodes)
-                return [("Broad classes", f"{len(near(node, 'Macro')):,}"),
-                        ("Archetypes", f"{archetypes:,}")]
             case "Pilot":
                 # One of a head-to-head's two.
                 return [("Shared events", f"{len(near(node, 'Event')):,}")]
-            case "Macro" if view == "pilot_affinity":
-                return [("Events played", f"{node.weight:,}"),
-                        ("Archetypes", f"{len(near(node, 'Archetype')):,}")]
-            case "Archetype" if view == "pilot_affinity":
-                return [("Events played", f"{node.weight:,}"),
-                        ("Broad class", ", ".join(m.label for m in near(node, "Macro")))]
             case "Macro":
                 return [*rate(edge_in), ("Archetypes", f"{len(near(node, 'Archetype')):,}")]
             case "Archetype" if view == "card_usage":
@@ -1645,8 +1819,6 @@ def _node_facts(
             return deck.event if view == "meta_gems" else _finish_of(deck)
         if edge.decks is not None and edge.total_decks is not None:
             return _edge_share(edge)
-        if edge.events is not None:
-            return _counted(edge.events, "event")
         return ""
 
     out = []
@@ -1696,9 +1868,9 @@ def _drawn_card(
     node's facts only when nothing above them has.
 
     The panel names each subject with a page as the way to it (#333). On a
-    subject's own page, the one pilot's or card's graphs on its tab's first view,
-    that subject is left as text: a link there would open what is already open. A
-    head-to-head's two pilots and the cards a co-occurrence graph starts from are
+    subject's own page, a card's graphs on its tab's first view (a pilot's page
+    draws no graph since #419), that subject is left as text: a link there would
+    open what is already open. A head-to-head's two pilots and the cards a co-occurrence graph starts from are
     links, since their own pages are another view.
     """
     subjects = _subjects(view, subgraph)
@@ -1978,8 +2150,6 @@ def _spec(view: str, values: dict) -> QuerySpec | None:
             if not values["pilot"]:
                 return None
             return PilotNeighbourhood(values["pilot"], values["pilot2"] or None)
-        case "pilot_affinity":
-            return PilotAffinity(values["pilot"]) if values["pilot"] else None
         case "card_usage":
             if not values["card"]:
                 return None
@@ -2049,8 +2219,9 @@ def _own_name_first(
 #
 # The review pass #142 asked for grew the tab from twelve entries to twenty, against
 # the surfaces as they stand rather than as they stood when #141 wrote the first six.
-# Three shapes came out of it. The graph views (usage, co-occurrence, archetype
-# affinity) print rates whose denominators appear on no surface, so each got an entry.
+# Three shapes came out of it. The graph views (usage, co-occurrence and a pilot's
+# archetypes, a graph until #419) print rates whose denominators appear on no
+# surface, so each got an entry.
 # A "how settled is it" question is a sibling entry rather than a last paragraph, which
 # is why `faq-landscape-certainty` exists beside `faq-landscape` the way
 # `faq-race-certainty` and `faq-gems-certainty` already sat beside theirs. And two
@@ -2283,7 +2454,9 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         'counts as played and not as a top 8. "Best finish" is their best place and '
         "how many times they took it, marked with a * where this project worked the "
         'place out. "Most-played archetype" is the one they entered at the most '
-        "events, and it says so when others are level with it. These four boxes "
+        "events, and it says so when others are level with it. It is left out where "
+        'the "Specialisation" card is on the page, which says it with the counts '
+        "behind it (see its question below). These boxes "
         "show for a pilot with three or more events. With one or two, the events "
         "themselves are listed under the name.\n\n"
         "The first box is the pilot's place on the player leaderboard (see its "
@@ -2348,20 +2521,41 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
     (
         "faq-affinity",
         "Pilots",
-        'On a pilot\'s "Archetype affinity", what do the dot sizes mean?',
-        "It shows which archetypes a pilot plays, grouped under the broad class each "
-        "belongs to (aggro, control and the like). Every dot and every link is measured "
-        "in separate events rather than "
-        "decks, so a day the pilot entered several variants counts once.\n\n"
+        'What does a pilot\'s "Specialisation" card count?',
+        "It says what a pilot plays, and whether they keep to one archetype or play "
+        "many. A pilot gets the card once some archetype is on their record at three "
+        "or more events. Under that there is nothing to call a specialism, and the "
+        "page has no card.\n\n"
+        "Everything on it is counted in separate events rather than decks, so a day "
+        "the pilot entered several variants counts once. The first line names the "
+        "archetype with the most events, the strip cuts the record by archetype, and "
+        'the table has a row for each one. "Events" is the events the pilot entered '
+        'with that archetype, and "Share" is those events out of all the pilot\'s '
+        'events, as a whole percent. "Top 8s" is the events with it that ended 8th '
+        'or better, and "Wins" is the events with it that the pilot won. Both count '
+        "every event, as the boxes at the top of the page do (see the pilot's page "
+        'question above), so the "Top 8s" column adds up to the box of that name. A '
+        "deck the source gave no archetype counts among the pilot's events and has "
+        "no row.\n\n"
         "Many of the decks on record carry more than one archetype "
         "({decks_multi_archetype} of {decks}), each weighted, and a deck counts only "
         "under its main one. So a "
-        "pilot who played a Grixis deck with a little Storm in it is drawn playing "
+        "pilot who played a Grixis deck with a little Storm in it is counted as playing "
         "Grixis, not both. Counting every tag instead read half the specialists in "
-        "the record as generalists, which is the question this view exists to "
+        "the record as generalists, which is the question this card exists to "
         "answer. Meta share reads a deck's archetype the same way, so the two "
         "name archetypes identically; they still count different things (decks "
-        "there, events here), so their numbers are not meant to match.",
+        "there, events here), so their numbers are not meant to match.\n\n"
+        "The box beside the table counts the same events by broad class (aggro, "
+        "control and the like). A broad class belongs to the deck, not to the "
+        "archetype: the same archetype can be built as aggro for one event and as "
+        "midrange for another, so one archetype can sit in two classes, and the "
+        "classes are counted from the decks themselves.\n\n"
+        'The strip, the table and the "Finishes" chart above answer each other. '
+        "Point at a segment of the strip or a row of the table and the other lights "
+        "up, and the chart keeps only that archetype's events lit, which shows when "
+        "it was played and how it finished. A click or a tap holds it, and a second "
+        "lets go.",
     ),
     (
         "faq-race",
@@ -4882,8 +5076,9 @@ def build_app(artifact: Path) -> gr.Blocks:
                 _state_message(DRAWING_LABEL), visible=False, padding=False,
             )
 
-            # Pilot overview: one pilot, their Finishes card and their affinity graph
-            # (#411), each in its own insight card. The results stack is hidden until
+            # Pilot overview: one pilot, their Finishes card (#411) and, for a pilot
+            # with an archetype at three events or more, their Specialisation card
+            # (#419), each in its own insight card. The results stack is hidden until
             # a pilot is picked, so the view opens as controls over empty ground rather
             # than a row of duplicated empty-prompt cards. The page head (#329) sits
             # above the stack.
@@ -4896,8 +5091,13 @@ def build_app(artifact: Path) -> gr.Blocks:
                     # (`theme.FINISHES_JS`), so a selection asks the app nothing.
                     with gr.Group(elem_classes="insight-card"):
                         po_finishes_out = gr.HTML(padding=False, js_on_load=theme.FINISHES_JS)
-                    with gr.Group(elem_classes="insight-card"):
-                        po_af_out = gr.HTML(padding=True)
+                    # The card's own script lights a segment, its row and its dots
+                    # in the chart above (`theme.specialisation_js`). The card is
+                    # shown only for a pilot who gets one.
+                    with gr.Group(elem_classes="insight-card", visible=False) as po_spec_card:
+                        po_spec_out = gr.HTML(
+                            padding=False,
+                            js_on_load=theme.specialisation_js(_FINISHES_HUES))
 
             # Head-to-head: two pilots, the second required, two plots (the pair's
             # neighbourhood and their shared-event timeline).
@@ -4914,19 +5114,18 @@ def build_app(artifact: Path) -> gr.Blocks:
                         h2h_plot = gr.Plot(visible=False)
 
             def draw_pilot_overview(p: str):
-                # One pick fans out to all the page's parts: the record and the
-                # affinity subgraph, each independent (#126). The results stack
-                # shows only when a pilot is picked (§14); with none the stack
-                # stays hidden and the panel above is the whole surface.
+                # One pick draws all the page's parts off the pilot's record. The
+                # results stack shows only when a pilot is picked (§14); with none
+                # the stack stays hidden and the panel above is the whole surface.
                 if not p:
                     hide = gr.update(visible=False)
-                    return hide, hide, gr.update(), gr.update()
+                    return hide, hide, gr.update(), gr.update(), gr.update()
                 conn = ladybug.Connection(db)
                 record = pilot_record(conn, p)
                 # The head (#412): the leaderboard's box for every pilot, read off
-                # the leaderboard worked out at startup, and the four boxes for a
-                # pilot with a chart. With one or two events each box would only
-                # repeat the event blocks under it.
+                # the leaderboard worked out at startup, and the boxes for a pilot
+                # with a chart. With one or two events each box would only repeat
+                # the event blocks under it.
                 charted = len(record) >= _FINISHES_CHART_FLOOR
                 head = parts.page_head(
                     pilot_labels[p], _pilot_descriptor(record),
@@ -4938,7 +5137,9 @@ def build_app(artifact: Path) -> gr.Blocks:
                     gr.update(value=head, visible=True),
                     gr.update(visible=True),
                     gr.update(value=_finishes_card(record, pages, majors)),
-                    gr.update(value=run_graph("pilot_affinity", {"pilot": p})),
+                    gr.update(visible=_has_specialisation(record)),
+                    gr.update(value=_specialisation_card(
+                        record, pilot_classes(conn, p), pages)),
                 )
 
             def draw_head_to_head_view(a: str, b: str):
@@ -4966,7 +5167,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                 return (subject, gr.update(visible=True), nb,
                         *draw_head_to_head(a, b), gr.update(visible=True))
 
-            po_outputs = [po_head, po_results, po_finishes_out, po_af_out]
+            po_outputs = [po_head, po_results, po_finishes_out, po_spec_card, po_spec_out]
 
             def pilots_drawing(view, a, b):
                 # The step ahead of every draw, as on Cards: the running line (only

@@ -36,6 +36,7 @@ from graph7ph.app import (
     _pilot_descriptor,
     _pilot_tiles,
     _share_list,
+    _specialisation_card,
     _trend_figure,
     build_app,
 )
@@ -53,7 +54,7 @@ from graph7ph.query import (
     card_deck_counts,
     card_usage_subgraph,
     deck_records,
-    pilot_affinity_subgraph,
+    pilot_classes,
     pilot_record,
     pilot_subgraph,
 )
@@ -302,6 +303,22 @@ def test_the_most_played_archetype_is_by_events_and_says_when_others_are_level()
         ("Most-played archetype", "None", "No archetype on record")]
 
 
+def test_a_pilot_with_the_specialisation_card_has_no_most_played_box_in_the_head():
+    # Issue #419: where the card is on the page it states the most-played archetype,
+    # with the evidence, so the head does not state it a second time. Storm at three
+    # events is the card's floor. The other three boxes are as they were.
+    carded = _played(("E0", 8, "Storm"), ("E1", 9, "Storm"), ("E2", None, "Storm"),
+                     ("E3", 2, "Grixis"))
+
+    assert _facts(_pilot_tiles(carded, 170)) == [
+        ("Events played", "4 (2%)", "of 170 on record"),
+        ("Top 8s", "2 (50%)", "of 4 events played"),
+        ("Best finish", "2nd", "once")]
+    # Storm at two events is under it: the box stays.
+    assert [tile.label for tile in _pilot_tiles(carded[1:], 170)] == [
+        "Events played", "Top 8s", "Best finish", "Most-played archetype"]
+
+
 def test_which_of_several_level_archetypes_is_named_does_not_depend_on_the_order_read():
     # The first by name, whatever order the record's decks come in.
     import itertools
@@ -389,7 +406,15 @@ def test_every_pilots_head_states_the_real_record(live_graph):
         if len(decks) < 3:
             continue
         states["charted"] += 1
-        played, top8s, best, most = _pilot_tiles(pilot_record(conn, pilot), on_record)
+        at = Counter(archetype for event, archetype in {
+            (event, archetype) for event, _, _, archetype in decks if archetype})
+        # With an archetype at three events the Specialisation card is on the page
+        # and states the most played: the head has three boxes (issue #419).
+        carded = max(at.values(), default=0) >= 3
+        states["carded" if carded else "no card"] += 1
+        played, top8s, best, *rest = _pilot_tiles(pilot_record(conn, pilot), on_record)
+        assert [tile.label for tile in rest] == (
+            [] if carded else ["Most-played archetype"]), pilot
         assert played.value.startswith(f"{len(events):,} (") and played.note == (
             f"of {on_record:,} on record"), pilot
         cut = {event for event, place, _, _ in decks if place is not None and place <= 8}
@@ -402,9 +427,8 @@ def test_every_pilots_head_states_the_real_record(live_graph):
             assert best.note in ("once", f"{places.count(min(places))} times"), pilot
         else:
             assert best.value == "None", pilot
-        at = Counter(archetype for event, archetype in {
-            (event, archetype) for event, _, _, archetype in decks if archetype})
-        if at:
+        if at and not carded:
+            (most,) = rest
             assert at[html.unescape(most.value)] == max(at.values()), pilot
             assert most.note.startswith(f"at {max(at.values()):,} event"), pilot
             level = sum(n == max(at.values()) for n in at.values()) - 1
@@ -417,6 +441,7 @@ def test_every_pilots_head_states_the_real_record(live_graph):
     assert states["ranked"] == len(standing) > 100
     assert states["none"] > 100 and states["some"] > 100
     assert states["short on recent ones"] > 5 and states["charted"] > 300
+    assert states["carded"] > 300 and states["no card"] > 100
 
 
 # --- The Finishes card (issue #411) ---
@@ -536,10 +561,11 @@ def test_a_deck_with_no_finish_sits_on_its_own_row_and_is_never_drawn_at_a_bound
 def test_a_dot_takes_its_archetypes_hue_for_the_five_most_played_and_the_key_counts_them():
     from graph7ph import palette, theme
 
-    # Six archetypes over 3 + 2 + 2 + 1 + 1 + 1 + 1 events: the five most played take
+    # Seven archetypes over 2 + 2 + 2 + 1 + 1 + 1 + 1 events: the five most played take
     # the chart hues in that order, names deciding between archetypes level on
-    # events, and the last two share the neutral ink.
-    played = ["Storm", "Grixis", "Lands", "Storm", "Grixis", "Lands", "Storm",
+    # events, and the last two share the neutral ink. None is at three events, so
+    # the Specialisation card is not on the page and the key counts (issue #419).
+    played = ["Storm", "Grixis", "Lands", "Storm", "Grixis", "Lands",
               "Oracle", "Jund", "Zoo", "Walks"]
     record = [
         _deck(event=f"E{i}", deck_id=f"d{i}", archetype=name,
@@ -549,14 +575,14 @@ def test_a_dot_takes_its_archetypes_hue_for_the_five_most_played_and_the_key_cou
 
     card = _finishes_card(record)
 
-    hue = dict(zip(["Storm", "Grixis", "Lands", "Jund", "Oracle"], palette.CATEGORICAL))
+    hue = dict(zip(["Grixis", "Lands", "Storm", "Jund", "Oracle"], palette.CATEGORICAL))
     neutral = theme.TOKENS["text-mute"]
     assert [dot["--c"] for dot in _dots(card)] == [hue.get(name, neutral) for name in played]
     key = re.findall(
         r"<span class='key-chip'><span class='key-dot' style='background:([^']*)'></span>"
         r"(.*?)</span>", card)
     assert key == [
-        (hue["Storm"], "Storm (3)"), (hue["Grixis"], "Grixis (2)"), (hue["Lands"], "Lands (2)"),
+        (hue["Grixis"], "Grixis (2)"), (hue["Lands"], "Lands (2)"), (hue["Storm"], "Storm (2)"),
         (hue["Jund"], "Jund (1)"), (hue["Oracle"], "Oracle (1)"),
         (neutral, "2 other archetypes (2)"),
     ]
@@ -1019,6 +1045,406 @@ def test_a_cards_tiles_lists_and_pictures_agree_on_the_real_record(live_graph):
         assert f"<span class='figure'>{count}</span> decks" in played_with, canon
 
 
+# --- The Specialisation card (issue #419) ---
+
+
+def _classed(record: list[PilotDeck], *classes: str) -> dict[str, str]:
+    """Each deck's broad class, by deck id, as the card is handed them: the classes
+    given in the record's order, the last one for every deck after it."""
+    classes = classes or ("combo",)
+    return {deck.deck_id: classes[min(at, len(classes) - 1)]
+            for at, deck in enumerate(record)}
+
+
+def _spec_head(record: list[PilotDeck], *classes: str) -> list[str]:
+    """What a Specialisation card says under its title: its answer, with the figure
+    it lights in brackets, then how wide the record is."""
+    card = _specialisation_card(record, _classed(record, *classes))
+    head = card.split("<div class='spec-split'>")[0]
+    lit = re.sub(r"<span class='figure'>(.*?)</span>", r"[\1]", head)
+    return [_said(line) for line in re.findall(
+        r"<div class='(?:caption|spec-breadth)'>(.*?)</div>", lit)]
+
+
+def test_the_specialisation_card_opens_on_the_answer_for_each_kind_of_record():
+    # The four sentences of issue #419, each on a record written by hand, with the
+    # one figure the sentence lights.
+    one = _played(("E0", 1, "Grixis"), ("E1", 9, "Grixis"), ("E2", 4, "Grixis"))
+    assert _spec_head(one) == ["All [3 events] on Grixis.", "1 archetype in 1 broad class."]
+
+    # Storm at three of five events: half or more.
+    half = _played(("E0", 1, "Storm"), ("E1", 9, "Storm"), ("E2", 4, "Storm"),
+                   ("E3", 4, "Grixis"), ("E4", 4, "Lands"))
+    assert _spec_head(half, "combo", "combo", "combo", "tempo") == [
+        "[3 of 5] events on Storm.", "3 archetypes in 2 broad classes."]
+
+    # Tron at three of seven: it leads, with less than half.
+    leads = half + _played(("E5", 4, "Grixis"), ("E6", 2, "Zoo"))
+    leads = [d if d.archetype != "Storm" else _deck(
+        **{**d.__dict__, "archetype": "Tron"}) for d in leads]
+    assert _spec_head(leads)[0] == "Most played: Tron, at [3 of 7] events."
+
+    # Storm and Grixis level at three of seven.
+    level = half + _played(("E5", 4, "Grixis"), ("E6", 2, "Grixis"))
+    assert _spec_head(level)[0] == "No archetype at more than [3 of 7] events."
+
+
+def test_a_pilot_with_no_archetype_at_three_events_gets_no_specialisation_card():
+    # The floor the Finishes chart has (issue #419): some archetype at three events
+    # or more. Counted in events, so three Storm decks over two events are short of
+    # it, and so are two Storm events beside a deck with no archetype.
+    def card(record):
+        return _specialisation_card(record, _classed(record))
+
+    assert card(_played(("E0", 1, "Storm"), ("E1", 2, "Storm"), ("E2", 3, "Grixis"),
+                        ("E3", 4, "Grixis"))) == ""
+    assert card(_played(("E0", 1, "Storm"), ("E1", 2, "Storm"), ("E1", 3, "Storm"))) == ""
+    assert card(_played(("E0", 1, "Storm"), ("E1", 2, "Storm"), ("E2", 3, None))) == ""
+    assert card([]) == ""
+    assert "Specialisation" in card(
+        _played(("E0", 1, "Storm"), ("E1", 2, "Storm"), ("E2", 3, "Storm")))
+
+
+def _spec_rows(card: str) -> list[dict]:
+    """Each row of a Specialisation card's table, in the order written: what links
+    it to the strip, whether it is set smaller, its swatch's colour, and its cells
+    as a reader is shown them."""
+    body = card.split("<tbody>")[1].split("</tbody>")[0]
+    return [
+        {"spec": _attributes(opening)["data-spec"], "thin": "thin" in opening,
+         "swatch": re.search(r"class='key-dot' style='background:([^']*)'", cells)[1],
+         "cells": [_said(cell) for cell in re.findall(r"<td[^>]*>(.*?)</td>", cells)]}
+        for opening, cells in re.findall(r"(<tr[^>]*>)(.*?)</tr>", body)
+    ]
+
+
+def test_each_row_of_the_table_counts_events_their_share_top_8s_and_wins():
+    # Worked by hand, on a record the build never writes: seven decks at six events.
+    #   E0  Storm 1st            E1  Storm 8th          E2  Storm 9th
+    #   E3  two Storm decks, 12th and 1st: one event, a top 8 and a win
+    #   E4  Grixis, no finish    E5  a deck with no archetype, 2nd
+    # Storm is at four of the six events (67%), with three top 8s and two wins.
+    # Grixis is at one (17%). The deck with no archetype is one of the six events
+    # and has no row.
+    record = _played(
+        ("E0", 1, "Storm"), ("E1", 8, "Storm"), ("E2", 9, "Storm"), ("E3", 12, "Storm"),
+        ("E3", 1, "Storm"), ("E4", None, "Grixis"), ("E5", 2, None))
+
+    card = _specialisation_card(record, _classed(record))
+
+    assert re.findall(r"<th(?: [^>]*)?>(.*?)</th>", card) == [
+        "Archetype", "Events", "Share", "Top 8s", "Wins"]
+    rows = _spec_rows(card)
+    assert [row["cells"] for row in rows] == [
+        ["Storm", "4", "67%", "3", "2"], ["Grixis", "1", "17%", "0", "0"]]
+    # A row under three events is set smaller.
+    assert [row["thin"] for row in rows] == [False, True]
+    # The same whichever of E3's two decks is read first.
+    turned = record[:3] + [record[4], record[3]] + record[5:]
+    assert _spec_rows(_specialisation_card(turned, _classed(turned))) == rows
+    assert _spec_head(record)[0] == "[4 of 6] events on Storm."
+    # A whole percent, a half going up: one event of eight is 12.5%.
+    eight = _played(*((f"E{i}", 20, "Storm") for i in range(7)), ("E7", 20, "Zoo"))
+    assert [row["cells"][2] for row in _spec_rows(
+        _specialisation_card(eight, _classed(eight)))] == ["88%", "13%"]
+
+
+def test_an_archetype_in_the_table_is_the_way_to_its_page_where_it_has_one():
+    record = _played(("E0", 1, "Storm"), ("E1", 2, "Storm"), ("E2", 3, "Storm"),
+                     ("E3", 4, "Soul Sisters"))
+    pages = Pages(archetypes={"storm": "Storm"})
+
+    card = _specialisation_card(record, _classed(record), pages)
+
+    assert _opened(card) == [("archetype", "storm", "Storm")]
+    assert "<span class='no-page'>Soul Sisters</span>" in card
+
+
+def _spec_strip(card: str) -> list[dict]:
+    """Each segment of a Specialisation card's strip, in the order drawn: what links
+    it to the rows, its name, and what its style states (its events as its width,
+    its fill and the ink of its name)."""
+    return [
+        {"spec": _attributes(opening)["data-spec"], "name": html.unescape(name),
+         **_stated(opening)}
+        for opening, name in re.findall(
+            r"(<span class='spec-seg'[^>]*>)<b></b><span>(.*?)</span></span>", card)
+    ]
+
+
+# Seven archetypes over 3 + 2 + 2 + 1 + 1 + 1 + 1 events, oldest first.
+_SEVEN_ARCHETYPES = ["Storm", "Grixis", "Lands", "Storm", "Grixis", "Lands", "Storm",
+                     "Oracle", "Jund", "Zoo", "Walks"]
+
+
+def _playing(names: list[str]) -> list[PilotDeck]:
+    """A record of one deck an event on each of ``names``, handed over newest first."""
+    return [
+        _deck(event=f"E{i}", deck_id=f"d{i}", archetype=name,
+              date=datetime(2024, 1, 1) + timedelta(weeks=i))
+        for i, name in enumerate(names)
+    ][::-1]
+
+
+def test_the_strip_is_the_record_cut_by_archetype_in_the_finishes_charts_own_hues():
+    from graph7ph import palette, theme
+
+    # The five most played take the chart's five hues in the chart's order, names
+    # deciding between archetypes level on events, and the other two share one grey
+    # segment as wide as their two events.
+    record = _playing(_SEVEN_ARCHETYPES)
+    hue = dict(zip(["Storm", "Grixis", "Lands", "Jund", "Oracle"], palette.CATEGORICAL))
+    neutral = theme.TOKENS["text-mute"]
+
+    card = _specialisation_card(record, _classed(record))
+
+    strip = _spec_strip(card)
+    assert [(seg["spec"], seg["name"], seg["--w"], seg["--c"]) for seg in strip] == [
+        ("0", "Storm", "3", hue["Storm"]), ("1", "Grixis", "2", hue["Grixis"]),
+        ("2", "Lands", "2", hue["Lands"]), ("3", "Jund", "1", hue["Jund"]),
+        ("4", "Oracle", "1", hue["Oracle"]), ("tail", "2 others", "2", neutral)]
+    # A row is in its segment's place and colour, and a row past the fifth is grey.
+    rows = _spec_rows(card)
+    assert [(row["spec"], row["cells"][0], row["swatch"]) for row in rows] == [
+        ("0", "Storm", hue["Storm"]), ("1", "Grixis", hue["Grixis"]),
+        ("2", "Lands", hue["Lands"]), ("3", "Jund", hue["Jund"]),
+        ("4", "Oracle", hue["Oracle"]), ("5", "Walks", neutral), ("6", "Zoo", neutral)]
+    # One archetype past the fifth is "1 other".
+    six = _playing(_SEVEN_ARCHETYPES[:-1])
+    assert _spec_strip(_specialisation_card(six, _classed(six)))[-1]["name"] == "1 other"
+    # A pilot with one archetype has no strip: it would be one block.
+    one = _playing(["Storm"] * 4)
+    assert "spec-strip" not in _specialisation_card(one, _classed(one))
+
+
+def test_where_the_specialisation_card_is_on_the_page_the_finishes_chart_answers_it():
+    from graph7ph import theme
+
+    # A dot is the colour of its archetype's segment and says which row it answers
+    # to. The chart's key names the five hues and the rest, and counts nothing,
+    # since the table under it counts. The chip for the major events keeps its count.
+    record = _playing(_SEVEN_ARCHETYPES)
+    card = _specialisation_card(record, _classed(record))
+    chart = _finishes_card(record, majors=frozenset({"E0", "E4"}))
+
+    colour = {row["cells"][0]: row["swatch"] for row in _spec_rows(card)}
+    spec = {row["cells"][0]: row["spec"] for row in _spec_rows(card)}
+    marked = [(tag["data-arch"], _stated(raw)["--c"])
+              for raw in re.findall(r"<button[^>]*class='fin-dot[^>]*>", chart)
+              for tag in [_attributes(raw)]]
+    assert marked == [(spec[name], colour[name]) for name in _SEVEN_ARCHETYPES]
+    key = re.findall(
+        r"<span class='key-chip'><span class='key-dot' style='background:([^']*)'></span>"
+        r"(.*?)</span>", chart)
+    assert key == [(colour[name], name) for name in ["Storm", "Grixis", "Lands", "Jund",
+                                                     "Oracle"]] + [
+        (theme.TOKENS["text-mute"], "2 other archetypes")]
+    assert re.findall(r"<span class='key-dot major'></span>(.*?)</span>", chart) == [
+        "Major event (2)"]
+    # A deck with no archetype answers to no row.
+    with_none = _playing(["Storm", "Storm", "Storm", None])
+    assert [_attributes(raw).get("data-arch") for raw in re.findall(
+        r"<button[^>]*class='fin-dot[^>]*>", _finishes_card(with_none))] == [
+        "0", "0", "0", None]
+    # Where the card is not on the page the chart is as it was: no dot marked.
+    without = _finishes_card(_playing(["Storm", "Grixis", "Storm", "Grixis"]))
+    assert "data-arch" not in without and "Grixis (2)" in without
+
+
+def _class_box(card: str) -> dict:
+    """The broad classes of a Specialisation card: the box's sentence with its lit
+    figure in brackets, each bar (the class, its fill, the share it is as long as,
+    and what is written beside it), and each slice and name of the pie."""
+    box = card.split("<aside class='spec-classes'>")[1].split("</aside>")[0]
+    lit = re.sub(r"<span class='figure'>(.*?)</span>", r"[\1]", box)
+    return {
+        "eyebrow": re.search(r"<div class='panel-eyebrow'>(.*?)</div>", box)[1],
+        "said": _said(re.search(r"<div class='caption'>(.*?)</div>", lit)[1]),
+        "bars": [(name, fill, float(share), _said(beside)) for name, share, fill, beside
+                 in re.findall(
+                     r"<span>([^<]*)</span><span class='spec-bar'><i style='--w:([\d.]+);"
+                     r"--c:([^']*)'></i></span><span>(.*?)</span>(?=<span>|</div>)", box)],
+        "slices": re.findall(r"<path d='([^']*)' fill='([^']*)'><title>(.*?)</title>", box),
+        "names": re.findall(r"<text[^>]*>(.*?)</text>", box),
+    }
+
+
+# The three steps of violet the broad classes take, the largest class the fullest
+# (the #395 pick), and the grey every class past the third shares.
+_VIOLETS = ["#9085e9", "#7c73c5", "#6960a2"]
+_GREY = "#8a8178"
+
+
+def test_the_broad_classes_have_a_box_with_a_bar_for_each_and_a_pie_of_the_largest():
+    # Worked by hand: ten events, five in combo decks, two tempo, and one each of
+    # aggro, control and ramp. Every class has a bar with its count and its share.
+    # The three largest (names deciding between the level ones) take the three
+    # violets on their bars and their slices, and the other two are grey: two bars,
+    # and one slice called "2 others".
+    record = _playing(["Storm"] * 10)
+    classes = _classed(record[::-1], *["combo"] * 5, "tempo", "tempo", "ramp", "control",
+                       "aggro")
+
+    box = _class_box(_specialisation_card(record, classes))
+
+    assert box["eyebrow"] == "By broad class"
+    assert box["said"] == "[5 of 10] events in combo decks."
+    assert box["bars"] == [
+        ("combo", _VIOLETS[0], 0.5, "5 (50%)"), ("tempo", _VIOLETS[1], 0.2, "2 (20%)"),
+        ("aggro", _VIOLETS[2], 0.1, "1 (10%)"), ("control", _GREY, 0.1, "1 (10%)"),
+        ("ramp", _GREY, 0.1, "1 (10%)")]
+    assert [(fill, said) for _, fill, said in box["slices"]] == [
+        (_VIOLETS[0], "combo, 5 of 10 events"), (_VIOLETS[1], "tempo, 2 of 10 events"),
+        (_VIOLETS[2], "aggro, 1 of 10 events"), (_GREY, "2 others, 2 of 10 events")]
+    assert sorted(box["names"]) == ["2 others", "aggro", "combo", "tempo"]
+    # The largest slice starts at twelve o'clock and, at half the events, ends at six.
+    assert box["slices"][0][0] == "M0 0 L0.0000 -1.0000 A1 1 0 0 1 0.0000 1.0000 Z"
+    # The next starts where it ended, and the last ends back at twelve.
+    assert box["slices"][1][0].startswith("M0 0 L0.0000 1.0000 A1 1 0 0 1 ")
+    assert box["slices"][-1][0].endswith(" 0.0000 -1.0000 Z")
+
+
+def test_a_slice_over_half_the_pie_is_drawn_the_long_way_round():
+    # 97 events in one class and one in each of three: the large slice's arc takes
+    # the long way, and a pie of four classes has no grey slice to share.
+    record = _playing(["Storm"] * 100)
+    classes = _classed(record, "tempo", "ramp", "aggro", "combo")
+
+    box = _class_box(_specialisation_card(record, classes))
+
+    assert box["said"] == "[97 of 100] events in combo decks."
+    assert box["slices"][0][0].startswith("M0 0 L0.0000 -1.0000 A1 1 0 1 1 ")
+    assert [fill for _, fill, _ in box["slices"]] == _VIOLETS + [_GREY]
+    assert sorted(box["names"]) == ["1 other", "aggro", "combo", "ramp"]
+
+
+def test_one_broad_class_has_its_bar_and_no_pie_and_a_class_is_the_decks_own():
+    # One class would be a disc: the sentence and the bar, and no pie.
+    record = _playing(["Storm"] * 4)
+    card = _specialisation_card(record, _classed(record))
+    box = _class_box(card)
+    assert (box["said"], box["bars"]) == (
+        "[4 of 4] events in combo decks.", [("combo", _VIOLETS[0], 1.0, "4 (100%)")])
+    assert "spec-pie" not in card and not box["slices"]
+
+    # The class is the deck's: Storm entered as combo three times and as tempo once
+    # is one archetype in two classes, each counted by its own decks. Two classes
+    # are two slices and no grey one.
+    split = _class_box(_specialisation_card(record, _classed(record, "tempo", "combo")))
+    assert split["bars"] == [("combo", _VIOLETS[0], 0.75, "3 (75%)"),
+                             ("tempo", _VIOLETS[1], 0.25, "1 (25%)")]
+    assert [fill for _, fill, _ in split["slices"]] == _VIOLETS[:2]
+    assert _spec_head(record, "tempo", "combo")[1] == "1 archetype in 2 broad classes."
+
+
+def test_every_class_the_specialisation_card_emits_is_one_the_stylesheet_draws():
+    from graph7ph import theme
+
+    # A record with every part: a strip with a grey segment, a row set smaller, a
+    # name with no page, four classes and so a pie with a grey slice. And the
+    # chart over it, whose dots the card dims.
+    record = _playing(_SEVEN_ARCHETYPES)
+    markup = _specialisation_card(
+        record, _classed(record, "tempo", "ramp", "aggro", "combo"),
+        Pages(archetypes={"storm": "Storm"}))
+    css = theme.build_css()
+
+    # The card's own words for the level over an archetype: never "Macro".
+    assert "By broad class" in _said(markup) and "broad classes." in _said(markup)
+    assert "macro" not in markup.lower()
+    classes = {name for group in re.findall(r"class='([^']+)'", markup)
+               for name in group.split()}
+    assert {"specialisation", "spec-breadth", "spec-split", "spec-strip", "spec-seg",
+            "spec-table", "spec-name", "thin", "no-page", "spec-classes", "spec-bars",
+            "spec-bar", "spec-pie"} <= classes
+    for name in classes:
+        assert f".{name}" in css, name
+    # What the card's script sets: a lit row or segment, the rest of the strip, and
+    # a dot of another archetype.
+    for state in (".spec-seg.off", ".spec-table tr.on", ".fin-dot.dim"):
+        assert state in css, state
+    script = theme.specialisation_js(5)
+    assert all(f"'{state}'" in script for state in ("on", "off", "dim"))
+
+
+def test_every_specialisation_card_states_the_real_record(live_graph):
+    # Every pilot on the record: who gets the card, and for each who does, every
+    # row and every class against a reading of its own off the graph's raw rows,
+    # never off the record query. Then the three sums issue #419 asks for: the Top
+    # 8s column is the head's "Top 8s" box, the Wins column the times "1st" in
+    # "Best finish", and the Events column the pilot's events less those whose deck
+    # has no archetype.
+    from collections import Counter, defaultdict
+    from decimal import ROUND_HALF_UP, Decimal
+
+    conn = live_graph
+    raw: dict[str, list[tuple]] = defaultdict(list)
+    for pilot, event, place, archetype, klass in rows(conn.execute(
+        """MATCH (p:Pilot)<-[:PILOTED_BY]-(d:Deck)-[:PLAYED_AT]->(e:Event)
+           OPTIONAL MATCH (d)-[:HAS_ARCHETYPE {isPrimary: true}]->(a:Archetype)
+           OPTIONAL MATCH (d)-[:HAS_MACRO]->(m:`Macro`)
+           RETURN p.pilot, e.event, d.placement, a.name, m.name"""
+    )):
+        raw[pilot].append((event, place, archetype, klass))
+    ((on_record,),) = rows(conn.execute("MATCH (e:Event) RETURN count(e)"))
+
+    def percent(part: int, whole: int) -> str:
+        return f"{(Decimal(100 * part) / whole).quantize(Decimal(1), ROUND_HALF_UP)}%"
+
+    seen = Counter()
+    for pilot in _every_pilot(conn):
+        decks = raw[pilot]
+        record = pilot_record(conn, pilot)
+        card = _specialisation_card(record, pilot_classes(conn, pilot))
+        events = {event for event, *_ in decks}
+        with_it: dict[str, set] = defaultdict(set)
+        for event, _, archetype, _ in decks:
+            if archetype:
+                with_it[archetype].add(event)
+        if max(map(len, with_it.values()), default=0) < 3:
+            assert card == "", pilot
+            continue
+        seen["carded"] += 1
+        n = len(events)
+        expected = sorted(
+            ([name, f"{len(at):,}", percent(len(at), n),
+              f"{len({e for e, place, a, _ in decks if a == name and place and place <= 8}):,}",
+              f"{len({e for e, place, a, _ in decks if a == name and place == 1}):,}"]
+             for name, at in with_it.items()),
+            key=lambda row: (-int(row[1]), row[0]))
+        stated = _spec_rows(card)
+        assert [row["cells"] for row in stated] == expected, pilot
+
+        played, top8s, best = _pilot_tiles(record, on_record)
+        column = lambda at: sum(int(row["cells"][at]) for row in stated)  # noqa: E731
+        unnamed = {event for event, _, archetype, _ in decks if not archetype}
+        seen["with a deck of no archetype"] += bool(unnamed)
+        assert column(1) == n - len(unnamed), pilot
+        assert f"{column(3):,}" == top8s.value.split(" (")[0], pilot
+        won = best.value.rstrip(numfmt.IMPUTED_MARK) == "1st"
+        times = 1 if best.note == "once" else int(best.note.split()[0])
+        assert column(4) == (times if won else 0), pilot
+        seen["with a win"] += won
+
+        # Every class with its count and share, adding up to the pilot's events.
+        in_class = Counter(klass for _, _, _, klass in decks)
+        box = _class_box(card)
+        assert sorted((name, said) for name, _, _, said in box["bars"]) == sorted(
+            (name, f"{count:,} ({percent(count, n)})") for name, count in in_class.items()), pilot
+        assert sum(in_class.values()) == n, pilot
+        assert bool(box["slices"]) == (len(in_class) > 1) and len(box["slices"]) <= 4, pilot
+        seen["one class"] += len(in_class) == 1
+        seen["a grey slice"] += len(in_class) > 3
+        strip = _spec_strip(card)
+        assert bool(strip) == (len(with_it) > 1) and len(strip) <= 6, pilot
+        seen["a grey segment"] += len(with_it) > 5
+
+    # Each case is well represented, or the claims above graded nothing.
+    assert seen["carded"] > 300 and seen["with a win"] > 50
+    assert seen["one class"] > 20 and seen["a grey slice"] > 50
+    assert seen["a grey segment"] > 50 and seen["with a deck of no archetype"] >= 1
+
+
 # --- What a clicked node answers with, in the panel beside its graph (issue #330) ---
 
 
@@ -1100,7 +1526,6 @@ def test_no_node_of_any_view_answers_with_only_its_kind_and_name(
     gems, gem_decks = _gem_graph()
     drawn = [
         ("pilot_neighbourhood", pilot_subgraph(conn, "Jordan C", "AmberTealViper"), None),
-        ("pilot_affinity", pilot_affinity_subgraph(conn, "Jordan C"), None),
         ("card_usage", card_usage_subgraph(conn, "brainstorm"), None),
         ("card_cooccurrence", card_cooccurrence_subgraph(conn, "brainstorm", top_n=5), None),
         ("card_cooccurrence",
@@ -1137,14 +1562,11 @@ def test_each_view_marks_the_pilot_or_card_it_was_asked_about(
     # view is about the whole format, so it marks nothing.
     conn = built_graph(tmp_path, snapshot_dir)
     gems, gem_decks = _gem_graph()
-    lone = {"pilot": "Jordan C", "pilot2": None}
     pair = {"pilot": "Jordan C", "pilot2": "AmberTealViper"}
     lands = {"cooccur_drop_lands": False}
     drawn = [
         ("pilot_neighbourhood", pair, pilot_subgraph(conn, "Jordan C", "AmberTealViper"),
          None, {"pilot:Jordan C", "pilot:AmberTealViper"}),
-        ("pilot_affinity", lone, pilot_affinity_subgraph(conn, "Jordan C"), None,
-         {"pilot:Jordan C"}),
         ("card_usage", {}, card_usage_subgraph(conn, "brainstorm"), None,
          {"card:brainstorm"}),
         ("card_cooccurrence", lands, card_cooccurrence_subgraph(conn, "brainstorm", top_n=5),
@@ -1305,22 +1727,6 @@ def test_a_head_to_heads_panel_lists_the_shared_events_with_each_pilots_finish()
         ["Event 0<span class='sub'>3 Mar 2025</span>", "1 / 24", "9 / 24"],
     ]
     assert _named_rows(body) == ["event:Event 1", "event:Event 0"]
-
-
-def test_an_affinity_panel_lists_every_archetype_played_by_events():
-    # No table under the page restates this graph, so the list is not cut short.
-    played = [(f"Archetype {i}", 20 - i) for i in range(14)]
-    nodes = [Node("pilot:ada", "Ada L", "Pilot"), Node("macro:tempo", "tempo", "Macro", weight=30)]
-    edges = [Edge("pilot:ada", "macro:tempo", "PLAYS:30", events=30)]
-    for name, events in reversed(played):
-        nodes.append(Node(f"arch:{name}", name, "Archetype", weight=events))
-        edges.append(Edge("macro:tempo", f"arch:{name}", f"PLAYS:{events}", events=events))
-
-    title, body = _graph_list("pilot_affinity", Subgraph(nodes=nodes, edges=edges), {})
-
-    assert title == "Archetypes played"
-    assert _table_rows(body) == [[name, "tempo", str(events)] for name, events in played]
-    assert _named_rows(body) == [f"arch:{name}" for name, _ in played]
 
 
 def test_a_cards_panel_lists_the_ten_archetypes_running_it_most_and_points_at_the_rest():
@@ -1737,12 +2143,14 @@ def _tile_labels(markup: str) -> list[str]:
             for label in re.findall(r"<div class='tile-label'>(.*?)</div>", markup)]
 
 
-def test_a_drawn_pilot_page_is_its_head_then_its_finishes_then_its_affinity(demo):
+def test_a_drawn_pilot_page_is_its_head_then_its_finishes_and_no_graph(demo):
     # Issue #411: one card answers what the pilot played and how they finished, and
-    # the four things that each answered a piece of it are gone. A pick draws the
-    # head, that card and the affinity graph, and nothing else.
+    # the four things that each answered a piece of it are gone. Issue #419: so is
+    # the Archetype affinity graph. A pick draws the head and that card, and for
+    # the fixture's pilot, with two events, nothing else: the Specialisation card
+    # is for a pilot with an archetype at three.
     drawn = _drawn(demo, "draw_pilots", "pilot_overview", "Jordan C")
-    head, _, finishes, affinity = drawn
+    head, _, finishes, _, specialisation = drawn
 
     # The name and the descriptor, then the leaderboard's box (issue #412). The
     # fixture holds no major event, and its pilot two events: the box alone.
@@ -1755,8 +2163,9 @@ def test_a_drawn_pilot_page_is_its_head_then_its_finishes_then_its_affinity(demo
     assert "<div class='caption'>2 events.</div>" in finishes
     assert finishes.index("CFWAT25") < finishes.index("PogNov25")
     assert "5 / 19" in finishes and "12 / 31" in finishes and "fin-dot" not in finishes
-    assert "Archetype affinity" in affinity
-    for gone in ("Neighbourhood", "Latest decks", "Performance over time", "Record"):
+    assert specialisation == ""
+    for gone in ("Neighbourhood", "Latest decks", "Performance over time", "Record",
+                 "Archetype affinity", "<iframe"):
         assert not any(gone in part for part in drawn), gone
 
 
@@ -2071,11 +2480,7 @@ def test_every_caption_on_the_pilot_and_card_pages_follows_the_caption_rule(demo
 
 
 def test_a_graph_card_says_what_it_draws_in_a_sentence(demo):
-    *_, affinity = _drawn(demo, "draw_pilots", "pilot_overview", "Jordan C")
     said = lambda markup: [re.sub(r"<[^>]+>", "", c) for c in _captions(markup)]  # noqa: E731
-
-    assert said(affinity) == [
-        "1 archetype, grouped by broad class and sized by the events played."]
 
     usage = _drawn(demo, "draw_cards", "card_overview", "daze", "Main", None, 15, False)[2]
     assert said(usage) == ["How much of each broad class and archetype runs it."]
@@ -2117,20 +2522,12 @@ def test_a_finishes_archetype_is_the_way_to_its_page_where_it_has_one():
         ("archetype", "grixis", "Grixis")]
 
 
-def test_an_archetype_listed_on_a_pilots_or_a_cards_page_is_the_way_to_its_page():
+def test_an_archetype_listed_on_a_cards_page_is_the_way_to_its_page():
     # The lists that hold an archetype by its node, which carries the tag its picker
-    # draws it from: a pilot's archetypes beside the affinity graph, a card's ten
-    # beside the usage graph, and all of a card's in the table under the plots. One
-    # archetype of each has no page, and stays text.
+    # draws it from: a card's ten beside the usage graph, and all of a card's in the
+    # table under the plots. One archetype has no page, and stays text. (A pilot's
+    # archetypes are named by the Specialisation card, which holds them by name.)
     pages = Pages(archetypes={"grixis": "Grixis", "storm": "Storm"})
-    affinity = Subgraph(
-        nodes=[Node("pilot:ada", "Ada L", "Pilot"), Node("macro:tempo", "tempo", "Macro", weight=5),
-               Node("arch:grixis", "Grixis", "Archetype", weight=3),
-               Node("arch:soul_sisters", "Soul Sisters", "Archetype", weight=2)],
-        edges=[Edge("pilot:ada", "macro:tempo", "PLAYS:5", events=5),
-               Edge("macro:tempo", "arch:grixis", "PLAYS:3", events=3),
-               Edge("macro:tempo", "arch:soul_sisters", "PLAYS:2", events=2)],
-    )
     usage = Subgraph(
         nodes=[Node("card:x", "X (12% of meta)", "Card", decks=120, total_decks=1000),
                Node("macro:combo", "combo", "Macro"),
@@ -2142,13 +2539,11 @@ def test_an_archetype_listed_on_a_pilots_or_a_cards_page_is_the_way_to_its_page(
                     total_decks=10)],
     )
 
-    _, played = _graph_list("pilot_affinity", affinity, {}, pages=pages)
     _, by_share = _graph_list("card_usage", usage, {}, pages=pages)
     under_the_plots = _archetype_card(usage, pages)
 
-    assert _opened(played) == [("archetype", "grixis", "Grixis")]
     assert _opened(by_share) == _opened(under_the_plots) == [("archetype", "storm", "Storm")]
-    for listed in (played, by_share, under_the_plots):
+    for listed in (by_share, under_the_plots):
         assert "<span class='no-page'>Soul Sisters</span>" in listed
     # A broad class heads its archetypes and is no subject: it has no page to open,
     # and is not set as a name missing one, so the heading and the thin archetype
@@ -2200,8 +2595,6 @@ def test_a_page_never_links_to_itself(tmp_path, snapshot_dir, built_graph):
         return set(_opened(_drawn_card(view, values, subgraph, _on_record(conn, subgraph),
                                        pages)))
 
-    played = opened("pilot_affinity", {"pilot": "Jordan C", "pilot2": None},
-                    pilot_affinity_subgraph(conn, "Jordan C"))
     usage = opened("card_usage", {"card": "brainstorm", "card_board": ""},
                    card_usage_subgraph(conn, "brainstorm"))
     rivals = opened("pilot_neighbourhood", {"pilot": "Jordan C", "pilot2": "AmberTealViper"},
@@ -2214,16 +2607,15 @@ def test_a_page_never_links_to_itself(tmp_path, snapshot_dir, built_graph):
     grixis, storm = ("archetype", "grixis", "Grixis"), ("archetype", "storm", "Storm")
     jordan, tom = ("pilot", "Jordan C", "Jordan C"), ("pilot", "AmberTealViper", "Tom S")
     # Jordan C's decks are Grixis; the pair's shared event has Tom S's Storm as well.
-    assert played == {grixis}
     assert usage == {grixis, storm}
     assert rivals == {grixis, storm, jordan, tom}
     assert beside == {("card", "brainstorm", "Brainstorm"), ("card", "daze", "Daze"),
                       ("card", "ponder", "Ponder")}
     # The subject is not a link, but it has a page, the one open: it is not set in
     # the muted ink that marks a name with no page (#340).
-    own = _drawn_card("pilot_affinity", {"pilot": "Jordan C", "pilot2": None},
-                      pilot_affinity_subgraph(conn, "Jordan C"), {}, pages)
-    assert "Jordan C" in own and "no-page" not in own
+    own = _drawn_card("card_usage", {"card": "brainstorm", "card_board": ""},
+                      card_usage_subgraph(conn, "brainstorm"), {}, pages)
+    assert "Brainstorm" in own and "no-page" not in own
 
 
 def test_the_built_page_answers_a_clicked_name_on_the_controls_that_draw_its_page(demo):

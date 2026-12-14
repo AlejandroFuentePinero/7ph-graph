@@ -64,7 +64,11 @@ def test_a_page_head_opens_its_tiles_with_a_lead_box_and_says_when_it_stands_alo
 
     head = page_head("Ada", "Pilot.", [Tile("Events played", "33")], lead)
 
-    assert "<div class='tiles led'>" in head
+    # The row says how many tiles follow the box, which is what the stylesheet sets
+    # its columns by: a pilot's head has four, or three (issue #419).
+    assert "<div class='tiles led' style='--n:1'>" in head
+    assert "<div class='tiles led' style='--n:3'>" in page_head(
+        "Ada", "Pilot.", [Tile("A", "1"), Tile("B", "2"), Tile("C", "3")], lead)
     assert ("<div class='tile lead'><div class='tile-label'>Player &lt;leaderboard&gt;"
             "</div><b class='rank'>94th</b></div>") in head
     assert head.index("tile lead") < head.index("Events played")

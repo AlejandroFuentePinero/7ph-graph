@@ -41,6 +41,24 @@ def test_the_highlighted_figure_is_readable_on_both_grounds():
         assert theme.contrast_ratio(theme.FIGURE_BLUE, ground) >= 4.5, ground
 
 
+def test_a_name_on_a_strip_segment_is_set_in_the_ink_that_reads_on_its_fill():
+    # Issue #419: a segment of the Specialisation strip carries its archetype's
+    # name on its fill, one of the chart's five hues or the grey every other
+    # archetype shares. The name is body-sized text, so AA's 4.5:1, in whichever of
+    # the page's dark ground or white reads better there: the dark on all six, the
+    # tightest on the magenta at 4.77:1.
+    from graph7ph import palette
+
+    fills = [*palette.CATEGORICAL[:5], theme.TOKENS["text-mute"]]
+    inks = {fill: theme.ink_on(fill) for fill in fills}
+
+    assert set(inks.values()) == {theme.TOKENS["bg"]}
+    ratios = {fill: theme.contrast_ratio(ink, fill) for fill, ink in inks.items()}
+    assert min(ratios.values()) >= 4.5 and round(min(ratios.values()), 2) == 4.77
+    # And white where a fill is dark: the page's own surface.
+    assert theme.ink_on(theme.TOKENS["surface"]) == "#ffffff"
+
+
 def test_the_two_faces_are_embedded_as_woff2_data_uris():
     # AC (#132, §3): the type system is two self-hosted faces, base64-embedded so the
     # Space serves no external font request. The stylesheet carries an @font-face for
