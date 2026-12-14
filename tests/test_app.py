@@ -41,6 +41,7 @@ from graph7ph.app import (
     _gem_table,
     _head_to_head_caption,
     _head_to_head_figure,
+    _IMPUTED_LEGEND,
     _imputed_placement_note,
     _confidence_size,
     _landscape_caption,
@@ -54,7 +55,8 @@ from graph7ph.app import (
     _masthead_html,
     _provenance_html,
     _leaderboard_html,
-    _standings_caption,
+    _standings_head,
+    AtMajors,
     _rgba,
     _subject_line,
     _trend_figure,
@@ -69,12 +71,12 @@ from graph7ph.query import (
     Edge,
     Node,
     Subgraph,
+    pilot_catalogue,
 )
 from graph7ph.trends import (
     MAJOR_FIELD_SIZE,
     MIN_CAREER_MAJORS,
     MIN_RECENT_MAJORS,
-    RACE_INTERVAL,
     RACE_RECENCY_MONTHS,
     AdoptionCell,
     ArchetypeTimelinePoint,
@@ -641,6 +643,161 @@ def _leaderboard_snapshot(tmp_path, snapshot_dir):
     return snap
 
 
+def _standings_snapshot(tmp_path, snapshot_dir):
+    """:func:`_leaderboard_snapshot` with what the standings' last four columns turn
+    on (issue #417), each of which would move a number if it were counted wrong.
+
+    Ace P, 2nd at all eight majors, also won an event of 80 that published only its
+    top eight. Sol D's five majors are played on three archetypes: Grixis at the two
+    oldest, Storm at the next two, and Lands at the newest, so two are level and the
+    first by name is neither the newest nor the first a newest-first record meets.
+
+    No pilot here has two decks at one event, and none can: the build reads two
+    decks under one pilot at one event as two people (ADR 0004). That case is held
+    on a record written by hand (``tests/test_app_pages.py``).
+    """
+    from graph7ph.query import _ordinal
+
+    snap = _leaderboard_snapshot(tmp_path, snapshot_dir)
+    decks = json.loads((snap / "decks.json").read_text())
+    ace = next(d for d in decks if d["deckId"] == "x-AcePilotX-MajA")
+    played = {"MajD": "Grixis", "MajE": "Grixis", "MajF": "Storm", "MajG": "Storm",
+              "MajH": "Lands"}
+    for deck in decks:
+        if deck["pilot"] == "SolPilotX":
+            name = played[deck["event"]]
+            tag = f"engine:{name.lower()}"
+            deck.update(engineTags=[tag], engineTagLabels={tag: name}, primaryTag=tag,
+                        primaryTagWeights={tag: 100}, deckName=name,
+                        name=deck["name"].replace("Grixis", name))
+    extra = [
+        {**ace, "deckId": f"x-{pilot}-BigCut25", "pilot": pilot, "event": "BigCut25",
+         "name": f"{_ordinal(place)} {name} - Grixis - BigCut25",
+         "eventId": "evt_bigcut25", "eventSize": 80, "placement": place,
+         "placementNorm": (place - 1) / 79, "createdAt": "2025-06-01T00:00:00+00:00"}
+        for place, (pilot, name) in enumerate(
+            [("AcePilotX", "Ace P")] + [(f"Big{i}PilotX", f"Big{i} Y") for i in range(7)],
+            start=1)
+    ]
+    (snap / "decks.json").write_text(json.dumps(decks + extra))
+    index = json.loads((snap / "cards_index.json").read_text())
+    index["decks"].update({d["deckId"]: {"m": [], "s": []} for d in extra})
+    (snap / "cards_index.json").write_text(json.dumps(index))
+    return snap
+
+
+def _standings_table(demo) -> str:
+    """The standings table the built app shows when it opens."""
+    import gradio as gr
+
+    (table,) = [b.value for b in demo.blocks.values()
+                if isinstance(b, gr.HTML) and "class='standings'" in str(b.value)]
+    return table
+
+
+def _find_players(demo):
+    """The app's own answer to the leaderboard's finder: the table it draws for the
+    pilots found, by key."""
+    return next(dep.fn for dep in demo.fns.values()
+                if getattr(dep.fn, "__name__", "") == "find_players")
+
+
+def test_the_standings_count_top_8s_best_finish_and_archetype_at_the_major_events(
+    tmp_path, snapshot_dir
+):
+    # Issue #417. The last four columns are read off the major events the score
+    # counts, the ones "Events" counts (ADR 0021). The event of 80 published only
+    # its top eight, so it is no major event: Ace P's win there is not the best
+    # finish and not a ninth top 8. A best finish reached more than once says how
+    # often. Sol D's Grixis and Storm are level at two events each, and the one
+    # named is the first by name.
+    demo = _built_demo(tmp_path / "app", _standings_snapshot(tmp_path, snapshot_dir))
+    rows = {row[1]: row for row in _standing_cells(_standings_table(demo))}
+
+    assert list(rows) == ["Ace P", "Sol D"]
+    assert rows["Ace P"][4:] == ["8", "8", "2nd \u00d78", "Grixis (8)"]
+    assert rows["Sol D"][4:] == ["5", "0", "20th \u00d75", "Grixis (2)"]
+
+
+def test_the_leaderboard_tab_is_its_lede_the_privacy_line_the_finder_and_one_card(
+    tmp_path, snapshot_dir
+):
+    # Issue #417: in order, and nothing else. The finder is over every pilot on
+    # record, holds six, and starts empty.
+    import gradio as gr
+    from graph7ph.db import open_for_reading
+
+    demo = _built_demo(tmp_path / "app", _standings_snapshot(tmp_path, snapshot_dir))
+    inside = _tab_blocks(demo, "Player leaderboard")
+
+    def at(found) -> int:
+        (index,) = [i for i, block in enumerate(inside) if found(block)]
+        return index
+
+    lede = at(lambda b: isinstance(b, gr.Markdown) and "t-lede" in (b.elem_classes or []))
+    assert inside[lede].value == (
+        "The leading players of the biggest events, and what each has done at them.")
+    privacy = at(lambda b: isinstance(b, gr.HTML)
+                 and "privacy-line" in (b.elem_classes or []))
+    finder = at(lambda b: isinstance(b, gr.Dropdown))
+    head = at(lambda b: isinstance(b, gr.HTML) and "t-result-title" in str(b.value))
+    table = at(lambda b: isinstance(b, gr.HTML) and "class='standings'" in str(b.value))
+    assert lede < privacy < finder < head < table
+    assert _shown(inside[head].value).startswith("Standings How this is measured All 2 ")
+
+    find = inside[finder]
+    assert find.label == "Find players (up to six)"
+    assert find.multiselect and find.max_choices == 6 and not find.value
+    panel = find.parent
+    while not isinstance(panel, gr.Group):
+        panel = panel.parent
+    assert panel.elem_classes == ["control-panel"]
+    pilots = pilot_catalogue(open_for_reading(tmp_path / "app" / "graph"))
+    assert sorted(key for _, key in find.choices) == sorted(key for _, key in pilots)
+
+    # What is on show: the finder's panel and the standings' card. The card that
+    # states a refusal is in the tab and down, and no chart is.
+    assert [(group.elem_classes, group.visible)
+            for group in inside if isinstance(group, gr.Group)] == [
+        (["control-panel"], True), (["insight-card", "standings-card"], True),
+        (["insight-card"], False)]
+    assert not [b for b in inside if isinstance(b, gr.Plot)]
+
+
+def test_a_find_draws_the_players_found_over_the_board_the_app_opened_with(
+    tmp_path, snapshot_dir
+):
+    # Issue #417, on a known record: Ace P and Sol D are ranked, Vet R holds six
+    # major events and one recent of the two, the fixture's own pilot three, and
+    # its other pilot none.
+    demo = _built_demo(tmp_path / "app", _standings_snapshot(tmp_path, snapshot_dir))
+    opened = _standings_table(demo)
+    find = _find_players(demo)
+    board = _standing_rows(opened)
+
+    # Nobody found is the table as it opened, however the finder says so.
+    assert find([]) == find(None) == opened
+    assert "class='found'" not in opened
+
+    table = find(["SolPilotX", "Jordan C", "AmberTealViper", "VetPilotX"])
+    assert _standing_rows(table) == board
+    assert _standing_rows(table, "found") == [
+        "Found",
+        board[1],
+        "\u2013 Jordan C Not ranked yet 3 of 5 major events",
+        "\u2013 Tom S Not ranked yet 0 of 5 major events",
+        "\u2013 Vet R Not ranked yet 1 of 2 in the last twelve months",
+        "All 2",
+    ]
+    assert re.findall(r"<tr class='lit' data-at='(\d+)'", table) == ["1"]
+
+    # Six and no seventh, and a key the record does not hold names nobody.
+    seven = ["SolPilotX", "Jordan C", "AmberTealViper", "VetPilotX", "AcePilotX",
+             "Big0PilotX", "Big1PilotX"]
+    assert len(_standing_rows(find(seven), "found")) == 6 + 2
+    assert find(["nobody-by-this-key"]) == opened
+
+
 def _pilot_page(demo, pilot: str) -> tuple[str, str]:
     """A pilot's head and Finishes card, as the app's own draw hands them over."""
     draw = next(dep.fn for dep in demo.fns.values()
@@ -667,15 +824,11 @@ def test_a_ranked_pilots_page_leads_with_the_rank_and_range_the_leaderboard_tab_
     # Issue #412. The rank and both ends of the bar are the Player leaderboard
     # tab's own row for that pilot: read here off the standings table the built
     # app shows, and off the head the app's own draw hands the page.
-    import gradio as gr
-
     demo = _built_demo(tmp_path / "app", _leaderboard_snapshot(tmp_path, snapshot_dir))
-    (standings,) = [b.value for b in demo.blocks.values()
-                    if isinstance(b, gr.HTML) and "class='standings'" in str(b.value)]
     rows = {
         key: (rank, track) for rank, key, track in re.findall(
-            r"<tr><td[^>]*>(\d+)</td><td>.*?data-key='([^']*)'.*?"
-            r"<span class='rank-track'[^>]*style='([^']*)'", standings)
+            r"<tr[^>]*><td[^>]*>(\d+)</td><td[^>]*>.*?data-key='([^']*)'.*?"
+            r"<span class='rank-track'[^>]*style='([^']*)'", _standings_table(demo))
     }
     # 2nd at eight majors outranks 20th at five, and nobody else is ranked.
     assert {key: rank for key, (rank, _) in rows.items()} == {
@@ -754,10 +907,11 @@ def test_a_pilot_with_one_or_two_events_gets_the_leaderboard_box_alone(
     assert "<div class='caption'>1 event.</div>" in finishes
 
 
-def test_the_leaderboard_is_worked_out_when_the_app_starts_and_not_when_a_pilot_is_drawn(
+def test_the_leaderboard_is_worked_out_when_the_app_starts_and_not_on_a_page_or_a_find(
     tmp_path, snapshot_dir, monkeypatch
 ):
-    # A rank's range is a thousand resamples of the whole field, so it is read once.
+    # A rank's range is a thousand resamples of the whole field, so it is read once:
+    # a pilot's page and a find on the leaderboard (#417) both draw from it.
     from graph7ph import trends
     from graph7ph.app import build_app
     from graph7ph.build import build_graph
@@ -776,6 +930,9 @@ def test_the_leaderboard_is_worked_out_when_the_app_starts_and_not_when_a_pilot_
     assert at_startup
     for pilot in ("AcePilotX", "Jordan C", "SolPilotX"):
         _pilot_page(demo, pilot)
+    find = _find_players(demo)
+    for found in (["AcePilotX"], ["SolPilotX", "Jordan C"], []):
+        find(found)
     assert resampled == at_startup
 
 
@@ -2991,10 +3148,11 @@ def test_the_subject_controls_ship_their_choices_without_the_api_schema(tmp_path
 
     # The opt-out is the narrow one it claims to be: the data pickers, not every
     # control with choices. Since #328 the data pickers are the only dropdowns left
-    # (the six searches), and the small options are chip selectors, which keep
-    # their schema. Were the opt-out silently off, or a switch on more than the
-    # dropdowns, one of the two halves below would fail.
-    assert len(quiet) == 6 and all(b.skip_api for b in quiet)
+    # (the six searches, and since #417 the leaderboard's finder over every pilot),
+    # and the small options are chip selectors, which keep their schema. Were the
+    # opt-out silently off, or a switch on more than the dropdowns, one of the two
+    # halves below would fail.
+    assert len(quiet) == 7 and all(b.skip_api for b in quiet)
     assert documented and not any(b.skip_api for b in documented)
 
     for b in quiet:
@@ -3396,10 +3554,6 @@ def _race_cells(*records, major_events=21, spread=2):
     ]
 
 
-def _race_series(*records, major_events=21, spread=2):
-    return Series(cells=_race_cells(*records, major_events=major_events, spread=spread))
-
-
 def _flat(score, majors=6):
     """One contender's five sample dates, all scored, all the same."""
     return [(score, majors)] * len(_RACE_ENDS)
@@ -3409,36 +3563,150 @@ def _race_names(*pilots):
     return {p: p.title() for p in pilots}
 
 
-def test_the_standings_read_a_score_to_the_precision_that_separates_contenders():
-    # The table writes three decimals because the top of the board is separated by
-    # thousandths: at two, contenders a real gap apart would print as a tie.
-    series = _race_series(
-        ("ace", 0.762, 12, _flat(0.762, 9)),
-        ("rival", 0.761, 9, _flat(0.761, 8)),
+def _did(top8s=0, best=9, times=1, imputed=False, archetype="Grixis", archetype_events=3):
+    """What a contender did at the major events, for a race built by hand."""
+    return AtMajors(top8s, best, times, imputed, archetype, archetype_events)
+
+
+def _standings(*records, rows=100, did=None, names=None, spread=2, **kwargs):
+    """The standings table of a race built by hand, each record as `_race_cells`
+    takes it and each pilot with `_did`'s record at the major events unless ``did``
+    gives another."""
+    standing = {cell.pilot: cell for cell in _race_cells(*records, spread=spread)}
+    return _leaderboard_html(
+        standing, names or {pilot: pilot.title() for pilot in standing},
+        {pilot: _did() for pilot in standing} | (did or {}), rows, **kwargs)
+
+
+def _standing_cells(table: str, body: str = "board") -> list[list[str]]:
+    """What each cell of each row of one body of the standings reads, as text: the
+    board, or the rows ``found`` over it."""
+    opening = {"board": "<tbody>", "found": "<tbody class='found'>"}[body]
+    (inside,) = re.findall(rf"{opening}(.*?)</tbody>", table, re.S)
+    return [[_shown(cell) for cell in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", row, re.S)]
+            for row in re.findall(r"<tr[^>]*>(.*?)</tr>", inside, re.S)]
+
+
+def _standing_rows(table: str, body: str = "board") -> list[str]:
+    """What each row of one body of the standings reads, as text."""
+    return [" ".join(cells) for cells in _standing_cells(table, body)]
+
+
+def test_a_standings_row_reads_its_eight_columns_with_the_score_at_two_decimals():
+    # Issue #417, the owner's pick of 2026-12-14. The score was written to three
+    # decimals so that close ranks would not print as a tie. It is on the app's own
+    # scale now, two decimals as `numfmt.score` writes every other finish, and close
+    # ranks do print as ties, beside the range that says how little parts them.
+    table = _standings(
+        ("ace", 0.787, 17, _flat(0.787, 9)),
+        ("rival", 0.785, 9, _flat(0.785, 8)),
+        did={"ace": _did(top8s=7, best=1, archetype="Esper", archetype_events=5),
+             "rival": _did(top8s=2, best=3, times=2, archetype="Lands",
+                           archetype_events=4)},
     )
 
-    table = _leaderboard_html(series, _race_names("ace", "rival"), rows=50)
+    assert _standing_rows(table) == [
+        # A field of two: either rank could be the other.
+        "1 Ace 0.79 1\u20132 17 7 1st Esper (5)",
+        "2 Rival 0.79 1\u20132 9 2 3rd \u00d72 Lands (4)",
+    ]
+    assert "0.787" not in table and "0.785" not in table
 
-    assert ">0.762<" in table and ">0.761<" in table
 
-
-def test_the_leaderboard_lists_the_standings_and_ties_no_row_to_a_line():
-    # The table carries the standings down to its cap, so a reader can see how close
-    # one rank is to the next. Its first rows were dotted in a hue each, the hue of
-    # that pilot's line on the "Score over time" chart; the chart is gone (#396), and
-    # a dot with no line to find means nothing, so no row carries one.
-    series = _race_series(*[
+def test_the_standings_list_the_top_of_the_board_and_never_the_field():
+    # The owner's ruling of 2026-12-14 (#417): "I dont think i want all 169 players
+    # because then it can become toxic (people pointing to the last players)". The
+    # table is the first rows of the standing order, and a player past the cut is
+    # not in the markup at all, hidden or otherwise. No row is tied to a line of a
+    # chart: the chart is gone (#396), and a hue with no line to find names nothing.
+    table = _standings(*[
         (f"p{i}", 0.9 - i / 100, 20 - i, _flat(0.7)) for i in range(12)
-    ])
-    table = _leaderboard_html(series, {f"p{i}": f"Pilot {i}" for i in range(12)}, rows=5)
+    ], rows=5, names={f"p{i}": f"Pilot {i}" for i in range(12)})
 
-    assert table.count("<tr") == 6  # a header row and five standings
-    assert "Pilot 0" in table and "Pilot 4" in table
-    assert "Pilot 5" not in table  # capped, not the whole field
-    # Rank, score and the major events the score rests on, all on the leading row.
-    assert "0.900" in table and ">20<" in table
+    assert [row.split()[:3] for row in _standing_rows(table)] == [
+        [str(i + 1), "Pilot", str(i)] for i in range(5)]
+    assert "Pilot 5" not in table and "p5" not in table
     assert "swatch" not in table
     assert not [hue for hue in palette.CATEGORICAL if hue in table]
+
+
+def test_a_ranked_player_found_is_a_row_of_their_own_and_lit_where_listed():
+    # Issue #417: the board is its top, so a player is found by name. A ranked
+    # player found is a row under "Found", above the board, with the eight values
+    # their row in the board has, and that row is lit where the board lists them.
+    # They are shown alone: nobody a place above or below them is added, since
+    # near the foot that would name the last players.
+    records = [(f"p{i}", 0.9 - i / 100, 20 - i, _flat(0.7)) for i in range(12)]
+    names = {f"p{i}": f"Pilot {i}" for i in range(12)}
+    plain = _standings(*records, rows=5, names=names)
+    table = _standings(*records, rows=5, names=names, found=["p2", "p9"])
+
+    board = _standing_rows(plain)
+    assert _standing_rows(table) == board
+    assert _standing_rows(table, "found") == [
+        "Found",
+        board[2],
+        # Past the cut: here, and in no other row.
+        "10 Pilot 9 0.81 8\u201312 11 0 9th Grixis (3)",
+        "Top 5",
+    ]
+    assert re.findall(r"<tr class='lit' data-at='(\d+)'", table) == ["2"]
+    assert table.count("Pilot 9") == 1
+    assert "Pilot 8" not in table and "Pilot 10" not in table
+
+    # With nobody found there is no block, no heading over the board and no lit row.
+    assert "class='found'" not in plain and "Top 5" not in plain
+    assert "class='lit'" not in plain
+    # A field the table holds whole is headed as its caption counts it, and a field
+    # of exactly the table's size is held whole.
+    for rows in (100, 12):
+        whole = _standings(*records, rows=rows, names=names, found=["p2"])
+        assert _standing_rows(whole, "found")[-1] == "All 12"
+
+
+def test_a_best_finish_the_project_worked_out_wears_the_mark_and_the_table_says_what_it_means():
+    # Issue #417: a best finish the project decided wears the app's mark, and the
+    # line that says what the mark means is under the table only while a mark is on
+    # screen. A marked finish past the cut is not on screen until its player is found.
+    records = [(f"p{i}", 0.9 - i / 100, 20 - i, _flat(0.7)) for i in range(6)]
+    legend = f"<div class='facts-note'>{_IMPUTED_LEGEND}.</div>"
+    marked = f"3rd{numfmt.IMPUTED_MARK}"
+
+    def drawn(pilot=None, **kwargs):
+        did = {pilot: _did(best=3, imputed=True)} if pilot else None
+        return _standings(*records, rows=3, did=did, **kwargs)
+
+    plain = drawn()
+    assert numfmt.IMPUTED_MARK not in plain and "facts-note" not in plain
+    listed = drawn("p1")
+    assert _standing_cells(listed)[1][6] == marked and listed.count(legend) == 1
+    past = drawn("p5")
+    assert numfmt.IMPUTED_MARK not in past and "facts-note" not in past
+    found = drawn("p5", found=["p5"])
+    assert _standing_cells(found, "found")[1][6] == marked and found.count(legend) == 1
+
+
+def test_a_pilot_found_who_is_not_ranked_reads_what_they_hold_of_what_the_board_asks():
+    # A pilot the leaderboard does not rank has no place to show, so their row says
+    # what the board asks and how much of it they hold, as their own page does
+    # (#412): a pip for each major event of the five, and once they hold five, how
+    # many of the two recent ones.
+    table = _standings(
+        ("p", 0.8, 9, _flat(0.7)), ("q", 0.7, 9, _flat(0.6)),
+        names={"p": "P", "q": "Q", "new": "Nova N", "mid": "Mid M", "vet": "Vet V"},
+        found=["new", "mid", "vet"], held={"mid": (3, 0), "vet": (6, 1)},
+    )
+
+    assert _standing_rows(table, "found") == [
+        "Found",
+        "\u2013 Nova N Not ranked yet 0 of 5 major events",
+        "\u2013 Mid M Not ranked yet 3 of 5 major events",
+        "\u2013 Vet V Not ranked yet 1 of 2 in the last twelve months",
+        "All 2",
+    ]
+    (found,) = re.findall(r"<tbody class='found'>(.*?)</tbody>", table, re.S)
+    assert [row.count("class='pip on'") for row in found.split("</tr>")[1:4]] == [0, 3, 5]
+    assert len(re.findall(r"class='pip(?: on)?'", found)) == 15
 
 
 def test_the_race_faq_says_the_majors_cut_is_unique_to_this_view():
@@ -3454,6 +3722,34 @@ def test_the_race_faq_says_the_majors_cut_is_unique_to_this_view():
 
     assert "only view here that drops events for being small" in answer
     assert "different questions" in answer
+
+
+def test_the_leaderboard_faq_reads_the_table_the_tab_draws():
+    # Issue #417. The entry on how the board is scored gains what the four columns
+    # under "At major events" count, and how the score is written. The entry on how
+    # settled the order is described a "Rank CI" column and "three-decimal scores",
+    # and the table has neither: it says what "Could be" and the bar are, that the
+    # table is the top of the board, and how anyone else is found.
+    answers = {eid: a for eid, _, _, a in _FAQ_ENTRIES}
+    scored, settled = answers["faq-race"], answers["faq-race-certainty"]
+
+    assert 'under "At major events"' in scored
+    for column in ("Events", "Top 8s", "Best finish", "Most-played archetype"):
+        assert f'"{column}"' in scored, column
+    assert "written to two decimals" in scored
+    # The two surfaces count top 8s over different events, and the entry says so.
+    assert "A pilot's own page counts every event" in scored
+
+    assert '"Could be"' in settled and "Rank CI" not in settled
+    assert "with a tick at the pilot's own rank" in settled
+    assert f"lists the top {_LEADERBOARD_ROWS}" in settled
+    assert '"Find players"' in settled
+    assert f"of the {_words(MIN_CAREER_MAJORS)} it takes" in settled
+    assert "900 of those thousand" in settled
+
+    # And no answer writes the score to three decimals or names the old column.
+    for eid, answer in answers.items():
+        assert not re.search(r"three[- ]decimal|Rank CI", answer), eid
 
 
 def test_nothing_on_the_leaderboard_describes_the_chart_it_no_longer_draws(
@@ -3479,7 +3775,7 @@ def test_nothing_on_the_leaderboard_describes_the_chart_it_no_longer_draws(
     (lede,) = [b.value for b in _tab_blocks(_built_demo(tmp_path, snapshot_dir),
                                             "Player leaderboard")
                if isinstance(b, gr.Markdown) and "t-lede" in (b.elem_classes or [])]
-    assert lede == "Who the leading pilots are, and how settled each rank is."
+    assert not re.search(r"rose|fell|took to say", lede)
 
 
 def test_the_bracket_only_rule_is_defined_once_and_pointed_at():
@@ -3791,6 +4087,7 @@ def test_no_corpus_figure_is_typed_into_the_faq_templates():
         "64",  # the majors cut
         "8",  # the "Top 8s" box, by its name
         "900",  # the band of a thousand resamples
+        str(_LEADERBOARD_ROWS),  # the standings' display cut
         "92",  # the privacy note's contact handle
         f"{GEM_TOP_CUT:.0%}"[:-1], f"{MAX_GEM_SHARE:.0%}"[:-1],
         f"{MAX_GEM_LUCK:.0%}"[:-1], str(MIN_GEM_DECKS), str(MIN_GEM_SLICE),
@@ -3882,24 +4179,25 @@ def test_the_bounded_event_the_answers_describe_is_still_the_only_one(live_graph
 
 
 def test_every_leaderboard_row_qualifies_its_rank_with_the_interval_behind_it():
-    # The column that stops the table overclaiming (ADR 0017). A score printed to three
-    # decimals over a median eight majors reads as a settled order and is not one, so
-    # every row carries the range its rank actually landed in across resamples, beside
-    # the rank rather than in a footnote: rank 4 that could be 17 is a different claim
-    # from rank 4, and the reader has to see the two together to make it.
-    series = _race_series(*[
+    # The column that stops the table overclaiming (ADR 0017). A rank over a median
+    # eight majors reads as a settled order and is not one, so every row carries the
+    # range its rank actually landed in across resamples, beside the rank rather
+    # than in a footnote: rank 4 that could be 17 is a different claim from rank 4,
+    # and the reader has to see the two together to make it. The column was headed
+    # "Rank CI", which named an interval to a reader who had to look the letters up.
+    # It says what the range is now: where the rank could be (#417).
+    table = _standings(*[
         (f"p{i}", 0.9 - i / 100, 10, _flat(0.7)) for i in range(12)
     ], spread=3)
-    table = _leaderboard_html(series, {f"p{i}": f"Pilot {i}" for i in range(12)},
-                              rows=12)
 
-    assert "Rank CI" in table
+    assert ">Could be</span>" in table
+    assert "Rank CI" not in table
     # Rank 1's interval is clamped at the top of the field, rank 5's reaches both ways.
-    assert "1&ndash;4" in table
-    assert "2&ndash;8" in table
+    said = [row.split()[3] for row in _standing_rows(table)]
+    assert said[0] == "1\u20134" and said[4] == "2\u20138"
     # One interval per standing row, never fewer: a row without one is a rank presented
     # as a fact.
-    assert table.count("class='num quiet'") == 2 * (1 + 12)  # the rank, and its range
+    assert len(said) == 12 and all(re.fullmatch(r"\d+\u2013\d+", one) for one in said)
 
 
 def test_every_leaderboard_row_draws_the_rank_range_it_states_on_one_scale():
@@ -3909,11 +4207,9 @@ def test_every_leaderboard_row_draws_the_rank_range_it_states_on_one_scale():
     # placed by the same two ranks the row states. Every bar is on one scale, first
     # place to last of the whole field, not of the rows the table happens to show, so
     # two rows' bars can be compared.
-    series = _race_series(*[
+    table = _standings(*[
         (f"p{i}", 0.9 - i / 100, 10, _flat(0.7)) for i in range(12)
-    ], spread=3)
-    table = _leaderboard_html(series, {f"p{i}": f"Pilot {i}" for i in range(12)},
-                              rows=5)
+    ], spread=3, rows=5)
 
     drawn = [(int(low), int(high))
              for low, high in re.findall(r"--low:(\d+);--high:(\d+)", table)]
@@ -3934,21 +4230,26 @@ def test_every_leaderboard_row_draws_the_rank_range_it_states_on_one_scale():
 
 
 def test_a_leaderboard_name_carrying_markup_is_escaped():
-    # Pilot display names come from the source, so they are free text on a surface the
-    # app builds as raw HTML.
-    series = _race_series(("p", 0.8, 9, _flat(0.7)))
-    table = _leaderboard_html(series, {"p": "<b>Ada</b>"}, _LEADERBOARD_ROWS)
+    # Pilot display names come from the source, and so do archetype names: free text
+    # on a surface the app builds as raw HTML.
+    table = _standings(("p", 0.8, 9, _flat(0.7)), names={"p": "<b>Ada</b>"},
+                       did={"p": _did(archetype="<i>Lands</i>")})
 
-    assert "<b>Ada</b>" not in table
-    assert "&lt;b&gt;Ada&lt;/b&gt;" in table
+    assert "<b>Ada</b>" not in table and "<i>Lands</i>" not in table
+    assert "&lt;b&gt;Ada&lt;/b&gt;" in table and "&lt;i&gt;Lands&lt;/i&gt;" in table
+    # Nor in what a column is sorted by, which is an attribute.
+    assert "data-v='&lt;b&gt;ada&lt;/b&gt;'" in table
 
 
 def test_every_class_the_leaderboard_emits_is_one_the_stylesheet_draws():
     # The table is raw markup the app builds, so nothing in the theme forces it to be
     # styled: a class named here and nowhere in the stylesheet renders as an unstyled
     # browser default table on a dark card.
-    series = _race_series(("p", 0.8, 9, _flat(0.7)), ("q", 0.7, 9, _flat(0.6)))
-    table = _leaderboard_html(series, {"p": "P", "q": "Q"}, _LEADERBOARD_ROWS)
+    # Every kind of row the table draws: listed, found, lit, and not ranked.
+    table = _standings(
+        ("p", 0.8, 9, _flat(0.7)), ("q", 0.7, 9, _flat(0.6)),
+        names={"p": "P", "q": "Q", "r": "R"},
+        did={"p": _did(times=2, imputed=True)}, found=["q", "r"], held={"r": (3, 1)})
     css = theme.build_css()
 
     classes = set(re.findall(r"class='([^']+)'", table))
@@ -3974,11 +4275,12 @@ def test_the_race_is_its_own_tab_after_pilots_drawn_on_open(tmp_path, snapshot_d
     (note,) = [b for b in race_tab
                if isinstance(b, gr.Markdown) and b.value and "major events" in b.value]
     assert note.value == "No pilot has enough major events to rank here yet."
-    # The refusal is all the tab shows there, in a card of its own: the standings'
-    # card is not shown, and the tab holds no chart, drawn or waiting (#396 took out
+    # The refusal is all the tab shows there, in a card of its own: the finder and
+    # the standings' card are not shown (#417: with nobody ranked there is no board
+    # to be found on), and the tab holds no chart, drawn or waiting (#396 took out
     # "Score over time", whose card the refusal used to sit in).
     assert [card.visible for card in race_tab if isinstance(card, gr.Group)] == [
-        False, True]
+        False, False, True]
     assert note.parent.visible
     assert not [b for b in race_tab if isinstance(b, gr.Plot)]
 
@@ -4003,10 +4305,9 @@ def test_the_race_tab_draws_its_standings_and_no_chart_over_the_real_record(tmp_
 
     # Found by the standings' own wrapper, not by the shared table class: the gem
     # table wears that class too and is drawn at build time since #184.
-    (table,) = [b.value for b in demo.blocks.values()
-                if isinstance(b, gr.HTML) and "class='standings'" in (b.value or "")]
+    table = _standings_table(demo)
     # Capped at the display cut, and on this tab.
-    assert table.count("<tr") == _LEADERBOARD_ROWS + 1
+    assert len(_standing_rows(table)) == _LEADERBOARD_ROWS == 100
     race_tab = _tab_blocks(demo, "Player leaderboard")
     assert [b for b in race_tab if isinstance(b, gr.HTML) and b.value == table]
 
@@ -4024,23 +4325,129 @@ def test_the_race_tab_draws_its_standings_and_no_chart_over_the_real_record(tmp_
     assert notes == []
 
 
-def test_the_standings_caption_states_what_the_table_actually_holds():
-    # The table is capped, so its caption cannot claim to hold every contender; and on a
-    # field smaller than the cap nothing is cut, so it must not claim a top-50 ranking it
-    # never applied. The same two readings `_landscape_caption` keeps apart. Then it says
-    # what the interval column's numbers are, since a range with no confidence attached
-    # is not one.
-    big = _race_series(*[(f"p{i}", 0.9 - i / 100, 9, _flat(0.7)) for i in range(12)])
-    small = _race_series(*[(f"p{i}", 0.9 - i / 100, 9, _flat(0.7)) for i in range(3)])
+def _pilot_keys(markup: str) -> list[str]:
+    """The pilots a piece of markup names as the way to their page, by key."""
+    return re.findall(r"data-opens='pilot' data-key='([^']*)'", html.unescape(markup))
 
-    assert _standings_caption(big, rows=5).startswith("top 5 of 12 contenders, best first")
-    assert _standings_caption(small, rows=5).startswith("all 3 contenders, best first")
-    assert f"{RACE_INTERVAL:.0%} of a thousand redraws" in _standings_caption(big, rows=5)
-    # Named exactly as the column header it explains, so the two read as one thing.
-    assert "Rank CI" in _standings_caption(big, rows=5)
-    # And it reads the drawing as well as the numbers (the maintainer's look, #336: the
-    # bar alone was "not intuitive"): which mark is the rank, and what the bar is.
-    assert "the tick is a pilot's rank, and the bar" in _standings_caption(big, rows=5)
+
+def test_each_standings_row_is_the_leaderboards_own_cell_on_the_real_record(tmp_path):
+    # Issue #417, on the real record and skipped where it is absent or built from
+    # other sources, as `live_graph` is. The table is the first hundred of the
+    # leaderboard the tool returns, in its order, and each row's rank, score, range
+    # and major events are that pilot's own cell of it. The last four columns are
+    # held against the graph's raw rows, read here and not through the record query
+    # the app builds them from.
+    import gradio as gr
+    from graph7ph.app import build_app
+    from graph7ph.db import artifact_path, database_path, open_for_reading, rows
+    from graph7ph.provenance import staleness
+    from graph7ph.query import _ordinal
+    from graph7ph.trends import major_events, player_leaderboard
+
+    artifact = artifact_path()
+    if not database_path(artifact).exists():
+        pytest.skip(f"no graph artifact at {artifact}; build one with `graph7ph build`")
+    if staleness(artifact):
+        pytest.skip(f"cannot grade the real record: {staleness(artifact)}")
+    conn = open_for_reading(artifact)
+    cells = list({cell.pilot: cell for cell in player_leaderboard(conn).cells}.values())
+    assert len(cells) > 100
+    majors = major_events(conn)
+    at_majors: dict[str, dict[str, list]] = {}
+    for pilot, event, place, archetype in rows(conn.execute(
+        """MATCH (p:Pilot)<-[:PILOTED_BY]-(d:Deck)-[:PLAYED_AT]->(e:Event)
+           WHERE d.placement IS NOT NULL
+           OPTIONAL MATCH (d)-[:HAS_ARCHETYPE {isPrimary: true}]->(a:Archetype)
+           RETURN p.pilot, e.event, d.placement, a.name"""
+    )):
+        if event in majors:
+            at_majors.setdefault(pilot, {}).setdefault(event, []).append((place, archetype))
+
+    def expected(cell) -> list[str]:
+        events = at_majors[cell.pilot]
+        places = sorted(min(place for place, _ in decks) for decks in events.values())
+        times = places.count(places[0])
+        played = Counter(name for decks in events.values()
+                         for name in {name for _, name in decks if name})
+        most = max(played.values())
+        name = sorted(name for name, count in played.items() if count == most)[0]
+        return [
+            str(cell.rank), None, f"{cell.score:.2f}",
+            f"{cell.rank_low}\u2013{cell.rank_high}", str(cell.majors),
+            str(sum(place <= 8 for place in places)),
+            _ordinal(places[0]) + (f" \u00d7{times}" if times > 1 else ""),
+            f"{name} ({most})",
+        ]
+
+    def held_to_the_cells(drawn: list[list[str]], listed: list) -> None:
+        assert len(drawn) == len(listed)
+        for row, cell in zip(drawn, listed):
+            want = expected(cell)
+            assert row[:1] + row[2:] == want[:1] + want[2:], cell.rank
+            # The events the columns count are the ones the score does.
+            assert len(at_majors[cell.pilot]) == cell.majors, cell.rank
+
+    demo = build_app(artifact)
+    table = _standings_table(demo)
+    assert _pilot_keys(table) == [cell.pilot for cell in cells[:100]]
+    held_to_the_cells(_standing_cells(table), cells[:100])
+    # The bar is drawn from the two ranks the row states, and the tick from its rank.
+    assert re.findall(r"--low:(\d+);--high:(\d+);--rank:(\d+)", table) == [
+        (str(cell.rank_low), str(cell.rank_high), str(cell.rank)) for cell in cells[:100]]
+    assert re.findall(r"--places:(\d+)", table) == [str(len(cells))]
+
+    # The head counts what the table and the record hold.
+    (head,) = [_shown(b.value) for b in _tab_blocks(demo, "Player leaderboard")
+               if isinstance(b, gr.HTML) and "t-result-title" in str(b.value)]
+    pilots = len(pilot_catalogue(conn))
+    assert f"The top 100 of {len(cells)} ranked players." in head
+    assert f"{len(cells)} players are ranked: five major events or more" in head
+    assert f"{pilots - len(cells):,} other pilots are not ranked yet." in head
+
+    # Nobody past the cut is in the page as it opens, in this tab or any block.
+    past = {cell.pilot for cell in cells[100:]}
+    opened = [str(b.value) for b in demo.blocks.values() if isinstance(b, gr.HTML)]
+    assert not past & {key for markup in opened for key in _pilot_keys(markup)}
+
+    # Found, a player past the cut is the one row added, with their own cell's
+    # values, and the board under it is unchanged.
+    find = _find_players(demo)
+    one = cells[len(cells) - 20]
+    found = find([one.pilot])
+    assert _standing_rows(found) == _standing_rows(table)
+    assert past & set(_pilot_keys(found)) == {one.pilot}
+    heading, row, over = _standing_cells(found, "found")
+    assert (heading, over) == (["Found"], ["Top 100"])
+    held_to_the_cells([row], [one])
+    assert "class='lit'" not in found
+    # And one inside it is lit where the board lists them.
+    inside = find([cells[11].pilot])
+    assert re.findall(r"<tr class='lit' data-at='(\d+)'", inside) == ["11"]
+    assert _standing_cells(inside, "found")[1] == _standing_cells(table)[11]
+
+
+def test_the_standings_head_states_what_the_table_holds_and_who_is_ranked():
+    # The table is capped, so its head cannot claim to hold every ranked player; and
+    # on a field smaller than the cap nothing is cut, so it must not claim a top 100
+    # it never applied. Then what the drawing is, and the one reading of it the page
+    # asks for. A second caption, set back, says who is ranked at all, what a major
+    # event is, and how many pilots are not on the board (#417): every number in it
+    # is the record's or a constant of `trends`.
+    big = _shown(_standings_head(ranked=12, rows=5, pilots=40))
+    small = _shown(_standings_head(ranked=3, rows=5, pilots=40))
+
+    assert big == (
+        "Standings How this is measured "
+        "The top 5 of 12 ranked players. The tick is a player's rank and the bar is "
+        "where it could sit, so read the leading group as a group, not as a 1-2-3. "
+        "12 players are ranked: five major events or more, two of them in the last "
+        "twelve months. A major event has a field over 64 and published its "
+        "standings. 28 other pilots are not ranked yet.")
+    assert "All 3 ranked players. The tick is a player's rank" in small
+    assert "The top" not in small
+    # The way to how the score and the range are worked out, at the title's end.
+    assert ("<a class='measured' href='#faq-race'>How this is measured</a>"
+            in _standings_head(ranked=12, rows=5, pilots=40))
 
 
 # --- Typing a full name and pressing Enter selects that name (issue #326) ---
@@ -4315,20 +4722,24 @@ def test_a_gem_and_the_archetype_it_was_found_in_are_each_the_way_to_a_page():
 
 
 def test_every_pilot_in_the_standings_is_the_way_to_their_page():
-    # The 50 standings rows held no clickable name: from the board to a pilot's page
+    # The standings rows held no clickable name: from the board to a pilot's page
     # was a tab and a typed name. The name is the link, by the pilot's key, and all
     # its cell holds since #396 (a swatch stood before it, for the line on a chart
     # that is gone).
-    series = _race_series(
-        ("ace", 0.762, 12, _flat(0.762, 9)),
-        ("rival", 0.761, 9, _flat(0.761, 8)),
-    )
     names = _race_names("ace", "rival")
 
-    table = _leaderboard_html(series, names, rows=50, pages=Pages(pilots=names))
+    table = _standings(
+        ("ace", 0.762, 12, _flat(0.762, 9)),
+        ("rival", 0.761, 9, _flat(0.761, 8)),
+        names=names, pages=Pages(pilots=names, archetypes={"grixis": "Grixis"}),
+        did={"rival": _did(archetype="Storm")},
+    )
 
-    assert _opened(table) == [("pilot", "ace", "Ace"), ("pilot", "rival", "Rival")]
-    assert table.count("<td><a href='#' data-opens='pilot'") == 2
+    # Each name, and after it the archetype where that has a page (#417): Storm
+    # has none here, and stays text in the ink that says so.
+    assert _opened(table) == [("pilot", "ace", "Ace"), ("archetype", "grixis", "Grixis"),
+                              ("pilot", "rival", "Rival")]
+    assert "<span class='no-page'>Storm</span>" in table
 
 
 def test_a_clicked_name_sets_its_own_tabs_picker_and_nothing_elses():
@@ -4377,6 +4788,8 @@ def test_each_chart_is_headed_with_the_way_to_how_it_is_measured():
         "Adoption over time": "faq-adoption",
         "Finishes": "faq-pilot-page",
         "Head-to-head timeline": "faq-head-to-head",
+        # No chart, and the one table whose numbers take an entry to explain (#417).
+        "Standings": "faq-race",
     }
     entries = {eid for eid, *_ in _FAQ_ENTRIES}
 
@@ -4388,5 +4801,5 @@ def test_each_chart_is_headed_with_the_way_to_how_it_is_measured():
         assert f"<div class='t-result-title'>{title}</div>" in heading
         assert heading.index("measured") < heading.index("class='caption'")
 
-    # A heading over what is no chart takes no link: the standings are a table.
-    assert "measured" not in _chart_heading("Standings", "The top 50")
+    # A heading with no entry of its own takes no link.
+    assert "measured" not in _chart_heading("Colour key", "x")

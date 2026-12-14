@@ -15,6 +15,8 @@ import pytest
 
 from graph7ph import numfmt
 from graph7ph.app import (
+    AtMajors,
+    _at_majors,
     Pages,
     _archetype_card,
     _archetype_pair_tiles,
@@ -87,6 +89,48 @@ def _deck(**changed) -> PilotDeck:
                 placement=3, placement_imputed=None, field_size=24,
                 field_imputed=None, deck_id="d1")
     return PilotDeck(**{**base, **changed})
+
+
+def test_what_a_pilot_did_at_the_major_events_counts_an_event_once_at_the_better_place():
+    # Issue #417: the standings' Top 8s, Best finish and Most-played archetype. On
+    # a record written by hand, since the build never hands one pilot two decks at
+    # one event (ADR 0004) and the rule has to hold if a record ever does.
+    majors = frozenset({"MajA", "MajB", "MajC", "MajD", "MajE"})
+    record = [
+        # Two decks at one major: one event, a top 8, at 3rd. The 12th is no
+        # second event, and the two Lands decks are Lands at one event.
+        _deck(event="MajA", placement=3, archetype="Lands", deck_id="a1"),
+        _deck(event="MajA", placement=12, archetype="Lands", deck_id="a2"),
+        # 3rd again, so the best finish was reached at two events.
+        _deck(event="MajB", placement=3, deck_id="b"),
+        # 8th is a top 8 and 9th is not.
+        _deck(event="MajC", placement=8, deck_id="c"),
+        _deck(event="MajE", placement=9, archetype="Bots", deck_id="f"),
+        # A deck with no finish is not among the events the score counts.
+        _deck(event="MajD", placement=None, archetype="Bots", deck_id="d"),
+        # A win, at an event that is no major event: not counted here at all.
+        _deck(event="Local", placement=1, archetype="Bots", deck_id="e"),
+    ]
+
+    # Storm at two events. Lands by decks would be level with it and first by
+    # name, and Bots with the two decks that do not count would be at three.
+    assert _at_majors(record, majors) == AtMajors(
+        top8s=3, best=3, times=2, imputed=False, archetype="Storm", archetype_events=2)
+
+    # The mark is the best finish's when every finish at that place is one the
+    # project worked out, and not when one of them is the source's own.
+    ours = [_deck(event="MajA", placement=3, placement_imputed="cut", deck_id="a"),
+            _deck(event="MajB", placement=3, placement_imputed="cut", deck_id="b")]
+    assert _at_majors(ours, majors).imputed
+    assert not _at_majors(ours[:1] + [_deck(event="MajB", placement=3, deck_id="b")],
+                          majors).imputed
+    # Level archetypes: the first by name, whatever order the record is in.
+    level = [_deck(event="MajA", archetype="Storm", deck_id="a"),
+             _deck(event="MajB", archetype="Grixis", deck_id="b")]
+    assert _at_majors(level, majors).archetype == "Grixis"
+    assert _at_majors(level[::-1], majors).archetype == "Grixis"
+    # A record with no archetype at a major event names none.
+    assert _at_majors([_deck(event="MajA", archetype=None)], majors).archetype is None
 
 
 def _table_rows(markup: str) -> list[list[str]]:
