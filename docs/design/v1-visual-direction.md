@@ -342,6 +342,10 @@ node scripts/validate_palette.js "#3987e5,#d95926,#199e70,#c98500,#d55181,#00830
   no control that varies its entity set at all.
   _Amended 2026-12-14 (#396): the player leaderboard chart is gone. See "The
   leaderboard (#336)"._
+- _Added 2026-12-14 (#419):_ **one hue in three steps, for a second level on one
+  card.** The Specialisation card draws a pilot's archetypes in the palette's first
+  five hues and their broad classes in three steps of its violet
+  (`palette.CLASS_STEPS`). See "A pilot's Specialisation card (#419)".
 
 ## 6. Charts
 
@@ -540,6 +544,11 @@ there; the head-to-head row is unchanged. See "A pilot's Finishes card (#411)"._
 _Amended 2026-12-14 (#412): Pilot overview opens with a player card in the page
 head, over the Finishes card and archetype affinity. See "A pilot's player card
 (#412)"._
+
+_Amended 2026-12-14 (#419): archetype affinity is no longer drawn. Pilot overview is
+the player card, the Finishes card and, for a pilot with an archetype at three or
+more events, a Specialisation card under it. See "A pilot's Specialisation card
+(#419)"._
 
 - **Two archetype tabs, two reader questions.** Meta and Archetypes (#145) are both
   about archetypes, so each states the question that is its own: Meta answers "who is
@@ -804,6 +813,9 @@ and its on-surface methodology blocks.
   _Amended 2026-12-14 (#417): the Standings card carries two captions. The first
   is the claim. The second, set back under it, says who is ranked at all and what
   a major event is, which #396 left without a home on the tab._
+  _Amended 2026-12-14 (#419): the Specialisation card carries two lines too. The
+  first is the answer ("37 of 61 events on Storm."). The second, set back under it,
+  counts how wide the record is ("8 archetypes in 5 broad classes.")._
 - **A control's scope is stated once** (#156), on whichever side reads more
   naturally, never from both. The Archetypes year says "Landscape only"; the
   timeline's caption says "every year in the data". Neither repeats the other.
@@ -1023,7 +1035,9 @@ head's caption (§12) and "subject once" (§14).
   three series the chart draws, so a card's rows sum to its tile.
 - **A tile is read off the picture under it.** A pilot's events, archetypes and
   most-played archetype are counted off the neighbourhood and affinity graphs' own
-  nodes, from the one query result the page also draws. The best finish is read off
+  nodes, from the one query result the page also draws (_until 2026-12-14: a pilot's
+  page draws no graph since #419, and its boxes are counted off the record, #412_).
+  The best finish is read off
   the record, which holds a place as a number where the graph holds it as a label. A
   card's tiles are the usage graph's card and archetype nodes and the adoption
   chart's last two points, and a board filter scopes them as it scopes both pictures.
@@ -1071,6 +1085,10 @@ head's caption (§12) and "subject once" (§14).
   its columns need, and it scrolls sideways in a box of its own that ends at the
   card's inside edge. The page never scrolls sideways. It is built apart from the
   shared table, in its styles._
+  _Amended 2026-12-14 (#419): a second table is built apart in those styles, the
+  Specialisation card's, since its rows answer a pointer. It fits its card at every
+  width: five columns at 390px, the numbers in set widths and the name taking the
+  rest._
 - **Not built: a sticky header and sortable columns.** Neither came cheap. Measured
   with the header set sticky, it scrolled away with its table (400px above the window
   after a 400px scroll): ten of the wrappers Gradio puts round a card clip their
@@ -1143,7 +1161,8 @@ The prototype is kept as the tag `archive/prototype-330-graph-side-panel`.
   ten decks, with the whole record still the last table on the page (_until
   2026-12-14 (#411), when a pilot's own page stopped drawing that graph_). A
   head-to-head: the events both played, with each pilot's finish. An affinity
-  graph: every archetype played, by events. A card's usage: the ten archetypes
+  graph: every archetype played, by events (_until 2026-12-14 (#419), when that
+  graph went: the Specialisation card's table lists them_). A card's usage: the ten archetypes
   running it most, with the full table still under the plots. Co-occurrence: every
   card the graph draws, with its rate, which was a card of its own under the plots
   and is no longer drawn there. The gem view: the gem table.
@@ -1402,7 +1421,8 @@ after.
   archetype alone, whatever it was last compared with.
 - **Where a name is a link.** Pilots in the standings. The card and the archetype in
   the gems table. The archetype in a pilot's record, in the latest decks beside the
-  neighbourhood, in the archetypes played beside the affinity graph, and in both of
+  neighbourhood, in the archetypes played beside the affinity graph (_the
+  Specialisation card's table since 2026-12-14, #419_), and in both of
   a card's archetype lists. The card in the played-with list. In a clicked node's
   details: the node's own name, a deck's pilot and archetype, and the archetype a
   gem was found in.
@@ -1433,6 +1453,9 @@ after.
   It is the privacy line's jump, and one script now answers both. The standings are
   a table and carry none; the graphs carry none, though four have an entry
   (affinity, usage, co-occurrence, gems), since the ticket asks it of charts.
+  _Amended 2026-12-14 (#419): the affinity entry is rewritten for the
+  Specialisation card under the id it had (`faq-affinity`), and that card carries
+  the link, as the Finishes card does._
 - **The accent is a link's, everywhere now.** A card's subtitle was in the accent
   on Metagame, Hidden gems and the leaderboard: the standings' caption
   sat in orange over a table of names that are now orange links. Inside a card both
@@ -1861,6 +1884,8 @@ record at 390, 1440 and 1920px, before (main at `71b13b9`) and after, for pilots
   how they finished. The Finishes card says it once, and a pilot's page is the name,
   that card and archetype affinity. The page of the longest record is 1,863px
   tall at 1440px, from 5,078px, and 2,602px at 390px, from 7,124px.
+  _Amended 2026-12-14 (#419): archetype affinity is gone, and the Specialisation
+  card is under this one for a pilot with an archetype at three or more events._
 - **The first line is the count and the average.** "33 events. Finishes ahead of 59%
   of the field on average.", the figure worked out as the performance caption worked
   it out (ADR 0021), or "2 events." for a pilot with no year to average. It states
@@ -1872,7 +1897,9 @@ record at 390, 1440 and 1920px, before (main at `71b13b9`) and after, for pilots
   marked as the pair timeline marks them (#335). A deck with no finish on record has
   a row of its own under the axis and is never drawn at a height (ADR 0024). The five
   most-played archetypes take the chart hues and the rest the neutral ink, and the
-  key counts each.
+  key counts each. _Amended 2026-12-14 (#419): where the Specialisation card is
+  under this one the key names the five and "3 other archetypes" and counts
+  nothing, since that card's table does. "Major event (19)" keeps its count._
 - **The plot fills its side of the card at any number of events** (the maintainer's
   look of 2026-12-13). Capped by its dots, four events sat in a third of the box.
 - **A dot is a button, and the panel beside the plot answers it.** "Selected" states
@@ -1923,9 +1950,14 @@ note of it.
   37 events", and ", level with 3 others" where others are, the first by name of
   those so that it never moves between runs. With one or two events the
   leaderboard's box stands alone, 34rem wide at most.
+  _Amended 2026-12-14 (#419): three boxes where the Specialisation card is on the
+  page, which says the most-played archetype with the counts behind it. A pilot
+  with a chart and no such card (205 of the 588) keeps the four._
 - **Five across, the leaderboard's box wider** (1.7 to 1). At 1100px and under it
   takes a row of its own over the four, and at 640px and under the four go two by
-  two. At 1440px the boxes are 348px and four of 205px.
+  two. At 1440px the boxes are 348px and four of 205px. _Amended 2026-12-14
+  (#419): with three boxes it is four across, and at 640px and under two side by
+  side with the third the full width under them._
 - **What it costs in height.** At 1440px the page is 88 to 103px taller for the five
   sizes of record (1,863px to 1,957px for the longest). At 390px it is 99 and 100px
   taller with one or two events and 270 to 303px taller with a chart (2,602px to
@@ -1942,3 +1974,91 @@ note of it.
   keeps two decimals beside a whole percent on top 8s, and the phrase beside an
   unranked pilot's pips. _Since #399 (2026-12-14) both are a whole percent, the one
   form for every share (§4)._
+
+## A pilot's Specialisation card (#419)
+
+Picked 2026-12-14 from the #395 prototypes (variant E, kept at the tag
+`archive/prototype-395-pilot-specialisation`) and built on #419. The maintainer
+looked at it on 2026-12-14 and it stands as built. Measured on the running app over
+the real record at 390, 1440 and 1920px, before (main at `b2531a9`) and after, for
+pilots with 1, 2, 4, 44 and 61 events, the longest record on one archetype (25
+events) and the record of the most archetypes (22). Twelve earlier passages carry a
+dated note of it.
+
+- **A card where there was a graph.** Archetype affinity drew a pilot, their broad
+  classes and their archetypes as nodes sized by events, with the archetypes listed
+  beside it. It answered "what does this pilot play" as a picture to be read node by
+  node. The card says it in a sentence and counts it in a table. The graph and its
+  "Archetypes played" table are gone for every pilot.
+- **Who gets the card.** A pilot with some archetype at three or more events, the
+  floor the Finishes chart has: 383 of 1,431. Under that the strip was a row of
+  near-equal blocks and the table a list the Finishes key already holds, so the
+  other 1,048 have no card and nothing in its place.
+- **The answer first, with one figure lit.** One of four sentences. "All 25 events
+  on Grixis." (72 pilots). "37 of 61 events on Storm." where the most played holds
+  half or more (180). "Most played: Bots, at 4 of 41 events." under half (103). "No
+  archetype at more than 3 of 9 events." where two are level at the top (28). The
+  figure is the caption's blue (§5), a step larger than its sentence (1.15em). A
+  line set back under it counts how wide the record is, "8 archetypes in 5 broad
+  classes." (§14).
+- **A strip, in the Finishes chart's own hues.** One segment an archetype, as wide
+  as its events, in that chart's order. The five most played take its five hues and
+  the rest share one grey segment, "17 others" (101 of the 383 cards have one). A
+  segment is the colour of its archetype's dots because both read one mapping. A
+  name is on its segment where all of it fits and is left off where it does not: it
+  is never cut short. Its ink is whichever of the ground's dark and white reads
+  better on the fill, which is the dark on all six, 4.77:1 at the tightest. One
+  archetype is no strip (72 cards).
+- **A table, one number a column.** Archetype with a swatch in its segment's colour,
+  the name the way to its page, then Events, Share, Top 8s and Wins. A share is of
+  all the pilot's events, in the one form every share takes (§4). Top 8s and wins
+  are counted an event, at the best place among the pilot's decks of that archetype
+  there. A row under three events is set a step smaller with its numbers a step
+  dimmer. A deck with no archetype counts in the events and has no row.
+- **The broad classes in a box of their own**, beside the strip and the table from
+  900px and under them below. "38 of 61 events in combo decks.", a bar a class with
+  its count and share, and a pie of the three largest with the rest one grey slice,
+  "2 others", the largest starting at twelve o'clock. One class is a bar and no pie
+  (63 cards). A broad class is the deck's and not the archetype's, so one archetype
+  can sit in two. The copy says "broad class" and never "Macro" (CONTEXT.md).
+- **A pie, the app's first.** The bars are read for the counts and the pie for the
+  one thing a part-to-whole picture is quick at: whether one class is most of the
+  record. It names three slices at most and one grey, so it is never asked to tell
+  seven thin slices apart. Each name sits beside its slice with a short line to it,
+  and down each side the names keep a line's height clear of each other. The frame
+  is wide enough for "midrange" at the pie's widest point with a twentieth of the
+  name to spare, since the same text is set about 3% wider on Linux than on a Mac.
+- **Three steps of the violet are this card's own.** `#9085e9`, the palette's
+  seventh hue, then `#7c73c5` and `#6960a2`, each 17% further toward the card's
+  surface: 5.59:1, 4.26:1 and 3.16:1 on it, over the 3:1 a graphic needs. The
+  classes are a second level over the archetypes on the same card, so they take one
+  hue in steps and none of the five the archetypes hold. The precedent is the
+  Community page's first-played ramp (#346), one hue in stops for one page.
+- **The strip, the rows and the chart answer each other.** A pointer over a segment
+  or a row lights the other, dims the rest of the strip to a quarter and dims the
+  dots of every other archetype in the Finishes chart. The grey segment lights every
+  row it stands for and their dots; a row past the fifth lights the grey segment and
+  its own dots. A click or a tap holds it and a second lets go. A name is still a
+  link and a dimmed dot can still be selected. It happens in the page, with no
+  request. A lit row is on the well, where the muted ink of a name with no page
+  would measure 4.23:1 (§2), so that name steps up to the dim ink there.
+- **No hint that it answers.** Nothing on the card says the strip and the rows
+  answer a pointer. Built without one and left so at the maintainer's look.
+- **The head and the Finishes key give way to it.** Where the card is on the page
+  the head has three boxes and no "Most-played archetype", and the Finishes key
+  names its archetypes without counting them. The card says both with the counts
+  behind them.
+- **What it does to the page.** The 61-event page is 1,691px tall at 1440px, from
+  1,957px, and 2,646px at 390px, from 2,872px. A pilot with no card has a page 838
+  to 978px shorter, the graph's height. The one page that grows is the record of 22
+  archetypes at 1440px, by 49px. No page error and no sideways scroll at any of the
+  three widths for the seven records.
+- **Weight.** The document as transferred is 263,525 bytes, from 261,224 (2.3 KB
+  more). Uncompressed it is 1,399,183 bytes, from 1,391,021.
+- **Contrast.** A pilot's page with the card and one without, at three widths,
+  branch against main: none below AA on either. The only new pairs of ink on ground
+  are the strip's names on its six fills, 4.77:1 to 6.13:1.
+- **What is lost.** The picture of a pilot's classes and archetypes as one tree, and
+  with it the last graph on a pilot's own page. The head-to-head keeps its graph.
+  The query that fed the affinity graph stays (`query.pilot_affinity_subgraph`), for
+  the no-regression baseline's two cases and the bundle comparison script.

@@ -87,3 +87,16 @@ One live-graph guard was rewritten rather than regraded. The affinity nesting in
 Two archetypes vanish from the surfaces this rule governs. Black Walks and Deadpool Walks are nobody's primary, so they hold no decks under the rule and stop being drawn on card usage and pilot affinity, which is what the rule means rather than a side effect of it. They do not leave the app: the meta-share matrix stays rectangular over the `Archetype` nodes on purpose (ADR 0014), so both remain in the manual picker as lines of real zeros, the honest statement that no deck ever led with them.
 
 The no-regression oracle goes red with this change and stays red until recaptured. `baseline/subgraphs.json` holds four `usage_*` and two `affinity_*` cases whose answers this ADR moves on purpose (`affinity_second_pilot` alone loses 8 archetype nodes), and `docs/development.md` requires the `--force` recapture to land in its own commit with nothing else in the diff, saying which lines are real, as ADR 0020's recapture did. So this ships as two commits: the change, then the regrade, and a red gate between them is the procedure working rather than a defect.
+
+## Amended 2026-12-14 (#419): the pilot figure this rule governs is the Specialisation card
+
+The pilot archetype affinity graph is no longer drawn. #395 picked a card in its place and #419 built it. The owner looked at it on 2026-12-14 and it stands as built.
+
+What this ADR asks for is unchanged, and the card is held to it: an archetype is a deck's primary tag and nothing else. The card counts a pilot's events by the primary archetype of the deck they entered, off the pilot's record, so a Grixis deck with a little Storm in it is a Grixis event and nothing else. The specialist question this ADR was written to protect is now the card's first line ("All 25 events on Grixis.", "37 of 61 events on Storm."), where a count under every tag would again manufacture generalists.
+
+Two things are new beside the rule and do not bend it:
+
+- **Events, with one deck's place an event.** Top 8s and Wins are counted an event, at the best place among the pilot's decks of that archetype there. A deck with no archetype counts in the pilot's events and under no archetype.
+- **A broad class is the deck's own.** The class box counts events by each deck's class and not by its archetype's, so one archetype can sit in two classes. A deck has exactly one class, and on all 383 cards the classes add up to the pilot's events.
+
+`pilot_affinity_subgraph` stays as a query under this rule, with its `{isPrimary: true}` match: the no-regression baseline holds its two `affinity_*` cases and `scripts/compare_bundles.py` compares bundles through it. No page calls it.
