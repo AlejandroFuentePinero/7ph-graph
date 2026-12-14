@@ -55,10 +55,10 @@ Each variant gives the answer a different home:
                   look at that: the strip names each segment that has the room (the
                   name alone, by his second note), a pointer over a segment or a row (or a tap) lights
                   the other and that archetype's dots in the chart, every archetype
-                  has a row (no "Also played") counting its events, top 8s and wins
-                  (wins by his later note, which also took the standing off; only
-                  the top 8s keep a share, and a majors column came out, both after
-                  he asked whether the table needs them), the five most played
+                  has a row (no "Also played") with its events, their share of the
+                  record, its top 8s and its wins, one number a column (his rule;
+                  the standing and a majors column came out on the way), the five
+                  most played
                   keep main's five hues and the rest are "others" in grey, on the
                   strip, the rows and the chart alike, and the broad classes are a box of
                   their own beside the strip and the table, with their own sentence and,
@@ -646,22 +646,19 @@ def _reviewed(played: Played, pages) -> str:
         with_it = [deck for deck in played.decks if deck.archetype == name]
         events = len(with_it)
         deep = events >= ROW_FLOOR
-        # Counts of the events with the archetype. One share is stated, the top 8
-        # rate, the only one that orders a pilot's rows differently from its count
-        # often enough to matter and means something when it does (measured on the
-        # owner's question, 2026-12-14). A zero is a bare 0; the slot stays, so the
-        # counts line up. Major events had a column for an hour: the count follows
-        # the events column (within one event of it times the pilot's own share of
-        # majors in 89% of rows), and the chart's diamonds already mark them.
+        # One number a column (the owner's rule, 2026-12-14): the events with the
+        # archetype, their share of the pilot's record, and the top 8s and wins among
+        # them. No rate beside a count. Major events had a column for an hour: the
+        # count follows the events column (within one event of it times the pilot's
+        # own share of majors in 89% of rows), and the chart's diamonds mark them.
         cuts = sum(1 for deck in with_it if deck.placement is not None and deck.placement <= 8)
         wins = sum(1 for deck in with_it if deck.placement == 1)
-        rate = f"({round(cuts / events * 100)}%)" if cuts else ""
         rows_ += (
             f"<div class='p395-mrow{'' if deep else ' thin'}' data-spec='{at}'>"
             f"<span class='p395-mname'>{_swatch(played.colour(name))}"
             f"<span>{pages.named('archetype', name)}</span></span>"
-            f"<span>{events:,}</span><span>{cuts:,} <i>{rate}</i></span>"
-            f"<span>{wins:,}</span></div>")
+            f"<span>{events:,}</span><span>{round(events / n * 100)}%</span>"
+            f"<span>{cuts:,}</span><span>{wins:,}</span></div>")
 
     classes = sorted(played.classes, key=lambda k: (-played.classes[k], k))
     lead = classes[0]
@@ -687,7 +684,8 @@ def _reviewed(played: Played, pages) -> str:
         + "<div class='p395-split'><div>" + strip
         + "<div class='p395-mast'><div class='p395-mrow head'><span>Archetype</span>"
         "<span title='Events with the archetype'>Events</span>"
-        "<span title='Top 8 finishes with it, and their share of its events'>Top 8s</span>"
+        "<span title='Their share of the pilot&#39;s events'>Share</span>"
+        "<span title='Top 8 finishes with it'>Top 8s</span>"
         "<span title='Events won with it'>Wins</span>"
         f"</div>{rows_}</div></div>"
         "<aside class='p395-classbox'><div class='p395-eyebrow'>By broad class</div>"
@@ -940,13 +938,11 @@ html[data-p395="e"] .p395-head.has-card:has(.tile) {{
 @media (max-width: 900px) {{
   .p395-e .p395-split {{ grid-template-columns: minmax(0, 1fr); gap: 1.25rem 0; }}
 }}
-.p395-e .p395-mrow {{ grid-template-columns: minmax(0, 1fr) 5rem 7rem 5rem; }}
+.p395-e .p395-mrow {{ grid-template-columns: minmax(0, 1fr) repeat(4, 5rem); }}
 .p395-e .p395-mrow > span:not(:first-child) {{ text-align: right; }}
-.p395-e .p395-mrow > span i {{ display: inline-block; min-width: 2.9rem; text-align: right; }}
 .p395-e .p395-mname {{ align-items: baseline; }}
 @media (max-width: 760px) {{
-  .p395-e .p395-mrow {{ grid-template-columns: minmax(0, 1fr) 3.4rem 5rem 2.8rem; column-gap: 0.4rem; }}
-  .p395-e .p395-mrow > span i {{ font-size: 12px; min-width: 2.5rem; }}
+  .p395-e .p395-mrow {{ grid-template-columns: minmax(0, 1fr) 3.4rem 3rem 3.4rem 2.8rem; column-gap: 0.4rem; }}
   .p395-e .p395-mrow.head span {{ letter-spacing: 0.02em; }}
 }}
 
