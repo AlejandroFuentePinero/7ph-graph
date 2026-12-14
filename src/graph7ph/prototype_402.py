@@ -202,9 +202,11 @@ def _bars(share: float, other: float | None = None) -> str:
 
 def _words(names: list[str], pair: bool) -> tuple[str, str, str, str]:
     """What the two sides are called: the decks with the subject and the decks
-    without, at length and in short."""
+    without, at length and in short. A pair is named by its two cards: "with both"
+    read to the owner as the two and the line's own card (2026-12-15)."""
     if pair:
-        return "With both", "Other decks", "With both", "Others"
+        return (f"With {html.escape(names[0])} and {html.escape(names[1])}",
+                "Other decks", "With the pair", "Others")
     name = html.escape(names[0])
     return f"With {name}", f"Without {name}", "With it", "Without it"
 
@@ -212,7 +214,7 @@ def _words(names: list[str], pair: bool) -> tuple[str, str, str, str]:
 def _example(p: Partner, names: list[str], pair: bool) -> str:
     """How a line is read, said once with a card of the list: its two shares, and
     the decks each is a share of."""
-    whose, rest = (("both cards", "other decks") if pair
+    whose, rest = ((f"{names[0]} and {names[1]}", "other decks") if pair
                    else (names[0], "decks without it"))
     return parts.caption(
         f"{p.name} is in {{}} of the {p.decks:,} decks with {whose}, and in "
@@ -240,39 +242,43 @@ def _cell(key, shown: str, classes: str = "", title: str = "") -> str:
 
 def _table(found: list[Partner], top_n: int, pair: bool, pages, names: list[str]) -> str:
     """The ranking: the cards furthest above their share of the other decks, one
-    number a column, and the two shares drawn as two bars. A heading names its
-    side and wears its bar's colour."""
-    with_, without, with_short, without_short = _words(names, pair)
+    number a column. Each side is named once over its two columns, with how many
+    decks it is ("The 336 decks with Snapcaster Mage and Lightning Bolt"), and
+    under it the decks of it running the line's card and their share. The two
+    shares are drawn as two bars in the sides' colours."""
+    with_, _, with_short, without_short = _words(names, pair)
     listed = found[:top_n]
-    # The decks a line counts: with the picked card, or the picked two, and its own.
-    all_of = "all three" if pair else "both"
-
-    def side(kind: str, long: str, short: str) -> str:
-        return (f"<span class='p402-sw {kind}'></span><span class='long'>{long}</span>"
-                f"<span class='short'>{short}</span>")
+    first = listed[0]
+    over_with = f"The {first.decks:,} decks {with_[0].lower() + with_[1:]}"
+    over_without = (f"The {first.others:,} other decks" if pair
+                    else f"The {first.others:,} decks without it")
 
     def row(at: int, p: Partner) -> str:
         return (
             f"<tr data-at='{at}'>"
             + _cell(p.name.casefold(), f"{_link(pages, p)}<span class='sub'>"
-                    f"{p.shared:,} with {all_of}</span>")
+                    f"{numfmt.count_of(p.shared, p.decks, 'decks')}</span>")
             + _cell(p.shared, f"{p.shared:,}", "num wide-only")
-            + _cell(repr(p.beside), numfmt.share(p.beside), "num",
-                    numfmt.count_of(p.shared, p.decks, "decks"))
-            + _cell(repr(p.elsewhere), numfmt.share(p.elsewhere), "num quiet",
-                    numfmt.count_of(p.rest, p.others, "decks"))
+            + _cell(repr(p.beside), numfmt.share(p.beside), "num")
+            + _cell(p.rest, f"{p.rest:,}", "num quiet wide-only")
+            + _cell(repr(p.elsewhere), numfmt.share(p.elsewhere), "num quiet")
             + _cell(repr(p.gap), numfmt.share_change(p.beside, p.elsewhere), "num")
             + f"<td class='bar'>{_bars(p.beside, p.elsewhere)}</td></tr>")
 
+    def share(short: str) -> str:
+        return f"<span class='long'>Share</span><span class='short'>{short}</span>"
+
     table = (
-        "<table class='data-table usage-table p402-table'><thead><tr>"
+        "<table class='data-table usage-table p402-table'><thead>"
+        "<tr class='over'><th></th>"
+        f"<th colspan='2'><span class='p402-sw with'></span>{over_with}</th>"
+        f"<th colspan='2'><span class='p402-sw without'></span>{over_without}</th>"
+        "<th></th><th class='bar'></th></tr><tr>"
         + _heading("Card", "text")
-        + _heading(f"Decks with {all_of}", "num", "num wide-only",
-                   "Decks running this card too")
-        + _heading(side("with", with_, with_short), "num", "num side",
-                   "Share of those decks running this card")
-        + _heading(side("without", without, without_short), "num", "num side",
-                   "Share of those decks running this card")
+        + _heading("Run this card", "num", "num wide-only", "Decks of them running this card")
+        + _heading(share(with_short), "num", "num", "Run this card, of those decks")
+        + _heading("Run this card", "num", "num wide-only", "Decks of them running this card")
+        + _heading(share(without_short), "num", "num", "Run this card, of those decks")
         + _heading("Difference", "num", "num", "The first share less the second",
                    sorted_now=True)
         + "<th class='bar'><span class='p402-scale'><span>0%</span><span>50%</span>"
@@ -280,7 +286,7 @@ def _table(found: list[Partner], top_n: int, pair: bool, pages, names: list[str]
         + "".join(row(at, p) for at, p in enumerate(listed))
         + "</tbody></table>")
     return _card("<div class='usage'>"
-                 + _title("Played with", _example(listed[0], names, pair))
+                 + _title("Played with", _example(first, names, pair))
                  + table + "</div>")
 
 
@@ -294,7 +300,7 @@ def _map(found: list[Partner], pair: bool, pages, names: list[str]) -> str:
     with_, without, _, _ = _words(names, pair)
     drawn = [p for p in found if p.beside >= MAP_FLOOR or p.elsewhere >= MAP_FLOOR]
     hue = dict(zip((p.canon for p in drawn[:HUES]), palette.CATEGORICAL))
-    here, away = ("with both", "elsewhere") if pair else ("with it", "without it")
+    here, away = ("with the pair", "elsewhere") if pair else ("with it", "without it")
 
     def dot(at: int, p: Partner) -> str:
         said = html.escape(
@@ -414,7 +420,7 @@ def _decklist(subject: int, found: list[Partner], pair: bool, pages,
 
     said = parts.caption(
         f"{{}} are in half or more of the {subject:,} decks with "
-        f"{'both cards' if pair else names[0]}.", _app()._counted(len(held), "card"))
+        f"{f'{names[0]} and {names[1]}' if pair else names[0]}.", _app()._counted(len(held), "card"))
     # The example is a card of the list: the one furthest above its other share.
     return _card(_title("Played with", said, _example(min(held, key=found.index), names, pair))
                  + f"<div class='p402-list'>{''.join(group(kind) for kind in order)}</div>")
@@ -528,23 +534,30 @@ html[data-p402="b"] .p402-topn, html[data-p402="c"] .p402-topn {{ display: none 
 .p402 .short {{ display: none; }}
 .p402 .caption + .caption {{ margin-top: 0.15rem; }}
 
-/* a: the table. The last column is the two shares drawn, under its own scale. */
-.p402-table {{ margin-top: 0.4rem; }}
-.p402-table th.num {{ width: 6.6rem; }}
-.p402-table th.side {{ width: 9.5rem; }}
-.p402-table th.side button {{ white-space: normal; }}
-.p402-table .bar {{ width: 30%; padding-right: 0; vertical-align: middle; }}
+/* a: the table. A side is named once over its two columns, with a rule under
+   the name as wide as the two. The last column is the two shares drawn, under
+   its own scale. */
+.p402-table {{ margin-top: 0.7rem; table-layout: auto; }}
+.p402-table th.num {{ width: 5.2rem; }}
+.p402-table th.num.wide-only {{ width: 7.6rem; }}
+.p402-table .over th {{
+  text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 600;
+  color: var(--text); text-align: right; white-space: normal; vertical-align: bottom;
+  border-bottom: 0; padding-bottom: 0.15rem;
+}}
+.p402-table .over th[colspan] {{ box-shadow: inset 0 -1px 0 var(--border); }}
+.p402-table .bar {{ width: 26%; padding-right: 0; vertical-align: middle; }}
 .p402-scale {{
   display: flex; justify-content: space-between; font-weight: 400; letter-spacing: 0;
   font-variant-numeric: tabular-nums;
 }}
 @media (max-width: 640px) {{
-  .p402-table .bar, .p402-table .p402-sw, .p402 .long {{ display: none; }}
+  .p402-table .bar, .p402-table .over, .p402 .long {{ display: none; }}
   .p402 .short {{ display: inline; }}
   .p402-table th.num, .p402-table th.num:nth-child(n) {{
     width: 4.3rem; letter-spacing: 0; white-space: normal;
   }}
-  .p402-table th.num:nth-child(5) {{ width: 5.4rem; }}
+  .p402-table th.num:nth-child(6) {{ width: 5.4rem; }}
   .p402-table th button {{ text-align: right; white-space: normal; }}
 }}
 
