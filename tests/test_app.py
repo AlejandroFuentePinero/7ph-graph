@@ -28,7 +28,6 @@ from graph7ph.app import (
     _PLOT_LABELS,
     _draw_with_progress,
     _adoption_figure,
-    _adoption_caption,
     _adoption_cards,
     _BOUND_LEGEND,
     _BOUND_SYMBOL,
@@ -489,23 +488,6 @@ def test_every_underlying_query_still_has_a_plot_heading():
         "card_usage", "card_cooccurrence",
         "meta_gems",
     }
-
-
-def test_card_overview_adoption_caption_carries_the_board_but_cooccurrence_carries_none():
-    # AC (#126/#132): the adoption plot title is always the plot type ("Adoption over
-    # time", §14); the board is a filter and rides the caption. Card overview has a
-    # board control, so its caption names the board the count is scoped to.
-    # Co-occurrence is board-agnostic (no board control), so its caption is None: no
-    # board qualifier reaches the plot, since there is no control to disambiguate it.
-    # board=None is the board-agnostic sentinel.
-    # A sentence since #329 (the caption rule), where it was a fragment.
-    assert _adoption_caption("") == parts.caption("Counted on the main or side board.")
-    assert _adoption_caption("Main") == parts.caption("Counted on the main board.")
-
-    assert _adoption_caption(None) is None
-    # The plot title never carries the subject or the board; only the plot type.
-    assert "Adoption over time" in _chart_heading(
-        "Adoption over time", caption_html=_adoption_caption("Main"))
 
 
 def test_cooccurrence_adoption_plots_both_cards_or_the_subject_alone():
@@ -3297,6 +3279,7 @@ def test_picking_an_archetype_draws_its_page(tmp_path, snapshot_dir):
     # raised, with a legend that says to click, which is how a reader finds one line
     # among thirty and is nothing to do to the one line they asked for.
     assert "Share over time" in share_heading["value"]
+    assert "caption" not in share_heading["value"]  # title and axis say it (#425)
     (line,) = share_plot["value"].data
     assert line.name == "Grixis" and line.visible is not False
     assert list(line.y) == [pytest.approx(2 / 43)]
@@ -3405,8 +3388,8 @@ def test_every_caption_on_an_archetypes_page_follows_the_caption_rule(tmp_path, 
     )
 
     captions = re.findall(r"<div class='caption'>(.*?)</div>", pages)
-    # Each page: one under the share chart, one under the finishes.
-    assert len(captions) == 4
+    # Each page: one under the finishes. The share chart has none since #425.
+    assert len(captions) == 2
     for caption in captions:
         said = re.sub(r"<[^>]+>", "", caption)
         assert caption.count("class='figure'") <= 1, said

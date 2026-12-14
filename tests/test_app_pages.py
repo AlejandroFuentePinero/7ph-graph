@@ -1340,7 +1340,7 @@ def test_a_cards_panel_lists_the_ten_archetypes_running_it_most_and_points_at_th
     rows = _table_rows(body)
     assert rows[0] == ["Archetype 12", "13 / 20", "65%"] and len(rows) == 10
     assert _named_rows(body)[:2] == ["arch:a12", "arch:a11"]
-    assert "top 10 of <span class='figure'>13</span> archetypes" in body
+    assert "top 10 of <span class='figure'>13</span> archetypes.</div>" in body
 
     # A card no archetype runs has a line and no empty table.
     _, none = _graph_list("card_usage", Subgraph(nodes=nodes[:1], edges=[]), {})
@@ -1762,10 +1762,13 @@ def test_a_drawn_pilot_page_is_its_head_then_its_finishes_then_its_affinity(demo
 
 def test_a_drawn_card_page_opens_with_its_head_and_lists_its_archetypes(demo):
     outputs = _drawn(demo, "draw_cards", "card_overview", "daze", "Main", None, 15, False)
-    head, archetypes = outputs[0], outputs[6]
+    head, adoption, archetypes = outputs[0], outputs[3], outputs[6]
 
     assert (head.index("page-name") < head.index("Daze")
             < head.index("Card, counted on the main board.") < head.index("tile-label"))
+    # The board is said once, in the head: the adoption card under it has its title
+    # and no caption (#425).
+    assert "Adoption over time" in adoption and "caption" not in adoption
     assert _tile_labels(head) == [
         "Adoption in 2025", "Change from last year", "Decks", "Archetypes running it"]
     # Each count against the record's whole (#340): of its two archetypes, Grixis.
@@ -2305,7 +2308,7 @@ def test_the_list_states_each_archetypes_share_its_change_and_its_years():
     # and by what rule.
     assert "Share of 2024 decks" in markup and "Change from 2023" in markup
     assert ("<div class='caption'>The <span class='figure'>4</span> archetypes with at "
-            "least 1% of 2024's decks, most played first.") in markup
+            "least 1% of 2024's decks, most played first.</div>") in markup
 
 
 def test_an_archetype_under_one_percent_of_the_latest_year_is_not_listed():
