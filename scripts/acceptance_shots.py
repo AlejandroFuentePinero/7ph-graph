@@ -31,6 +31,7 @@ import argparse
 import json
 import socket
 from dataclasses import dataclass
+from itertools import combinations
 from pathlib import Path
 
 from playwright.sync_api import Page, sync_playwright
@@ -60,8 +61,35 @@ CARD = "Snapcaster Mage"
 CARD_B = "Lightning Bolt"
 ARCHETYPE = "Grixis"
 ARCHETYPE_B = "Walks"
-ARCHETYPE_LONE = "Bogles"       # never ranked at an event with Jeskai Ascendancy
-ARCHETYPE_LONE_B = "Jeskai Ascendancy"
+
+
+def refused_pair(artifact: Path) -> tuple[str, str]:
+    """Two archetypes the picker offers that the build at ``artifact`` will not compare.
+
+    Read off the build and not named here (#408). A named pair went stale twice over on
+    one build: "Jeskai Ascendancy" left the picker when a ruling grouped it under
+    "Ascendancy", which stopped the pass at this state, and "Bogles" and "Ascendancy"
+    had by then been placed at one event together, one short of drawing a chart under
+    a file named for a refusal. So nothing here needs re-picking when a build renames
+    an archetype or adds an event.
+
+    The pair is asked of ``archetype_timeline``, the function the app draws the pair's
+    finishes with, so it is refused here exactly when the page refuses it. The
+    archetypes with the fewest events are tried first, since two of those rarely met:
+    the first pair tried is the answer on the 2026-12-12 build.
+    """
+    from graph7ph.db import open_for_reading
+    from graph7ph.trends import NotEnoughHistory, archetype_timeline, archetypes_with_history
+
+    conn = open_for_reading(artifact)
+    thinnest = sorted(archetypes_with_history(conn), key=lambda row: (row[2], row[0]))
+    for (name_a, tag_a, _), (name_b, tag_b, _) in combinations(thinnest, 2):
+        try:
+            archetype_timeline(conn, tag_a, tag_b)
+        except NotEnoughHistory:
+            return name_a, name_b
+    raise SystemExit(f"The build at {artifact} offers no two archetypes the page "
+                     "refuses to compare, so there is no refusal to photograph")
 
 
 def wait(page: Page, ms: int = 700) -> None:
@@ -258,9 +286,15 @@ def recipes() -> list[Shot]:
         wait(page, 3500)
 
     def archetypes_refused(page):
+        from graph7ph.db import artifact_path
+
         tab(page, "Archetypes")
-        pick(page, "Archetype", ARCHETYPE_LONE)
-        pick(page, "Second archetype (optional)", ARCHETYPE_LONE_B)
+        first, second = refused_pair(artifact_path())
+        pick(page, "Archetype", first)
+        pick(page, "Second archetype (optional)", second)
+        # Waited for, so a pair the page drew after all stops the pass here and is
+        # never photographed as the refusal.
+        page.get_by_text("so there is no run to compare").locator("visible=true").wait_for()
         wait(page, 2500)
 
     def cards_nothing_picked(page):
@@ -351,7 +385,7 @@ def recipes() -> list[Shot]:
         Shot("archetypes-nothing-picked", "Archetypes, nothing picked: the picker", archetypes_nothing_picked),
         Shot("archetypes-timeline", "Archetypes, one archetype's page: tiles, share and finishes over time", archetypes_timeline),
         Shot("archetypes-head-to-head", "Archetypes, two archetypes compared on both charts", archetypes_head_to_head),
-        Shot("archetypes-refused", "Archetypes, a pair with no shared ranked event (refusal)", archetypes_refused),
+        Shot("archetypes-refused", "Archetypes, a pair placed together at fewer than two events (refusal)", archetypes_refused),
         Shot("cards-nothing-picked", "Cards, nothing picked yet: the examples to try", cards_nothing_picked),
         Shot("cards-overview", "Cards, a card's usage graph and adoption trend", cards_overview),
         Shot("cards-cooccurrence", "Cards, co-occurrence of a pair", cards_cooccurrence),
