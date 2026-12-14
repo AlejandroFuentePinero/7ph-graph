@@ -52,8 +52,8 @@ Each variant gives the answer a different home:
                   strip's tail past the eighth hue is one segment, a pilot with one
                   archetype gets no strip, and the head's "Most-played archetype"
                   box is off the page wherever the card is on it. After the owner's
-                  look at that: the strip names each segment that has the room and
-                  its share, a pointer over a segment or a row (or a tap) lights
+                  look at that: the strip names each segment that has the room (the
+                  name alone, by his second note), a pointer over a segment or a row (or a tap) lights
                   the other and that archetype's dots in the chart, every archetype
                   has a row (no "Also played"), and the broad classes are a box of
                   their own beside the strip and the table, with their own sentence
@@ -574,7 +574,7 @@ def _reviewed(conn, pilot: str, played: Played, pages) -> str:
         said = html.escape(f"{name}, {events:,} of {n:,} events", quote=True)
         return (f"<span class='p395-seg' data-spec='{key}' title='{said}' "
                 f"style='--w:{events};--c:{colour};--ink:{_ink(colour)}'><b></b>"
-                f"<span>{html.escape(name)}</span><i>{round(events / n * 100)}%</i></span>")
+                f"<span>{html.escape(name)}</span></span>")
 
     strip = ""
     if len(played.ranked) > 1:
@@ -838,21 +838,19 @@ html[data-p395="e"] .p395-head.has-card:has(.tile) {{
 .p395-e .caption .figure {{ font-size: 1.15em; }}
 .p395-e .caption.p395-breadth {{ color: var(--text-mute); font-size: 13px; margin-top: 0.1rem; }}
 .p395-e .p395-split {{ grid-template-columns: minmax(0, 1fr) 20rem; gap: 0 1.5rem; }}
-/* A segment names itself and its share where it has the room: the name and the share
-   are flex items after an empty first one, so each drops to a second line, which the
-   strip cuts off, when it no longer fits on the first. */
+/* A segment names itself where it has the room: the name is a flex item after an
+   empty first one, so it drops to a second line, which the strip cuts off, when it
+   no longer fits on the first. */
 .p395-e .p395-strip {{ height: 34px; margin-bottom: 1rem; }}
 .p395-e .p395-seg {{
   display: flex; flex-wrap: wrap; align-content: flex-start; overflow: hidden;
   min-width: 3px; cursor: default; transition: opacity 0.12s;
 }}
 .p395-e .p395-seg b {{ flex: 0 0 0; width: 0; height: 34px; }}
-.p395-e .p395-seg span, .p395-e .p395-seg i {{
+.p395-e .p395-seg span {{
   height: 34px; line-height: 34px; white-space: nowrap; font-size: 12px; font-weight: 650;
-  font-style: normal; color: var(--ink);
+  color: var(--ink); margin: 0 0.3rem 0 0.55rem;
 }}
-.p395-e .p395-seg span {{ margin-left: 0.55rem; }}
-.p395-e .p395-seg i {{ margin: 0 0.55rem 0 0.4rem; opacity: 0.8; }}
 /* A pointer over a segment or a row lights both, and the dots in the chart. */
 .p395-e .p395-seg.off {{ opacity: 0.25; }}
 .p395-e .p395-mrow[data-spec] {{ cursor: default; }}
