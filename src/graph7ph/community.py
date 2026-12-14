@@ -35,9 +35,9 @@ DOORS: tuple[tuple[str, str], ...] = (
     ("Pilots", "One pilot's events, decks and finishes."),
     ("Player leaderboard", "Standings across the major events."),
     ("Metagame", "What the field plays, and how that has shifted year by year."),
-    ("Archetypes", "One archetype's share, finishes and cards."),
+    ("Archetypes", "How much one archetype is played, and how it finishes."),
     ("Cards", "Where a card is played, and what it is played beside."),
-    ("Hidden gems", "Cards that finish better than their archetype usually does."),
+    ("Hidden gems", "Cards rare in an archetype that recur in its best decks."),
 )
 
 

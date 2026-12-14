@@ -80,6 +80,19 @@ def test_the_page_runs_title_figures_source_three_charts_then_doorways():
     assert text.count("Built from results the community reports on Moxfield.") == 1
 
 
+def test_a_doorway_promises_only_what_its_tab_holds():
+    # Each line says what its tab's lede says (issue #400). An archetype's page
+    # lists no cards, and a hidden gem is rare in an archetype and recurs in its
+    # best decks, not a card that finishes better, which the record cannot
+    # support (ADR 0020). Nor "often": a gem is in at most 4% of the archetype's
+    # decks, so in at most a fifth of its best.
+    text = _text(community.page(RECORD))
+
+    assert "Archetypes How much one archetype is played, and how it finishes." in text
+    assert "Hidden gems Cards rare in an archetype that recur in its best decks." in text
+    assert "finish better" not in text
+
+
 def test_the_six_figures_each_show_the_count_and_the_newest_years_beneath():
     # Thousands-comma'd (§4), and no `*` on any of them: the largest field may be
     # one the build settled, and this page does not mark it (issue #346).
