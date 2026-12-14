@@ -21,10 +21,11 @@ Each variant leads with a different part of the question:
   Newer step, shows that event with both pilots' deck, finish and list in the panel.
   Under three shared events it is the facts alone, as on a pilot's page. The
   timeline goes: this is the same finishes on the same scale.
-  After the owner's looks of 2026-12-14: a head over the card with each pilot's
-  player leaderboard box, as on a pilot's page, what each did at the shared events
-  (best finish, most-played archetype), and between them how often the first pilot
-  finished ahead of the second. Always the first pilot against the second.
+  After the owner's looks of 2026-12-14: a head over the card in two rows. First
+  each pilot's player leaderboard box, as on a pilot's page. Then one thin strip
+  for the shared events: how often the first pilot finished ahead of the second,
+  between what each did there (best finish, most-played archetype). Always the
+  first pilot against the second.
   A strip of the gap at each event stood under the chart for one round and went:
   whether the comparison flips over time is #398's question, and each bar restated
   the two dots over it (the commit before this one has it).
@@ -287,8 +288,8 @@ def _chart(meetings: list[Meeting], names: tuple[str, str], labels: tuple[str, s
     )
 
 
-def _here(decks: list[PilotDeck], pages) -> str:
-    """What one pilot did at the shared events, in their card of the head: their
+def _here(colour: str, label: str, decks: list[PilotDeck], pages) -> str:
+    """What one pilot did at the shared events, at their end of the head's strip: their
     best finish there and how often, and the archetype they played most there.
     Both are a pilot's own boxes (`app._pilot_tiles`), read off these events alone.
 
@@ -321,28 +322,33 @@ def _here(decks: list[PilotDeck], pages) -> str:
                 + "</span>")
     else:
         most = html.escape(app._NOTHING)
-    return ("<div class='tile-label p397-here'>At shared events</div><dl class='facts'>"
+    return (f"<div class='side'><div class='tile-label'>{_swatch(colour)}"
+            f"{html.escape(label)}</div><dl class='facts'>"
             f"<dt>Best finish</dt><dd>{best}</dd>"
-            f"<dt>Most played</dt><dd>{most}</dd></dl>{note}")
+            f"<dt>Most played</dt><dd>{most}</dd></dl>{note}</div>")
 
 
 def _head(meetings: list[Meeting], names: tuple[str, str], labels: tuple[str, str],
           boxes, pages) -> str:
-    """Over the card: each pilot's player leaderboard box, as their own page leads
-    with, under their name in their hue, then what they did at the shared events.
-    With a chart, the box between them says how often the first pilot finished
-    ahead of the second, in the owner's words of 2026-12-14, over a bar split
-    between the two."""
-    charted = len(meetings) >= CHART_FLOOR
+    """Over the card, in two rows (the owner's look of 2026-12-14: one row of three
+    left the middle box far taller than what it held).
 
-    def pilot(colour: str, name: str, lead, decks: list[PilotDeck]) -> str:
+    First each pilot's player leaderboard box, as their own page leads with, under
+    their name in their hue. Then, with a chart, one thin strip for the shared
+    events: how often the first pilot finished ahead of the second, in the owner's
+    words, beside a bar split between the two, and at each end what that pilot
+    did at those events."""
+    def pilot(colour: str, name: str, lead) -> str:
         return (f"<div class='tile lead'><div class='p397-who'>{_swatch(colour)}{name}</div>"
-                f"<div class='tile-label'>{html.escape(lead.label)}</div>{lead.body}"
-                f"{_here(decks, pages) if charted else ''}</div>")
+                f"<div class='tile-label'>{html.escape(lead.label)}</div>{lead.body}</div>")
 
-    tile = ""
+    top = (f"<div class='tiles p397-head'>{pilot(HUE_A, names[0], boxes[0])}"
+           f"{pilot(HUE_B, names[1], boxes[1])}</div>")
+    if len(meetings) < CHART_FLOOR:
+        return top
+    mid = ""
     both = [m for m in meetings if m.a.placement is not None and m.b.placement is not None]
-    if charted and both:
+    if both:
         app = _app()
         ahead = sum(m.a.placement < m.b.placement for m in both)
         behind = sum(m.a.placement > m.b.placement for m in both)
@@ -352,19 +358,20 @@ def _head(meetings: list[Meeting], names: tuple[str, str], labels: tuple[str, st
             f"{labels[0]} ahead at {ahead:,}, {labels[1]} ahead at {behind:,}"
             + (f", level at {len(both) - ahead - behind:,}" if ahead + behind < len(both)
                else ""), quote=True)
-        tile = (
-            "<div class='tile'>"
+        mid = (
+            "<div class='mid'>"
             f"<div class='tile-label'>{html.escape(labels[0])} finished ahead of "
             f"{html.escape(labels[1])}</div>"
-            f"<div class='tile-value'>{(200 * ahead + len(both)) // (2 * len(both))}%</div>"
-            f"<div class='tile-note'>{ahead:,} of {of}</div>"
+            "<div class='figure'>"
+            f"<span class='tile-value'>{(200 * ahead + len(both)) // (2 * len(both))}%</span>"
             f"<div class='lb-track' title='{said}'><span>{ahead:,}</span>"
             f"<span class='p397-split' role='img' aria-label='{said}' "
             f"style='--a:{ahead};--b:{behind};--n:{len(both)}'><i></i><i></i></span>"
-            f"<span>{behind:,}</span></div></div>")
-    return (f"<div class='tiles p397-head{'' if tile else ' two'}'>"
-            f"{pilot(HUE_A, names[0], boxes[0], [m.a for m in meetings])}{tile}"
-            f"{pilot(HUE_B, names[1], boxes[1], [m.b for m in meetings])}</div>")
+            f"<span>{behind:,}</span></div></div>"
+            f"<div class='tile-note'>{ahead:,} of {of}</div></div>")
+    return (f"{top}<div class='tile p397-shared'>"
+            f"{_here(HUE_A, labels[0], [m.a for m in meetings], pages)}{mid}"
+            f"{_here(HUE_B, labels[1], [m.b for m in meetings], pages)}</div>")
 
 
 def _finishes(meetings: list[Meeting], names: tuple[str, str], labels: tuple[str, str],
@@ -560,23 +567,26 @@ def _page_css() -> str:
   background: var(--surface-2); border-left: 1px solid var(--border);
   border-right: 1px solid var(--border); box-sizing: border-box;
 }}
-/* The head: each pilot's leaderboard box and what they did at the shared events,
-   and between them how often the first finished ahead of the second. */
-.p397-head {{
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.5fr);
-  margin-bottom: 1.25rem;
-}}
-.p397-head.two {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+/* The head, in two rows: each pilot's leaderboard box, then one thin strip for
+   the shared events, the share the first finished ahead of the second between
+   what each pilot did there. */
+.p397-head {{ grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 0.75rem; }}
 .p397-head .p397-who {{ margin: 0 0 0.45rem; font-size: 16px; }}
-.p397-head .p397-here {{
-  margin-top: 0.8rem; padding-top: 0.65rem; border-top: 1px solid var(--border);
+.p397-shared {{
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 0.75rem 2rem; align-items: start; margin-bottom: 1.25rem;
 }}
-.p397-head .facts {{ margin-top: 0.3rem; }}
-.p397-head .facts .base {{ color: var(--text-mute); }}
-.p397-head .facts a {{ color: var(--accent-bright); text-decoration: none; }}
-/* The bar under the share: the first pilot's events at its left in their hue, the
+.p397-shared .side:last-child {{ grid-column: 3; }}
+.p397-shared .tile-label {{ display: flex; align-items: center; gap: 0.4rem; }}
+.p397-shared .tile-label .key-dot {{ width: 8px; height: 8px; }}
+.p397-shared .facts {{ margin-top: 0.3rem; }}
+.p397-shared .facts .base {{ color: var(--text-mute); }}
+.p397-shared .facts a {{ color: var(--accent-bright); text-decoration: none; }}
+.p397-shared .figure {{ display: flex; align-items: center; gap: 1rem; margin-top: 0.1rem; }}
+.p397-shared .figure .tile-value {{ margin: 0; }}
+/* The bar beside the share: the first pilot's events at its left in their hue, the
    second's at its right in theirs, a level finish the ground between. */
-.p397-head .lb-track {{ margin-top: 0.7rem; font-variant-numeric: tabular-nums; }}
+.p397-shared .lb-track {{ flex: 1 1 auto; margin: 0; font-variant-numeric: tabular-nums; }}
 .p397-split {{
   flex: 1 1 auto; display: flex; justify-content: space-between; height: 8px;
   border-radius: 4px; overflow: hidden; background: var(--border);
@@ -585,7 +595,9 @@ def _page_css() -> str:
 .p397-split i:first-child {{ width: calc(var(--a) / var(--n) * 100%); background: {HUE_A}; }}
 .p397-split i:last-child {{ width: calc(var(--b) / var(--n) * 100%); background: {HUE_B}; }}
 @media (max-width: {stack}px) {{
-  .p397-head, .p397-head.two {{ grid-template-columns: minmax(0, 1fr); }}
+  .p397-head, .p397-shared {{ grid-template-columns: minmax(0, 1fr); }}
+  .p397-shared .mid {{ order: -1; }}
+  .p397-shared .side:last-child {{ grid-column: auto; }}
 }}
 .p397-when {{ margin: -0.4rem 0 0.6rem; font-size: 12px; color: var(--text-mute); }}
 .p397-who {{
