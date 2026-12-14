@@ -62,6 +62,22 @@ from graph7ph.db import open_for_reading, rows
 VARIANTS = [("today", "Today"), ("a", "Table"), ("b", "Dots"), ("c", "Strip"),
             ("d", "Filtered")]
 
+
+
+def _steps(n: int) -> list[str]:
+    """``n`` steps of the class violet, from its fullest to its deepest on a pilot's
+    card (`palette.CLASS_STEPS`), evenly spaced: the deepest is the one already
+    held to 3.2:1 on the card, so a fourth step goes between and not below."""
+    ends = [[int(hue[i:i + 2], 16) for i in (1, 3, 5)]
+            for hue in (palette.CLASS_STEPS[0], palette.CLASS_STEPS[-1])]
+    return ["#{:02x}{:02x}{:02x}".format(
+        *(round(a + (b - a) * k / (n - 1)) for a, b in zip(*ends))) for k in range(n)]
+
+
+# The classes ``d``'s pie names, the largest first: four, and the rest one grey slice
+# (the owner's word of 2026-12-14; a pilot's pie names three).
+PIE_STEPS = _steps(4)
+
 # What ``d`` lists an archetype for: this many decks running the card, or this
 # share of its decks running it, or this share of the card's decks.
 FLOOR, QUARTER, TENTH = 5, 0.25, 0.10
@@ -317,13 +333,13 @@ def _class_box(classes: list[Slice], pie: bool = False) -> str:
     class, as long as the share of its decks running the card.
 
     With ``pie`` (the owner's ask of 2026-12-14, as on a pilot's Specialisation
-    card), a pie under the bars cuts the decks running the card by class: the three
-    classes holding most of them in the steps of violet, the rest one grey slice.
+    card), a pie under the bars cuts the decks running the card by class: the four
+    classes holding most of them in steps of violet, the rest one grey slice.
     A bar is then in its class's colour on the pie, since the two are not the same
     figure: a bar is a share of the class's decks, a slice a share of the card's."""
     app = _app()
     most = sorted(classes, key=lambda k: (-k.run, k.name))
-    fill = dict(zip((k.key for k in most), palette.CLASS_STEPS)) if pie else {}
+    fill = dict(zip((k.key for k in most), PIE_STEPS)) if pie else {}
     bars = "".join(
         f"<span>{html.escape(klass.name)}</span>"
         f"{_bar(klass.share, fill.get(klass.key, NEUTRAL) if pie else CLASS_HUE)}"
@@ -335,7 +351,7 @@ def _class_box(classes: list[Slice], pie: bool = False) -> str:
                          f"{lead.run:,} of {lead.total:,}")
     drawn = ""
     if pie and len(classes) > 1:
-        named, rest = most[:len(palette.CLASS_STEPS)], most[len(palette.CLASS_STEPS):]
+        named, rest = most[:len(PIE_STEPS)], most[len(PIE_STEPS):]
         drawn = app._class_pie(
             [(k.name, k.run, fill[k.key]) for k in named]
             + ([(app._counted(len(rest), "other"), sum(k.run for k in rest), NEUTRAL)]
