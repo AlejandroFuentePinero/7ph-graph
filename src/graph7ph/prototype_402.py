@@ -206,15 +206,17 @@ def _words(names: list[str], pair: bool) -> tuple[str, str, str, str]:
     read to the owner as the two and the line's own card (2026-12-15)."""
     if pair:
         return (f"With {html.escape(names[0])} and {html.escape(names[1])}",
-                "Other decks", "With the pair", "Others")
+                "Without the pair", "With the pair", "Without the pair")
     name = html.escape(names[0])
     return f"With {name}", f"Without {name}", "With it", "Without it"
 
 
 def _example(p: Partner, names: list[str], pair: bool) -> str:
     """How a line is read, said once with a card of the list: its two shares, and
-    the decks each is a share of."""
-    whose, rest = ((f"{names[0]} and {names[1]}", "other decks") if pair
+    the decks each is a share of. Kept by the owner's word (2026-12-15), whatever
+    #425 cuts of the app's explaining text: "for this occasion the subtitle
+    explaining the first row is good"."""
+    whose, rest = ((f"{names[0]} and {names[1]}", "decks without the pair") if pair
                    else (names[0], "decks without it"))
     return parts.caption(
         f"{p.name} is in {{}} of the {p.decks:,} decks with {whose}, and in "
@@ -243,7 +245,7 @@ def _cell(key, shown: str, classes: str = "", title: str = "") -> str:
 def _table(found: list[Partner], top_n: int, pair: bool, pages, names: list[str]) -> str:
     """The ranking: the cards furthest above their share of the other decks, one
     number a column. Each side is named once over its two columns, with how many
-    decks it is ("336 decks with the pair", "6,469 other decks"), and
+    decks it is ("336 decks with the pair", "6,469 decks without the pair"), and
     under it the decks of it running the line's card and their share. The two
     shares are drawn as two bars in the sides' colours."""
     _, _, with_short, without_short = _words(names, pair)
@@ -252,8 +254,7 @@ def _table(found: list[Partner], top_n: int, pair: bool, pages, names: list[str]
     # Short, since the sentence over the table names the cards: the owner did not
     # want "a massive column name" (2026-12-15).
     over_with = f"{first.decks:,} decks with {'the pair' if pair else 'it'}"
-    over_without = (f"{first.others:,} other decks" if pair
-                    else f"{first.others:,} decks without it")
+    over_without = f"{first.others:,} decks without {'the pair' if pair else 'it'}"
 
     def row(at: int, p: Partner) -> str:
         return (
@@ -354,7 +355,7 @@ def _map(found: list[Partner], pair: bool, pages, names: list[str]) -> str:
         + "</div><div class='p402-xaxis'>"
         + "".join(f"<span style='--x:{x}'>{label}</span>" for x, label in ticks)
         + "</div><div class='fin-xtitle'>Share of "
-        + ("the other decks" if pair else f"decks {without[0].lower() + without[1:]}")
+        + f"decks {without[0].lower() + without[1:]}"
         + "</div></div></div>"
         "<aside class='fin-panel'><div class='panel-eyebrow'>Selected</div>"
         + "".join(facts(at, p) for at, p in enumerate(drawn))
