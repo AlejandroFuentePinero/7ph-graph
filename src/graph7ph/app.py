@@ -37,7 +37,7 @@ import plotly.graph_objects as pgo
 # Importing it fully at module load closes that window before launch, so the Trends
 # charts cannot lose the race on a cold start.
 
-from graph7ph import community, numfmt, palette, parts, theme
+from graph7ph import community, numfmt, palette, parts, prototype_401, theme  # PROTOTYPE #401
 from graph7ph.db import open_database
 from graph7ph.explore import RenderPlan, assess, dominant_kind
 from graph7ph.figures import figures_path
@@ -5473,7 +5473,10 @@ def build_app(artifact: Path) -> gr.Blocks:
             ) as g_card_overview:
                 cov_head = gr.HTML(visible=False, padding=False)
                 with gr.Group(visible=False, elem_classes="results-stack") as cov_results:
-                    with gr.Group(elem_classes="insight-card"):
+                    # PROTOTYPE #401: the variants' own cards, and today's graph and
+                    # table on show under "today" alone.
+                    cov_p401 = gr.HTML(padding=False)
+                    with gr.Group(elem_classes="insight-card p401g p401-today"):
                         cov_usage_out = gr.HTML(padding=True)
                     with gr.Group(elem_classes="insight-card"):
                         cov_adopt_heading = gr.HTML(visible=False, padding=False)
@@ -5481,7 +5484,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                         cov_adopt_plot = gr.Plot(visible=False)
                     # The usage graph as a table (#329): the archetypes running the
                     # card, under their broad classes.
-                    with gr.Group(elem_classes="insight-card"):
+                    with gr.Group(elem_classes="insight-card p401g p401-today"):
                         cov_archetypes_out = gr.HTML(padding=False)
 
             # Co-occurrence: card + second card (optional) + top-N + drop-lands, two
@@ -5522,17 +5525,22 @@ def build_app(artifact: Path) -> gr.Blocks:
                 # (§14). draw_adoption returns (heading, plot, note).
                 if not c:
                     hide = gr.update(visible=False)
-                    return (hide, hide, gr.update(), *draw_adoption([]), gr.update())
+                    return (hide, hide, gr.update(), *draw_adoption([]), gr.update(),
+                            gr.update())  # PROTOTYPE #401
                 values = {"card": c, "card_board": board}
                 usage = run_query(ladybug.Connection(db), _spec("card_usage", values))
                 series = adoption_series(c, None, board)
                 return (
-                    card_head(c, f"Card, counted {_board_phrase(board)}.",
-                              usage, series[0][1]),
+                    gr.update(  # PROTOTYPE #401: the head once for each set of tiles
+                        value=prototype_401.heads(
+                            card_names[c], f"Card, counted {_board_phrase(board)}.",
+                            _card_tiles(usage, series[0][1], archetype_total)),
+                        visible=True),
                     gr.update(visible=True),
                     gr.update(value=graph_card("card_usage", values, usage)),
                     *draw_adoption(series),
                     gr.update(value=_archetype_card(usage, pages)),
+                    gr.update(value=prototype_401.cards(usage, pages)),  # PROTOTYPE #401
                 )
 
             def draw_cooccurrence(c: str, c2: str, n: int, dl: bool):
@@ -5585,7 +5593,7 @@ def build_app(artifact: Path) -> gr.Blocks:
 
             cov_outputs = [cov_head, cov_results, cov_usage_out,
                            cov_adopt_heading, cov_adopt_plot, cov_adopt_note,
-                           cov_archetypes_out]
+                           cov_archetypes_out, cov_p401]  # PROTOTYPE #401
             cooc_outputs = [cooc_head, cooc_results, cooc_graph_out,
                             cooc_adopt_heading, cooc_adopt_plot, cooc_adopt_note,
                             cooc_years_card, cooc_years_out]
@@ -5716,6 +5724,16 @@ def build_app(artifact: Path) -> gr.Blocks:
         demo.load(fn=None, js=theme.placeholders_js(placeholders))
         demo.load(fn=None, js=_LANDSCAPE_NAMES_JS)
         demo.load(fn=None, js=_FIT_EVENTS_JS)
+
+        # PROTOTYPE #401: one of the pill's example cards. The click sets the card
+        # and the view, and the picker's own step draws. Outside the tabs, since a
+        # block in a tab that has not been opened is not in the page.
+        def p401_pick(event: gr.EventData):
+            return event.card, "card_overview"
+
+        gr.HTML("", visible="hidden", js_on_load=prototype_401.PICK_JS).click(
+            p401_pick, outputs=[card, cards_view], show_progress="hidden",
+        )
 
         # The one block that answers a click on a link to another tab (#333): a
         # name, or a link to an FAQ entry. Hidden, and in the page all the same,
