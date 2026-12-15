@@ -2487,8 +2487,8 @@ ADR 0013's amendment of the same date.
   2,471, and 2,421px at 390, from 3,160. For 2023 it is 1,855px and 2,583px, from the
   same. No page error and no sideways scroll at any of the three widths for either
   year.
-- **Weight.** The document as transferred is 250,403 bytes, from 253,234 (2,831 bytes
-  less), the same on three loads each. Uncompressed it is 1,336,218 bytes, from
+- **Weight.** The document as transferred is 250,671 bytes, from 253,234 (2,563 bytes
+  less), the same on three loads each. Uncompressed it is 1,334,431 bytes, from
   1,331,939: the table's markup is larger than the list's, and the scatter's figure and
   the script that placed its names are gone.
 - **Contrast.** The two years at three widths, branch against main: none below AA on
