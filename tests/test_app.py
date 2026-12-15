@@ -3143,6 +3143,71 @@ def test_an_archetypes_name_links_its_deck_example_and_a_pair_links_one_each(
     assert "target='_blank'" in solo
 
 
+def test_every_deck_example_moves_with_the_record_on_the_next_build(
+    tmp_path, snapshot_dir
+):
+    # #430: no pick is kept between builds. The Meta share table, the archetype's
+    # head and a card's Usage table each read it from the record the app serves, so
+    # a newer event where Grixis does better moves all three to that deck, and the
+    # date with it. By hand: Grixis's pick is its 5th of 19 at CFWAT25, registered
+    # 6 Dec 2025 (26% of the field at or above it). Add a 1st of 20 (5%) at
+    # GrixisCup on 9 Jan 2026, the newest event on record, running the same list:
+    # that deck is the pick everywhere. Daze is in both lists, so its Usage row
+    # follows it too.
+    import shutil
+
+    from graph7ph.app import build_app
+    from graph7ph.build import build_graph
+    from graph7ph.models import load_snapshot
+
+    old, new = "BsegXnsDsEWxh-vNbUrn0w", "x-g9"
+
+    def served(name, newer):
+        snap = tmp_path / name
+        shutil.copytree(snapshot_dir, snap)
+        decks = json.loads((snap / "decks.json").read_text())
+        if newer:
+            pick = next(d for d in decks if d["deckId"] == old)
+            decks.append({**pick, "deckId": new, "name": f"1st {new} - Grixis - GrixisCup",
+                          "pilot": "PilotNew", "event": "GrixisCup",
+                          "eventId": "evt_GrixisCup", "eventSize": 20, "placement": 1,
+                          "placementNorm": 0.0, "createdAt": "2026-01-09T00:00:00+00:00"})
+            index = json.loads((snap / "cards_index.json").read_text())
+            index["decks"][new] = index["decks"][old]
+            (snap / "cards_index.json").write_text(json.dumps(index))
+        _write_covered(snap, decks)
+        build_graph(load_snapshot(snap), snap / "graph")
+        return build_app(snap / "graph")
+
+    def linked(demo):
+        (share,) = _share_lists(_tab_blocks(demo, "Metagame"))
+        row = next(r for r in re.findall(r"<tr>.*?</tr>", share.value, re.S)
+                   if "data-key='grixis'" in r)
+        head = _archetype_page(demo, "grixis")[0]["value"]
+        draw = next(fn.fn for fn in demo.fns.values()
+                    if getattr(fn.fn, "__name__", "") == "draw_cards")
+        usage = draw("card_overview", "daze", "", None, 15, False)[2]["value"]
+        usage_row = next(r for r in re.findall(r"<tr[^>]*>.*?</tr>", usage, re.S)
+                         if "data-key='grixis'" in r)
+        return {
+            "share": re.findall(r"href='(https://moxfield[^']*)'[^>]*>([^<]*)<", row),
+            "head": _page_name(head)[1],
+            "usage": re.findall(r"href='(https://moxfield[^']*)'[^>]*>([^<]*)<", usage_row),
+        }
+
+    def deck(deck_id):
+        return f"https://moxfield.com/decks/{deck_id}"
+
+    for demo, deck_id, month in ((served("before", False), old, "Dec 2025"),
+                                 (served("after", True), new, "Jan 2026")):
+        assert linked(demo) == {
+            "share": [(deck(deck_id), f"{month} ↗")],
+            "head": [deck(deck_id)],
+            "usage": [(deck(deck_id), f"Deck example, {month} ↗"),
+                      (deck(deck_id), f"{month} ↗")],
+        }, deck_id
+
+
 def test_a_pair_that_never_met_refuses_in_the_finishes_card_alone(tmp_path, snapshot_dir):
     # Refusal is a common answer for a pair (the median pair of the best-covered
     # archetypes shares four events), so it reads as a line about the two archetypes

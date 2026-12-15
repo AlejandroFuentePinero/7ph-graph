@@ -2221,12 +2221,10 @@ def _example_oracle(live_graph):
 
 def test_every_deck_example_on_the_record_is_the_best_its_window_holds(live_graph):
     # #430's done bar, over the real record: the archetype's pick, and on every card
-    # in 20 decks or more (the 14,445 Usage rows the grilling measured) its pick
-    # under each board. Each is of its archetype, runs the card on that board, comes
-    # from an event that published its field, and no deck of the archetype in its
-    # window or a nearer one beats it. Where the archetype's own pick runs the card,
-    # the card's pick is that deck. Every card is not graded: a call costs about
-    # 25 ms, and every card under three boards is 17,000 of them.
+    # on record its pick under each board. Each is of its archetype, runs the card
+    # on that board, comes from an event that published its field, and no deck of
+    # the archetype in its window or a nearer one beats it. Where the archetype's
+    # own pick runs the card, the card's pick is that deck.
     ranked, boards = _example_oracle(live_graph)
     overall = deck_examples(live_graph)
     assert {tag: pick.deck_id for tag, pick in overall.items()} == {
@@ -2234,7 +2232,7 @@ def test_every_deck_example_on_the_record_is_the_best_its_window_holds(live_grap
 
     counts = card_deck_counts(live_graph)
     graded = 0
-    for canon in (c for c, n in counts.items() if n >= 20):
+    for canon in counts:
         for board in (None, "Main", "Side"):
             def runs(deck_id):
                 on = boards[canon].get(deck_id, set())
@@ -2250,5 +2248,5 @@ def test_every_deck_example_on_the_record_is_the_best_its_window_holds(live_grap
                 if runs(overall[tag].deck_id):
                     assert pick.deck_id == overall[tag].deck_id, (canon, board, tag)
             graded += len(picks)
-    # The population is the one the ruling was measured on, not an empty loop.
-    assert graded > 14_000
+    # Every card's picks, not an empty loop: 79,481 on the 2026-12 record.
+    assert graded > 75_000
