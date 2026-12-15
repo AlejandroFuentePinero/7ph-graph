@@ -377,6 +377,8 @@ node scripts/validate_palette.js "#3987e5,#d95926,#199e70,#c98500,#d55181,#00830
   under 8px across is drawn with a 1.5px outline, since 2px all but fills it: the solo
   timeline's (7px) and a pair chart's once it holds enough events ("The finish
   timelines" below)._
+  _Amended 2026-12-15 (#442): the archetype page draws no timeline, solo or pair, so
+  neither is a case of the rule any more. The rule stands._
   _Amended 2026-11-16 (#336): a band is painted under that chart now, beneath 12 of
   its 37 markers. It keeps the opaque fill: 35 of the 37 overlap another, and the
   band is faint enough (the accent at 0.10) that the fill is within 22 of 255 of it
@@ -984,7 +986,8 @@ panel's padding (§13), and where the invitation and the year's scope are stated
   count-only placeholder and no examples: an example there is a person put on show
   without having asked to be.
 - **A result lands in view.** A focus archetype on Meta drew its chart 965px down a
-  900px window and an archetype's timeline 1,330px down. After a pick the page brings
+  900px window and an archetype's timeline 1,330px down (the card is its running
+  count since #442). After a pick the page brings
   the result's top up to the middle of the window, when it starts lower than that,
   and leaves the page alone otherwise. The middle and not the top: at the top, a
   phone's stacked controls left the screen while the reader was still using them.
@@ -1349,7 +1352,8 @@ the header's one-row width (§11), and the year's scope (§14).
   (the years it has a deck in) and four tiles, then a card each for its share over
   time and its finishes over time. At 1440 the name is at 240px and the tiles at
   315px, with no scroll; the finishes chart was the first thing a pick drew and
-  started 1,017px down.
+  started 1,017px down. _Amended 2026-12-15 (#442): the second card is the running
+  count ("An archetype's running count" below)._
 - **The tiles are the archetype's dot on the landscape, in numbers.** For the
   record's latest year: its share of that year's decks (over the count pair), its
   rank by share among the archetypes played, its mean finish, and the events that
@@ -1398,6 +1402,9 @@ the header's one-row width (§11), and the year's scope (§14).
   events the two share. Two means level to within float error are level, which the
   chart headline's count now holds to as well (one meeting on the real record was
   counted as a win by 5e-17). One archetype's head keeps its own tiles._
+  _Amended 2026-12-15 (#442): the fourth tile is gone. It stated the running count's
+  last value a second time, and the card's headline under the head states it, so a
+  pair's head has three tiles._
 - **One colour down the page.** The page's two charts draw an archetype in the same
   hue, the palette's first for the subject and second for the one it is compared
   with. So the hue is the page's, not the one the archetype carries on Metagame's
@@ -1879,6 +1886,11 @@ of the same date.
   below, the chart's dimmed legend entries at 2.10, which left with the chart.
 
 ## The finish timelines (#335)
+
+_The archetype half is replaced by "An archetype's running count" below (#442), and
+the pilot half left with #422, so no page draws these charts now. Kept as the record
+of the rulings they carried: the refusal of a gap bar, and the range strip the
+landscape still draws._
 
 Decided 2026-11-17. The charts of finishes over time were heavy where they should be
 light and unreadable where events are dense: two archetypes' 84 shared events as two
@@ -2387,3 +2399,58 @@ Lightning Bolt, and a pair that shares no deck (Abiding Grace and ________ Gobli
   acceptance shot went with it. Every earlier section that describes a graph, its panel
   or its focus describes what was there.
 
+## An archetype's running count (#405, #442)
+
+Decided 2026-12-15. The second card on an archetype's page drew one point per event,
+the mean of one to three decks, swinging from near last to near first between
+neighbouring events, under a headline that most often said the pattern could be a
+coin's. The owner picked a running count from three prototypes on the real record
+("I like C as it provides a better level of granularity than just year congregate";
+tag `archive/prototype-405-archetype-finishes`, variant C), and this is that form built
+fresh in the app's own parts. The reasoning is the note on ADR 0013's #335 amendment.
+
+- **The frame is the head-to-head's running count (#433).** The events the headline
+  counts, oldest first and evenly spaced, under the Finishes charts' year marks; a
+  symmetric scale with "Level" across its middle; "Events ahead" up the side; and the
+  plot at the head-to-head's height, 200px, and 160px on a phone.
+- **The count moves by the headline's own rules.** Alone: up one where the
+  archetype's mean finish beat the middle of the field, down one where it was worse,
+  flat at exactly the middle. A pair: up one where the first finished better, down
+  one where the second did, flat where level. One function steps both the line and
+  the headline, so the line ends at the headline's count.
+- **A fair coin's range is drawn under the line**, a light fill with a dashed edge:
+  the counts a coin lands in nine times in ten after that many events. Its edges are
+  the headline's coin gate rewritten for the line, so a line outside the band is
+  exactly a count the headline states without its hedge. Measured on the 2026-12
+  record, the two agree on all 96 archetypes the picker offers and on all 780 drawable
+  pairs among the 40 with the most events. The edges count the level events (a pair's
+  widen both ways, an archetype alone's shift the band up); a band that ignores them
+  disagrees on 1 and 10. The scale reaches the furthest of the line and the band.
+- **The ground between the line and level** is in the palette's third hue above and
+  eighth below for an archetype alone, the two the Metagame table reads above and
+  below the middle in (#441), and in the first two for a pair, the hues Share over
+  time draws the same archetypes in.
+- **Each corner names a side and its count**: "Above the middle at 72" and "Below
+  the middle at 46" for Grixis, "Grixis ahead at 38" and "Walks ahead at 48" for the
+  pair. The line is one count less the other, and a pair is never stated as its gap
+  alone (ruled 2026-11-17, "The finish timelines" above).
+- **The card's head** is the title "Running count" with its link to how it is
+  measured, the headline word for word as it was, then the key: the band's swatch and
+  "A fair coin's range, nine times in ten".
+- **A bounded meeting (ADR 0024) carries a ▽ on its step**, 12px whatever the plot's
+  stretch, and the key adds "▽ Drawn at the best it could have been" only where one is
+  drawn. On the record, Grixis and Goblins carry one.
+- **A pair placed together at fewer than two events** keeps its sentence in the card,
+  under the title, with no plot.
+- **Page height**, `#archetype-page`, measured on the running app over the real
+  record, against main as the pick measured it:
+
+| Case | 1440px, main / built | 390px, main / built |
+|---|---|---|
+| Grixis | 1,293 / 1,158 | 1,414 / 1,239 |
+| Wheels | 1,312 / 1,176 | 1,435 / 1,260 |
+| Grixis and Walks | 1,502 / 1,348 | 1,694 / 1,445 |
+| Grixis and Aluren | 1,502 / 1,348 | 1,694 / 1,445 |
+
+  Nothing scrolls sideways at 390px, and both corners sit inside the plot at both
+  widths.

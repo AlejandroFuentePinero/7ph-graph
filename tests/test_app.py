@@ -3,8 +3,7 @@ import json
 import math
 import re
 from collections import Counter
-from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from html.parser import HTMLParser
 from typing import NamedTuple
 
@@ -28,21 +27,18 @@ from graph7ph.app import (
     _draw_with_progress,
     _adoption_figure,
     _adoption_cards,
-    _BOUND_LEGEND,
-    _BOUND_SYMBOL,
+    _archetype_steps,
     _archetype_timeline_caption,
-    _archetype_timeline_figure,
+    _coin_range,
     _chart_heading,
     _IMPUTED_LEGEND,
     _confidence_size,
     _landscape_caption,
     _landscape_figure,
     _landscape_top,
-    _observation_marker,
     _own_name_first,
     _PILOTS_TAB,
     _PRIVACY_NOTE,
-    _between_line_polys,
     _masthead_html,
     _provenance_html,
     _leaderboard_html,
@@ -178,7 +174,7 @@ def test_faq_tab_is_last_with_linked_boxes_for_each_headline_metric(tmp_path, sn
     # The co-occurrence graph is the "Played with" table since #436.
     for metric in ("Meta share", "Metagame landscape", "Finishes",
                    "Head-to-head", "Adoption over time",
-                   "Player leaderboard", "Finishes over time", "Usage", "Played with",
+                   "Player leaderboard", "Running count", "Usage", "Played with",
                    "Specialisation"):
         assert metric in body, metric
 
@@ -914,63 +910,18 @@ def test_the_subject_is_stated_once_and_escaped():
     assert "A&lt;b&gt;" in escaped
 
 
-def test_band_over_a_non_crossing_segment_is_one_trapezoid_tinted_by_the_upper_line():
-    # a stays above b across the segment, so a single polygon carries a_above True.
-    polys = list(_between_line_polys([(0, 0.8, 0.2), (1, 0.9, 0.3)]))
-
-    assert len(polys) == 1
-    xs, ys, a_above = polys[0]
-    assert a_above is True
-    assert xs == [0, 1, 1, 0]
-    assert ys == [0.8, 0.9, 0.3, 0.2]
-
-
-def test_band_splits_at_a_crossing_so_each_half_takes_the_line_above_it_there():
-    # a starts below b and ends above: two halves meeting at the crossing, the first
-    # tinted for b (a_above False), the second for a (a_above True).
-    polys = list(_between_line_polys([(0, 0.2, 0.8), (2, 0.8, 0.2)]))
-
-    assert len(polys) == 2
-    (xs0, ys0, a_above0), (xs1, ys1, a_above1) = polys
-    assert (a_above0, a_above1) == (False, True)
-    # The crossing is the shared apex of both triangles: midway here, y = 0.5.
-    assert xs0[1] == 1 and ys0[1] == 0.5
-    assert xs1[0] == 1 and ys1[0] == 0.5
-
-
-def test_a_null_end_on_either_line_breaks_the_band_over_that_segment():
-    # b is unscored at the middle event, so neither adjoining segment fills.
-    polys = list(_between_line_polys([(0, 0.8, 0.2), (1, 0.5, None), (2, 0.6, 0.3)]))
-
-    assert polys == []
-
-
-def test_two_lines_equal_across_a_segment_draw_no_band():
-    assert list(_between_line_polys([(0, 0.5, 0.5), (1, 0.5, 0.5)])) == []
-
-
 def test_every_range_control_is_one_plain_strip_with_no_instruction_and_no_tint():
     # AC (#335): under each timeline sat a 44px slab in the app's accent reading "Time
     # range filter (drag to slice)". It is a neutral strip that says nothing: about
     # half as tall, since the prototype's 12px was ruled too easy to miss and the slab
-    # too much. AC (#366): the landscape kept the slab and now carries the same strip,
-    # so this reads every chart that has a range control, the archetype timelines and
-    # the landscape, and holds them to each other as well as to the ruling: a second
-    # look for one of them fails here. (The pilots' timeline left with #422.)
+    # too much. AC (#366): the landscape kept the slab and now carries the same strip.
+    # It is the one chart with a range control since #442 took the archetype
+    # timelines away (the pilots' left with #422).
     neutral = _rgba(theme.TOKENS["text-dim"], 1).removesuffix(", 1)")
-    timelines = (
-        _archetype_timeline_figure(
-            "Storm", "Lands", _timeline_points((1, 0.2, 3, 0.4, 2), (2, 0.6, 1, 0.3, 4)),
-        ),
-        _archetype_timeline_figure(
-            "Storm", None, _timeline_points((1, 0.2, 3), (2, 0.6, 1)),
-        ),
-    )
     landscape = _landscape_figure(_landscape_cells(
         ("grixis", 30, 0.45), ("storm", 20, 0.4), ("lands", 10, 0.55),
     ))
-    looks = set()
-    for fig in (*timelines, landscape):
+    for fig in (landscape,):
         assert "245,158,11" not in fig.to_json()  # the amber retired in #85, at any opacity
         slider = fig.layout.xaxis.rangeslider
         assert slider.visible
@@ -980,7 +931,6 @@ def test_every_range_control_is_one_plain_strip_with_no_instruction_and_no_tint(
         # accent the slab wore.
         assert slider.bgcolor.startswith(neutral)
         assert slider.bordercolor.startswith(neutral)
-        looks.add((slider.bgcolor, slider.bordercolor, slider.borderwidth))
         # Plotly's own rule for the band: `thickness` of the plot the margins leave.
         margin = fig.layout.margin
         band = slider.thickness * ((fig.layout.height or 450) - margin.t - margin.b)
@@ -993,14 +943,6 @@ def test_every_range_control_is_one_plain_strip_with_no_instruction_and_no_tint(
         # is added to rather than absorbed, and the one the landscape carried left
         # 55px of empty card under the axis title.
         assert fig.layout.margin.b == 8
-    # One fill, one edge, one edge width between them.
-    assert len(looks) == 1
-    for fig in timelines:
-        # The legend takes the room above the plot while the shared styler's tight
-        # bottom, read above, survives underneath, from two separate calls: a layout
-        # update that replaced rather than merged would cramp the chart without
-        # changing a colour this test reads.
-        assert fig.layout.margin.t == 48
 
 
 def _caption_lines(caption: str | None) -> list[str]:
@@ -1110,16 +1052,13 @@ def test_every_charts_hover_box_is_set_in_the_app_face_and_tokens():
     # the colour of the trace under it, outlines and letters it in whichever of dark
     # grey and white contrasts with that, and sets it in Arial whatever the figure's
     # own font is. The running page holds the drawn box for the chart Meta opens on
-    # (`tests/test_explorer_page.py`); this holds what all four charts ask for.
+    # (`tests/test_explorer_page.py`); this holds what every chart asks for.
     figures = [
         _trend_figure(_meta_series(("aggro", 2024, 0.3)), {"aggro"}),
         _adoption_figure([("Sol Ring", Series(cells=[
             AdoptionCell(year=2024, count=30, share=0.03, year_total=1000),
         ]))]),
         _landscape_figure(_landscape_cells(("grixis", 30, 0.45), ("storm", 20, 0.4))),
-        _archetype_timeline_figure(
-            "Storm", "Lands", _timeline_points((1, 0.2, 3, 0.4, 2), (2, 0.6, 1, 0.3, 4)),
-        ),
     ]
     for fig in figures:
         box = fig.layout.hoverlabel
@@ -1178,36 +1117,6 @@ def test_observation_markers_carry_a_surface_ring_over_a_thin_dashed_join():
     assert trace.marker.color == theme.TOKENS["surface"]  # the surface ring
     assert trace.marker.line.width == 2  # a 2px outline in the series colour
     assert trace.marker.line.color == palette.CATEGORICAL[0]
-
-
-def test_the_markers_that_sit_on_a_tinted_fill_drop_their_opaque_ring():
-    # AC (#172): the surface fill only reads as hollow over bare surface. The rivalry
-    # charts painted a tint under their points (the band between two lines), as
-    # the solo timeline did while it was filled to the axis, and there the fill
-    # punched a surface-coloured hole in it: 0 of 6 band-facing half-discs matched the band on the pilot chart, 1 of 67
-    # on the archetype one, median channel delta 36. Those points go fully transparent
-    # so the ring reads against what it covers. Every chart that paints nothing under
-    # its points keeps the opaque fill and the occlusion it buys.
-    def marker_fills(fig):
-        return {t.marker.color for t in fig.data if "markers" in (t.mode or "")}
-
-    transparent = {"rgba(0,0,0,0)"}
-    assert marker_fills(_archetype_timeline_figure(
-        "Storm", "Lands", _timeline_points((1, 0.2, 3, 0.4, 2), (2, 0.6, 1, 0.3, 4)),
-    )) == transparent
-
-    surface = {theme.TOKENS["surface"]}
-    # Solo paints nothing under its points since #335 (it filled its one line to the
-    # axis), so they are back on the bare surface and keep the opaque fill.
-    assert marker_fills(_archetype_timeline_figure(
-        "Storm", None, _timeline_points((1, 0.4, 1), (2, 0.6, 2)),
-    )) == surface
-    assert marker_fills(_landscape_figure(_landscape_cells(
-        ("grixis", 30, 0.45), ("storm", 20, 0.4),
-    ))) == surface
-    assert marker_fills(_adoption_figure([("Sol Ring", Series(cells=[
-        AdoptionCell(year=2024, count=30, share=0.03, year_total=1000),
-    ]))])) == surface
 
 
 def test_the_app_builds_end_to_end_over_a_real_artifact(tmp_path, snapshot_dir):
@@ -1563,7 +1472,6 @@ def test_every_chart_that_reads_finishes_against_the_middle_draws_one_neutral_li
         _landscape_figure(_landscape_cells(
             ("storm", 30, 0.2), ("oracle", 20, 0.25), ("grixis", 10, 0.3),
         )),
-        _archetype_timeline_figure("Storm", None, _timeline_points((1, 0.4, 1))),
     ]
 
     for fig in figures:
@@ -1605,30 +1513,6 @@ def test_the_landscape_draws_tall_enough_that_its_furniture_does_not_own_the_fra
     assert fig.layout.height == _LANDSCAPE_HEIGHT
     # Taller than the default it is overriding, or the override says nothing.
     assert _LANDSCAPE_HEIGHT > 450
-
-
-def test_a_range_control_keeps_its_own_depth_whatever_the_height_of_its_chart():
-    # The control is furniture, so it does not grow with the chart it sits under: Plotly
-    # takes its thickness as a fraction of the plot, and the flat 0.12 this passed drew
-    # 44px under a 450px figure but 75 under the landscape's 640. Read off two charts
-    # that draw at different heights, so a band that ignores height cannot pass twice.
-    # Both are the 24px strip since #366.
-    landscape = _landscape_figure(
-        _landscape_cells(("grixis", 30, 0.45), ("storm", 20, 0.4)))
-    timeline = _archetype_timeline_figure(
-        "Storm", "Lands", _timeline_points((1, 0.2, 3, 0.4, 2), (2, 0.6, 1, 0.3, 4)))
-
-    def band(fig):
-        # Plotly's own rule for the band: `thickness` of the plot the margins leave.
-        margin = fig.layout.margin
-        return fig.layout.xaxis.rangeslider.thickness * (
-            (fig.layout.height or 450) - margin.t - margin.b)
-
-    assert band(landscape) == pytest.approx(24)
-    assert band(timeline) == pytest.approx(24)
-    # And the two charts really do draw at different heights, or one band proves nothing
-    # about the other.
-    assert landscape.layout.height != (timeline.layout.height or 450)
 
 
 def test_the_landscape_hands_the_page_every_name_and_names_no_region():
@@ -1771,12 +1655,12 @@ def test_the_timeline_caption_is_a_sentence_under_the_caption_rule():
         "the data.</div>"
     )
 
-    # The caret's legend is a caption of its own, as on the pilot head-to-head.
+    # A bounded meeting adds no caption: the ▽'s line is the running count's key
+    # since #442.
     bounded = _archetype_timeline_caption("Storm", "Lands", _timeline_points(
         (1, 0.2, 3, 0.4, 2), (2, None, 0, 0.3, 1), (3, 0.1, 2, 0.5, 1), bounds={2: 0.7},
     ))
-    assert bounded.endswith(f"<div class='caption'>{_BOUND_LEGEND}.</div>")
-    assert bounded.count("<div class='caption'>") == 2
+    assert bounded.count("<div class='caption'>") == 1 and "▽" not in bounded
 
 
 def test_the_timeline_headline_counts_the_events_each_archetype_led():
@@ -1852,328 +1736,6 @@ def test_a_solo_timeline_states_its_span_and_nothing_else():
     assert "1 to 3" not in caption
 
 
-def test_a_solo_timeline_is_its_events_as_points_against_the_middle_of_the_field():
-    # AC (#335): with one archetype the plot is every event it attended as a point, read
-    # against the 0.5 line. It was a dashed line filled down to zero (#151), and zero is
-    # not what a finish is read against, so the fill meant nothing; the join is gone
-    # with it, since each point is a mean of one to three decks and the line between
-    # two of them drew a movement ADR 0013 could not tell from shuffled data. No
-    # smoothed or trend line takes its place.
-    fig = _archetype_timeline_figure(
-        "Storm", None, _timeline_points((1, 0.2, 3), (2, 0.6, 1), (3, None, 0)),
-    )
-    (trace,) = fig.data
-
-    assert trace.mode == "markers"
-    assert trace.fill is None
-    # The finish is flipped for the eye as on every other chart, and an event the
-    # source scored none of its decks at draws no point rather than a fabricated zero.
-    assert list(trace.y) == [pytest.approx(0.8), pytest.approx(0.4), None]
-    assert [(s.y0, s.y1) for s in fig.layout.shapes] == [(0.5, 0.5)]
-    # A registration-date x, not the shared styler's category-Year axis: this plot
-    # spans the whole corpus and two events in one year must not share an x.
-    assert fig.layout.xaxis.type == "date"
-    assert list(trace.x) == [datetime(2025, 3, d) for d in (1, 2, 3)]
-
-    # The decks behind each point ride in the hover, not in the marker: this plot draws
-    # a point per event, so a size channel over a hundred overlapping rings would bury
-    # them. Uniform rings, smaller than the shared one, which crowds at this density.
-    assert trace.marker.size < _observation_marker("#000")["size"]
-    # On the bare surface now, so the ring keeps the opaque fill that lets one point
-    # cover another where they overlap.
-    assert trace.marker.color == theme.TOKENS["surface"]
-    # The count rides customdata rather than the template, so a bounded point can say
-    # what it is instead of printing "0 decks" (ADR 0024).
-    assert list(trace.customdata[0]) == [numfmt.score(0.8), "3 decks"]
-
-
-def _pair_figures(dates):
-    """The pair chart, two archetypes', over shared events on ``dates``, handed over
-    in the order given. (Two pilots' was the other until #422.)"""
-    return (
-        _archetype_timeline_figure("Storm", "Lands", Series(cells=[
-            ArchetypeTimelinePoint(event=f"E{at}", date=date, mean_norm_a=0.2,
-                                   decks_a=1, mean_norm_b=0.4, decks_b=1)
-            for at, date in enumerate(dates)
-        ])),
-    )
-
-
-def test_a_pairs_events_are_spaced_evenly_in_date_order_with_each_year_named():
-    # AC (#335): on a date axis the busy seasons pack their events together, and the
-    # 2026 half of a long rivalry was a scribble. Both pair charts space their events
-    # evenly, oldest first, so every meeting gets the same room: the date moves to
-    # the hover, and the axis names each year at the middle of its run with a rule
-    # where one year gives way to the next.
-    # Twelve shared events: one in 2023, five in 2024, six in 2025, a month or a week
-    # apart, handed over newest first.
-    dates = [datetime(2023, 6, 5),
-             *(datetime(2024, month, 1) for month in (2, 3, 4, 5, 6)),
-             *(datetime(2025, 9, day) for day in (1, 8, 15, 22, 27, 30))]
-    for fig in _pair_figures(dates[::-1]):
-        lines = [t for t in fig.data if t.fill != "toself" and t.x[0] is not None]
-        axis = fig.layout.xaxis
-        assert axis.type == "linear"
-        for line in lines:
-            assert list(line.x) == list(range(12))
-            assert line.text[0] == "05 Jun 2023" and line.text[-1] == "30 Sep 2025"
-            assert line.hovertemplate.startswith("%{text} · ")
-            # Clipped to the plot: a sliced run otherwise draws its joins out over the
-            # axis title, as the prototype did at phone width.
-            assert line.cliponaxis is not False
-        # 2024 runs over events 1 to 5 and 2025 over 6 to 11. The one event of 2023 is
-        # marked by its rule alone: with twelve events on a phone's 260px plot it has
-        # under 22px, and a year's name needs 34.
-        assert list(axis.tickvals) == [3, 8.5]
-        assert list(axis.ticktext) == ["2024", "2025"]
-        rules = sorted(s.x0 for s in fig.layout.shapes if s.x0 == s.x1)
-        assert rules == [0.5, 5.5]
-        assert axis.title.text == "Shared events, oldest to newest"
-        # The band is drawn over the same even spacing as the lines it sits between.
-        for band in (t for t in fig.data if t.fill == "toself"):
-            assert all(0 <= x <= 11 for x in band.x if x is not None)
-
-
-def test_a_pairs_rings_are_sized_to_how_many_events_it_draws():
-    # AC (#335): the pilot chart drew the shared 12px ring whatever the pair and the
-    # archetype chart a fixed 9, which at 84 events overlapped into a band over the
-    # lines. Both now take one size from the count. A phone gives 260px to at most 26
-    # events, and a ring takes six tenths of an event's room there: two events have
-    # 130px each and keep the shared 12px ring; forty show 26 at 10px each, so 6px.
-    def pair(events):
-        return _pair_figures(
-            [datetime(2025, 1, 1) + timedelta(days=at) for at in range(events)])
-
-    def rings(fig):
-        return {(t.marker.size, t.marker.line.width) for t in fig.data
-                if "markers" in (t.mode or "")}
-
-    for fig in pair(2):
-        assert rings(fig) == {(12, 2)}
-    # A 2px outline would all but fill a 6px ring, so the small ones are drawn finer.
-    for fig in pair(40):
-        assert rings(fig) == {(6, 1.5)}
-
-
-def test_a_bound_keeps_a_mark_large_enough_to_read_apart_in_a_long_pair():
-    # AC (#335): a finish the source never scored still reads apart from a scored one.
-    # Its mark is a triangle beside rings (ADR 0024), and at the 6px a long pair's rings
-    # shrink to, the two shapes stop reading apart. On the real record 11 of the 232
-    # pairs of the 25 most played archetypes that share 26 or more events carry one. So
-    # the triangle keeps 9px, the size it was drawn at on the archetype chart before,
-    # while the rings beside it take the pair's own size.
-    days = [datetime(2025, 1, 1) + timedelta(days=at) for at in range(40)]
-    timeline = Series(cells=[
-        ArchetypeTimelinePoint(
-            event=f"E{at}", date=day, mean_norm_a=None if at == 3 else 0.2,
-            decks_a=0 if at == 3 else 1, mean_norm_b=0.4, decks_b=1,
-            bound_a=0.7 if at == 3 else None)
-        for at, day in enumerate(days)
-    ])
-    for fig in (_archetype_timeline_figure("Storm", "Lands", timeline),):
-        bounded, scored = (t for t in fig.data if "markers" in (t.mode or ""))
-        assert bounded.marker.symbol[3] == _BOUND_SYMBOL
-        assert list(bounded.marker.size) == [6, 6, 6, 9, *[6] * 36]
-        assert scored.marker.size == 6
-
-
-def test_a_pair_draws_both_lines_with_the_band_shaded_toward_whoever_leads():
-    # AC (#151): with two archetypes both lines are drawn and the band between them is
-    # tinted with the colour of whichever is ahead, matching the pilot head-to-head.
-    # Storm leads at the first point, Lands at the second, so the band splits.
-    series = _timeline_points((1, 0.2, 3, 0.4, 2), (2, 0.6, 1, 0.3, 4))
-    fig = _archetype_timeline_figure("Storm", "Lands", series)
-
-    lines = [t for t in fig.data if t.fill != "toself"]
-    bands = [t for t in fig.data if t.fill == "toself"]
-    assert [t.name for t in lines] == ["Storm", "Lands"]
-    # Neither line fills to the axis: the filled region is the gap between them.
-    assert {t.fill for t in lines} == {None}
-    assert [list(t.y) for t in lines] == [
-        [pytest.approx(0.8), pytest.approx(0.4)], [pytest.approx(0.6), pytest.approx(0.7)],
-    ]
-
-    # One band trace per leader, each in that archetype's own colour at the shared
-    # translucency, the same two hues the head-to-head takes by position.
-    assert {t.fillcolor for t in bands} == {
-        _rgba(palette.CATEGORICAL[0], 0.18), _rgba(palette.CATEGORICAL[1], 0.18),
-    }
-
-    # AC: the hover gives the deck count per side, so a point resting on one deck is
-    # readable as such on the side it is thin on.
-    assert [list(t.customdata[0]) for t in lines] == [
-        [numfmt.score(0.8), "3 decks"], [numfmt.score(0.6), "2 decks"],
-    ]
-    # ... and only in the hover: both lines draw uniform rings, so the eye follows the
-    # lines and the band rather than a field of differently sized markers.
-    assert len({t.marker.size for t in lines}) == 1
-
-
-def test_a_side_with_no_finish_draws_at_its_bound_so_the_line_and_band_carry_through():
-    # ADR 0024. At E2 the source scored none of Storm's decks, but it published down
-    # far enough to bound the tail: Storm finished no better than 0.7 (a score of 0.3),
-    # so the point is drawn there rather than left as a hole the line breaks over.
-    series = _timeline_points(
-        (1, 0.2, 3, 0.4, 2), (2, None, 0, 0.3, 1), (3, 0.1, 2, 0.5, 1),
-        bounds={2: 0.7},
-    )
-    fig = _archetype_timeline_figure("Storm", "Lands", series)
-    lines = [t for t in fig.data if t.fill != "toself"]
-    storm, lands = lines
-
-    # The line runs through all three points rather than breaking at the middle one.
-    assert list(storm.y) == [pytest.approx(0.8), pytest.approx(0.3), pytest.approx(0.9)]
-    assert None not in list(storm.y)
-
-    # The band spans the bounded point too, so the gap reads across the whole run. At
-    # the bound it is the smallest gap the record allows: Storm is at or below it.
-    bands = [t for t in fig.data if t.fill == "toself"]
-    assert any(pytest.approx(0.3) in [v for v in t.y if v is not None] for t in bands)
-
-    # The bounded point is a caret, not a ring, so it never reads as an observation.
-    assert list(storm.marker.symbol) == ["circle", _BOUND_SYMBOL, "circle"]
-    # The side that was scored is untouched: rings throughout, and its own value.
-    assert list(lands.marker.symbol) == ["circle"] * 3
-    assert list(lands.y) == [pytest.approx(0.6), pytest.approx(0.7), pytest.approx(0.5)]
-
-    # The hover states the inequality in the readout itself, and says what sits where
-    # a deck count would: a bounded point rests on no scored deck to count.
-    assert list(storm.customdata[1]) == [f"≤ {numfmt.score(0.3)}", "no finish published"]
-    assert list(storm.customdata[0]) == [numfmt.score(0.8), "3 decks"]
-
-
-def test_the_bound_caret_is_drawn_by_the_hollow_mechanism_the_rings_use():
-    # Regression: the caret shipped as `triangle-down-open`, and rendered nothing. An
-    # `-open` symbol draws no fill and strokes itself in `marker.color`, ignoring
-    # `marker.line`; both rivalry charts set `marker.color` fully transparent so their
-    # rings read hollow over the band, so the caret stroked in transparent. The point
-    # had a y, the line joined through it, and there was no mark on screen, which is
-    # invisible to every assertion about y and symbol.
-    #
-    # The invariant is the pairing, not the glyph: a symbol that takes its stroke from
-    # the fill cannot sit on a transparent fill. (The pilots' timeline set it too,
-    # until #422.)
-    timeline = _timeline_points(
-        (1, 0.2, 3, 0.4, 2), (2, None, 0, 0.3, 1), bounds={2: 0.7},
-    )
-    figures = (_archetype_timeline_figure("Storm", "Lands", timeline),)
-    for fig in figures:
-        drawn = next(t for t in fig.data
-                     if t.fill != "toself" and _BOUND_SYMBOL in list(t.marker.symbol or []))
-        # The fill really is transparent, so the pairing below is the live case rather
-        # than a rule about a configuration nothing uses.
-        assert drawn.marker.color == "rgba(0,0,0,0)"
-        assert not any(str(s).endswith("-open") for s in drawn.marker.symbol)
-        # What the caret is actually outlined by, the same 2px the rings carry.
-        assert drawn.marker.line.width == 2
-
-
-def test_a_bounded_first_point_keeps_the_ring_on_the_legend_swatch():
-    # Issue #216: the legend swatch copies `marker.symbol[0]`, so a pair whose first
-    # shared event bounds one side captioned that whole line as "no finish published"
-    # when only one point is. The drawn trace keeps its per-point symbols but cedes
-    # its legend entry to a data-less pin whose scalar circle the swatch cannot
-    # misread, grouped with the drawn trace so one legend item still toggles both.
-    timeline = _timeline_points(
-        (1, None, 0, 0.3, 1), (2, 0.2, 3, 0.4, 2), bounds={1: 0.7},
-    )
-    for fig in (_archetype_timeline_figure("Storm", "Lands", timeline),):
-        drawn = next(t for t in fig.data
-                     if t.fill != "toself" and _BOUND_SYMBOL in list(t.marker.symbol or []))
-        assert drawn.marker.symbol[0] == _BOUND_SYMBOL
-        assert drawn.showlegend is False
-
-        pin = next(t for t in fig.data if t.name == drawn.name and t is not drawn)
-        assert pin.marker.symbol == "circle"
-        assert pin.showlegend is not False
-        assert list(pin.x) == [None] and list(pin.y) == [None]
-        # The swatch it draws must look like the line it stands for.
-        # The line states a size per point where it carries a bound (#335), so the
-        # swatch is held to its ring, the second point here.
-        assert drawn.marker.symbol[1] == "circle"
-        assert pin.marker.size == drawn.marker.size[1]
-        assert pin.line.color == drawn.line.color
-        # One legend item, not two: clicking it toggles the pin and the line together.
-        assert pin.legendgroup == drawn.legendgroup
-        assert drawn.legendgroup is not None
-
-        # The scored side is untouched: its first symbol is the ring the swatch
-        # copies correctly, so it keeps its own legend entry and gains no pin.
-        others = [t for t in fig.data
-                  if t.fill != "toself" and t is not drawn and t is not pin]
-        assert len(others) == 1 and others[0].showlegend is not False
-
-
-def test_a_bounded_point_never_outranks_the_side_that_was_actually_scored():
-    # The guarantee that makes the bound safe to draw (ADR 0024): it is the first slot
-    # below the last one the event published, so a mean over published finishes can
-    # never sit below it. Drawn at its best case, the bounded side still loses, so the
-    # band can understate the gap and can never point the wrong way.
-    series = _timeline_points((1, 0.1, 1, 0.2, 1), (2, None, 0, 0.5, 1), bounds={2: 0.7})
-    fig = _archetype_timeline_figure("Storm", "Lands", series)
-    storm, lands = [t for t in fig.data if t.fill != "toself"]
-
-    assert storm.y[1] < lands.y[1]
-
-
-def test_a_point_nothing_bounds_still_breaks_the_line():
-    # ADR 0024's gate, at the drawing end. A bracket bounds its unscored decks only by
-    # "not the winner", so the tool hands the point no bound and the line keeps ADR
-    # 0013's break rather than drawing a value nothing supports.
-    series = _timeline_points((1, 0.2, 3, 0.4, 2), (2, None, 0, 0.3, 1), (3, 0.1, 2, 0.5, 1))
-    fig = _archetype_timeline_figure("Storm", "Lands", series)
-    storm = next(t for t in fig.data if t.name == "Storm")
-
-    assert list(storm.y) == [pytest.approx(0.8), None, pytest.approx(0.9)]
-    assert list(storm.marker.symbol) == ["circle"] * 3
-
-
-def test_a_shared_event_neither_side_was_scored_at_bounds_neither():
-    # Two sides drawn at one bound would assert a tie the record does not hold: their
-    # two decks have distinct real finishes somewhere in one interval, and which is
-    # better is exactly what is missing. So both keep the break.
-    series = _timeline_points(
-        (1, 0.2, 3, 0.4, 2), (2, None, 0, None, 0), (3, 0.1, 2, 0.5, 1), bounds={2: 0.7},
-    )
-    fig = _archetype_timeline_figure("Storm", "Lands", series)
-    storm, lands = [t for t in fig.data if t.fill != "toself"]
-
-    assert storm.y[1] is None and lands.y[1] is None
-
-
-def test_a_solo_timeline_keeps_its_break_rather_than_bounding_the_gap():
-    # Out of scope by decision (ADR 0024): the guarantee above is about a comparison,
-    # and a solo timeline has none to get wrong. The picker's count already states the
-    # evidence behind it, so the attendance draws no point.
-    series = _timeline_points((1, 0.2, 3), (2, None, 0), (3, 0.1, 2), bounds={2: 0.7})
-    (trace,) = _archetype_timeline_figure("Storm", None, series).data
-
-    assert list(trace.y) == [pytest.approx(0.8), None, pytest.approx(0.9)]
-    # The bound is carried on the a side here and simply has no counterpart to be drawn
-    # against, so no caret reaches the plot and the caption owes no legend. It offered
-    # one on 12 of the 121 real solo timelines while the phantom b side took a bound too.
-    assert trace.marker.symbol == "circle"
-    assert _BOUND_LEGEND not in _archetype_timeline_caption("Storm", None, series)
-
-
-def test_the_timeline_caption_explains_the_caret_only_where_one_is_drawn():
-    # A legend line only where the plot carries the mark it explains (§14).
-    bounded = _timeline_points(
-        (1, 0.2, 3, 0.4, 2), (2, None, 0, 0.3, 1), (3, 0.1, 2, 0.5, 1), bounds={2: 0.7},
-    )
-    assert _BOUND_LEGEND in _archetype_timeline_caption("Storm", "Lands", bounded)
-
-    # A bound the figure does not draw summons no legend: at E2 neither side was
-    # scored, so no caret reaches the plot.
-    undrawn = _timeline_points(
-        (1, 0.2, 3, 0.4, 2), (2, None, 0, None, 0), (3, 0.1, 2, 0.5, 1), bounds={2: 0.7},
-    )
-    assert _BOUND_LEGEND not in _archetype_timeline_caption("Storm", "Lands", undrawn)
-
-    clean = _timeline_points((1, 0.2, 3, 0.4, 2), (2, 0.1, 2, 0.5, 1))
-    assert _BOUND_LEGEND not in _archetype_timeline_caption("Storm", "Lands", clean)
-
-
 def test_the_bounded_meeting_is_counted_to_the_side_that_was_scored():
     # The headline counts what the record settles, so it counts the bounded meeting and
     # awards it to the scored side. ADR 0024 shipped without this and the caption then
@@ -2185,14 +1747,9 @@ def test_the_bounded_meeting_is_counted_to_the_side_that_was_scored():
         (1, 0.2, 3, 0.4, 2), (2, None, 0, 0.3, 1), (3, 0.1, 2, 0.5, 1), bounds={2: 0.7},
     )
     caption = re.sub(r"<[^>]+>", "", _archetype_timeline_caption("Storm", "Lands", series))
-    fig = _archetype_timeline_figure("Storm", "Lands", series)
-    storm = next(t for t in fig.data if t.name == "Storm")
 
     # Storm leads E1 and E3, Lands takes E2: 2 of 3, not 2 of 2.
     assert "Storm finished better at 2 of 3 shared events" in caption
-    # And the denominator is now exactly what the chart draws, which is the property
-    # that was broken rather than the number: every drawn comparison is counted.
-    assert len([y for y in storm.y if y is not None]) == 3
 
 
 def test_a_meeting_neither_side_was_scored_at_is_drawn_by_nobody_and_counted_by_nobody():
@@ -2223,26 +1780,82 @@ def test_the_coin_gate_reads_the_denominator_the_headline_prints():
     assert "a split a coin could produce" not in caption
 
 
-def test_an_archetype_bound_off_a_decided_field_is_marked_too():
-    # A bound is `last published slot / (fieldSize - 1)`, so where the field is the
-    # project's the bound is too (ADR 0016, issue #166). Every archetype caret is drawn
-    # off GGWAD, whose 28 is Rule A's, so a bare "≤ 0.41" there made a false claim.
-    series = _timeline_points(
-        (1, 0.2, 3, 0.4, 2), (2, None, 0, 0.3, 1), bounds={2: 0.7},
-    )
-    decided = Series(cells=[series.cells[0],
-                            replace(series.cells[1], field_imputed="A")])
-    storm = next(t for t in _archetype_timeline_figure("Storm", "Lands", decided).data
-                 if t.name == "Storm")
+def test_the_running_count_steps_by_the_headlines_own_rules():
+    # Issue #442: the count moves once an event the headline counts, oldest first.
+    # Alone: up where the mean beat the middle, down where it did not, flat at exactly
+    # the middle; an event with no scored deck is no step. Handed over out of order.
+    solo = _archetype_steps(_timeline_points(
+        (5, 0.4, 1), (1, 0.2, 1), (2, 0.6, 1), (3, 0.5, 1), (4, None, 0),
+    ), paired=False)
+    assert [step.move for step in solo] == [1, -1, 0, 1]
+    assert [step.cell.event for step in solo] == ["E1", "E2", "E3", "E5"]
+    assert not any(step.bounded for step in solo)
 
-    assert list(storm.customdata[1]) == [
-        f"≤ {numfmt.score(0.3, imputed=True)}", "no finish published",
-    ]
+    # A pair: up where the first finished better, down where the second did, flat
+    # where they were level. At E2 Storm has no finish and is bounded at 0.7: Lands's
+    # 0.3 took it, and the step is marked as drawn at a bound (ADR 0024). At E4 neither
+    # side was scored, so there is no step.
+    pair = _archetype_steps(_timeline_points(
+        (1, 0.2, 3, 0.4, 2), (2, None, 0, 0.3, 1), (3, 0.4, 1, 0.4, 1),
+        (4, None, 0, None, 0), (5, 0.6, 1, 0.1, 1), bounds={2: 0.7, 4: 0.7},
+    ), paired=True)
+    assert [step.move for step in pair] == [1, -1, 0, -1]
+    assert [step.bounded for step in pair] == [False, True, False, False]
 
-    # And a field the source counted leaves the bound bare.
-    bare = next(t for t in _archetype_timeline_figure("Storm", "Lands", series).data
-                if t.name == "Storm")
-    assert numfmt.IMPUTED_MARK not in bare.customdata[1][0]
+    # Two means that are level are level, whatever their last bit: on the real record
+    # one deck 38th of 77 met two at 37th and 39th, whose mean came out 5e-17 under it
+    # (issue #340), and that is no step for either side.
+    assert 38 / 77 != (37 / 77 + 39 / 77) / 2
+    level = _archetype_steps(_timeline_points(
+        (1, 38 / 77, 1, (37 / 77 + 39 / 77) / 2, 2)), paired=True)
+    assert [step.move for step in level] == [0]
+
+    # Alone, a bound the tool carries is never drawn (ADR 0024 keeps it out of scope).
+    assert not any(step.bounded for step in _archetype_steps(_timeline_points(
+        (1, 0.2, 1), (2, None, 0), (3, 0.6, 1), bounds={2: 0.7}), paired=False))
+
+
+def test_a_fair_coins_range_counts_the_level_events_on_both_edges():
+    # Issue #442: after k events, t of them level, h = 1.645 * sqrt(k) + 1. A pair's
+    # range is -(h + t) to h + t; an archetype alone's is -(h - t) to h + t.
+    # At k = 4: h = 1.645 * 2 + 1 = 4.29.
+    assert _coin_range(4, 0, paired=True) == pytest.approx((-4.29, 4.29))
+    assert _coin_range(4, 1, paired=True) == pytest.approx((-5.29, 5.29))
+    assert _coin_range(4, 0, paired=False) == pytest.approx((-4.29, 4.29))
+    assert _coin_range(4, 1, paired=False) == pytest.approx((-3.29, 5.29))
+    # At k = 10 with 2 level: h = 1.645 * sqrt(10) + 1 = 6.2019.
+    assert _coin_range(10, 2, paired=False) == pytest.approx((-4.2019, 8.2019), abs=1e-4)
+    assert _coin_range(10, 2, paired=True) == pytest.approx((-8.2019, 8.2019), abs=1e-4)
+
+
+def test_a_count_outside_the_coins_range_is_exactly_a_lead_the_headline_states_unhedged():
+    # Issue #442: the band is the headline's gate drawn on the line. Swept over every
+    # split of up to 24 events with up to two level (the most any archetype has on the
+    # 2026-12 record), alone and as a pair, on both sides of level. A tie claims no
+    # lead, so it is never outside.
+    for k in range(2, 25):
+        for level in range(min(2, k) + 1):
+            for up in range(k - level + 1):
+                down = k - level - up
+                count = up - down
+                for paired in (False, True):
+                    if paired:
+                        rows = ([(1 + at, 0.2, 1, 0.4, 1) for at in range(up)]
+                                + [(1 + up + at, 0.4, 1, 0.2, 1) for at in range(down)]
+                                + [(1 + up + down + at, 0.3, 1, 0.3, 1)
+                                   for at in range(level)])
+                        name_b = "Lands"
+                    else:
+                        rows = ([(1 + at, 0.2, 1) for at in range(up)]
+                                + [(1 + up + at, 0.8, 1) for at in range(down)]
+                                + [(1 + up + down + at, 0.5, 1) for at in range(level)])
+                        name_b = None
+                    caption = _archetype_timeline_caption(
+                        "Storm", name_b, _timeline_points(*rows))
+                    claims = ("coin could produce" not in caption
+                              and "Storm and Lands each finished better" not in caption)
+                    low, high = _coin_range(k, level, paired)
+                    assert (not low <= count <= high) == claims, (k, level, up, paired)
 
 
 def _head_to_head_handler(tmp_path, snapshot_dir):
@@ -2701,8 +2314,8 @@ def _timeline_demo(tmp_path, snapshot_dir, more=()):
 
 def _archetype_page(demo, a, b=None) -> list[dict]:
     """What the Archetypes tab's own callback hands the page for a pick: the head,
-    the results stack, then the share card's heading and plot and the finishes
-    card's heading, plot and note."""
+    the results stack, then the share card's heading and plot and the running count
+    card."""
     draw = next(fn.fn for fn in demo.fns.values()
                 if getattr(fn.fn, "__name__", "") == "draw_archetype_page")
     return draw(a, b)
@@ -2722,7 +2335,7 @@ def _legend_names(figure) -> list[str]:
 def test_picking_an_archetype_draws_its_page(tmp_path, snapshot_dir):
     # AC (#332): Archetypes is a page for one archetype, working like Cards and
     # Pilots. Picking one draws its name, a descriptor and four tiles, then its share
-    # over time and its finishes over time.
+    # over time and its running count (#442).
     #
     # Off the fixture, by hand: Grixis is 2 of 2025's 43 decks, 4.65%. Jund and Lands
     # have two decks each as well and Storm one, so it is 1st of four, level with two.
@@ -2740,8 +2353,7 @@ def test_picking_an_archetype_draws_its_page(tmp_path, snapshot_dir):
     # And it was played at two of 2025's four events (PogNov25 and CFWAT25, of
     # those two and LandsCupA and LandsCupB): 50% (issue #340).
     demo = _timeline_demo(tmp_path, snapshot_dir)
-    head, results, share_heading, share_plot, heading, plot, note = _archetype_page(
-        demo, "grixis")
+    head, results, share_heading, share_plot, count = _archetype_page(demo, "grixis")
 
     assert head["visible"] and results["visible"]
     markup = head["value"]
@@ -2766,11 +2378,11 @@ def test_picking_an_archetype_draws_its_page(tmp_path, snapshot_dir):
     assert line.name == "Grixis" and line.visible is not False
     assert list(line.y) == [pytest.approx(2 / 43)]
     assert share_plot["value"].layout.legend.title.text == "Archetype"
-    # Its finishes over time: a point per event, flipped so higher is better.
-    assert "Finishes over time" in heading["value"]
-    assert plot["visible"] and not note["visible"]
-    (finishes,) = plot["value"].data
-    assert list(finishes.y) == [pytest.approx(1 - 11 / 30), pytest.approx(1 - 4 / 18)]
+    # Its running count: both finishes beat the middle of the field, so it is up two.
+    said = re.sub(r"<[^>]+>", "", count["value"])
+    assert said.startswith("Running countHow this is measured"
+                           "Grixis beat the middle of the field at 2 of 2 events")
+    assert "Above the middle at 2" in said and "Below the middle at 0" in said
 
 
 def _page_name(markup: str) -> tuple[str, list[str]]:
@@ -2796,11 +2408,12 @@ def test_a_second_archetype_makes_the_page_the_comparison(tmp_path, snapshot_dir
     # third event without Jund (GrixisCup, the year's fifth), so the year's events
     # played read three against two, and each finished better at one of the two
     # they shared: level. Each tile says only what it is (the maintainer's ruling).
+    # Who finished better is the running count's headline since #442, not a tile.
     demo = _timeline_demo(
         tmp_path, snapshot_dir, more=[("x-g3", "grixis", "GrixisCup", 10, 2, 4)])
     solo_head = _archetype_page(demo, "grixis")[0]["value"]
     jund_head = _archetype_page(demo, "jund")[0]["value"]
-    head, _, _, share_plot, heading, plot, note = _archetype_page(demo, "grixis", "jund")
+    head, _, _, share_plot, count = _archetype_page(demo, "grixis", "jund")
 
     assert _page_name(solo_head)[0] == "Grixis (Deck example \u2197)"
     assert "Archetype, on record in 2025." in solo_head
@@ -2816,19 +2429,22 @@ def test_a_second_archetype_makes_the_page_the_comparison(tmp_path, snapshot_dir
         ("Mean finish in 2025",
          f"{grixis['Mean finish in 2025']} vs {jund['Mean finish in 2025']}"),
         ("Events played in 2025", "3 vs 2"),
-        ("Finished better", "Level"),
     ]
     assert re.findall(r"<div class='tile-note'>(.*?)</div>", head["value"]) == [
-        "First place = 1", "Each ahead at 1 of 2 shared events"]
+        "First place = 1"]
     assert _legend_names(share_plot["value"]) == ["Grixis", "Jund"]
-    assert plot["visible"] and not note["visible"]
     # The title, its link to how the chart is measured (#333), then the caption.
-    assert re.sub(r"<[^>]+>", "", heading["value"]).startswith(
-        "Finishes over timeHow this is measured"
-        "Grixis and Jund each finished better at 1 of 2 shared events.")
-    # An archetype is one colour down the page, and the two are told apart.
-    shares, finishes = _line_colours(share_plot["value"]), _line_colours(plot["value"])
-    assert shares == finishes and shares["Grixis"] != shares["Jund"]
+    said = re.sub(r"<[^>]+>", "", count["value"])
+    assert said.startswith("Running countHow this is measured"
+                           "Grixis and Jund each finished better at 1 of 2 shared events.")
+    # An archetype is one colour down the page, and the two are told apart: each
+    # corner of the running count takes its archetype's line colour.
+    shares = _line_colours(share_plot["value"])
+    corners = dict(re.findall(
+        r"<div class='count-who \w+'><span class='key-dot' style='background:(#\w+)'>"
+        r"</span>(\w+) ahead", count["value"]))
+    assert {name: hue for hue, name in corners.items()} == shares
+    assert shares["Grixis"] != shares["Jund"]
     # And the first keeps the colour it had alone.
     alone = _archetype_page(demo, "grixis")
     assert _line_colours(alone[3]["value"]) == {"Grixis": shares["Grixis"]}
@@ -2930,17 +2546,17 @@ def test_a_pair_that_never_met_refuses_in_the_finishes_card_alone(tmp_path, snap
     # where their finishes would be, and the rest of the page still draws: the
     # head, and both lines of the share chart, which needs no shared event.
     demo = _timeline_demo(tmp_path, snapshot_dir)
-    head, results, _, share_plot, heading, plot, note = _archetype_page(
-        demo, "grixis", "lands")
+    head, results, _, share_plot, count = _archetype_page(demo, "grixis", "lands")
 
     assert head["visible"] and results["visible"]
     assert _page_name(head["value"])[0] == (
         "Grixis (Deck example \u2197) vs Lands (Deck example \u2197)")
-    assert ("Finished better", "n/a") in _tiles_of(head["value"])
-    assert "Never both placed at one event" in head["value"]
+    assert [label for label, _ in _tiles_of(head["value"])] == [
+        "Share in 2025", "Mean finish in 2025", "Events played in 2025"]
     assert _legend_names(share_plot["value"]) == ["Grixis", "Lands"]
-    assert not heading["visible"] and not plot["visible"]
-    assert note["visible"] and note["value"] == (
+    assert "<svg" not in count["value"]
+    assert re.sub(r"<[^>]+>", "", count["value"]) == (
+        "Running countHow this is measured"
         "Grixis and Lands were never both placed at the same event, so there is no "
         "run to compare.")
 
@@ -4371,7 +3987,7 @@ def test_each_chart_is_headed_with_the_way_to_how_it_is_measured():
         "Meta share": "faq-meta",
         "Share over time": "faq-meta",
         "Metagame landscape": "faq-landscape",
-        "Finishes over time": "faq-archetype-timeline",
+        "Running count": "faq-archetype-timeline",
         "Adoption over time": "faq-adoption",
         "Finishes": "faq-pilot-page",
         "Finishes at shared events": "faq-head-to-head",

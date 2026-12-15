@@ -67,11 +67,13 @@ from graph7ph.usage import recording
 from graph7ph.trends import (
     ArchetypeLandscape,
     ArchetypeTimeline,
+    ArchetypeTimelinePoint,
     CardAdoptionOverTime,
     LandscapeCell,
     MetaShareOverTime,
     NotEnoughHistory,
     PairAdoptionOverTime,
+    INTERVAL_Z,
     MAJOR_FIELD_SIZE,
     MIN_ARCHETYPE_EVENTS,
     MIN_CAREER_MAJORS,
@@ -360,7 +362,7 @@ _HOW_MEASURED = {
     "Meta share": "faq-meta",
     "Metagame landscape": "faq-landscape",
     "Share over time": "faq-meta",
-    "Finishes over time": "faq-archetype-timeline",
+    "Running count": "faq-archetype-timeline",
     "Adoption over time": "faq-adoption",
     "Finishes": "faq-pilot-page",
     "Specialisation": "faq-affinity",
@@ -1225,40 +1227,180 @@ def _running_count_card(meetings: list[_SharedEvent], labels: tuple[str, str]) -
     if n < _FINISHES_CHART_FLOOR:
         return ""
     counts = _running_count(meetings)
-    top = max(1, *(abs(count) for count in counts))
-    # Drawn on a box ``n`` wide and ``2 * top`` high, level across its middle.
+    end = counts[-1]
+    return _chart_heading("Running count at shared events") + _count_chart(
+        counts, max(1, *(abs(count) for count in counts)), "count",
+        f"Running count over {n:,} shared events: "
+        + (f"{labels[0 if end > 0 else 1]} {abs(end):,} ahead" if end else "level"),
+        [(f"{label} ahead", hue) for label, hue in zip(labels, _PAIR_HUES)],
+        [meeting.date.year for meeting in meetings], "Shared events, oldest to newest")
+
+
+def _count_chart(counts: list[int], top: int, clip: str, label: str,
+                 corners: list[tuple[str, str]], years_of: list[int], x_title: str,
+                 under: str = "", over: str = "") -> str:
+    """A running count's chart, a head-to-head's (#433) and an archetype's (#442), so
+    the two cannot drift apart: ``counts`` the count after each event, oldest first,
+    on a symmetric scale reaching ``top`` from level.
+
+    Drawn on a box ``n`` wide and ``2 * top`` high, level across its middle, each
+    event a step at the middle of its column, under the Finishes charts' year marks
+    (:func:`_year_marks`, ``years_of`` each event's year). The ground between the line
+    and level takes the first corner's hue above it and the second's below, and each
+    corner, ``(text, hue)``, is named in a right corner of the plot, the first at the
+    top. ``under`` is drawn into the plot under the line, ``over`` over the plot in
+    page units, and ``clip`` keeps the clip paths' ids apart from another chart's on
+    the page. ``label`` is what the plot says as an image."""
+    n = len(counts)
     line = " ".join(f"{x:g},{top - count:g}" for x, count in (
         (0, 0), *((at + 0.5, count) for at, count in enumerate(counts)), (n, counts[-1])))
     ground = f"{line} {n},{top} 0,{top}"
-    end = counts[-1]
-    said = html.escape(
-        f"Running count over {n:,} shared events: "
-        + (f"{labels[0 if end > 0 else 1]} {abs(end):,} ahead" if end else "level"),
-        quote=True)
     halves = "".join(
-        f"<clipPath id='count-{side}'><rect x='0' y='{y}' width='{n}' height='{top}'/>"
+        f"<clipPath id='{clip}-{side}'><rect x='0' y='{y}' width='{n}' height='{top}'/>"
         "</clipPath>" for side, y in (("first", 0), ("second", top)))
     fills = "".join(
         f"<polygon points='{ground}' fill='{hue}' fill-opacity='0.35' "
-        f"clip-path='url(#count-{side})'/>"
-        for side, hue in zip(("first", "second"), _PAIR_HUES))
+        f"clip-path='url(#{clip}-{side})'/>"
+        for side, (_, hue) in zip(("first", "second"), corners))
     plot = (f"<svg viewBox='0 0 {n} {2 * top}' preserveAspectRatio='none' role='img' "
-            f"aria-label='{said}'><defs>{halves}</defs>{fills}"
-            f"<polyline class='count-line' points='{line}'/></svg>")
+            f"aria-label='{html.escape(label, quote=True)}'><defs>{halves}</defs>{fills}"
+            f"{under}<polyline class='count-line' points='{line}'/></svg>")
     scale = (f"<i class='count-top'>+{top:,}</i><i class='count-level'>Level</i>"
              f"<i class='count-foot'>+{top:,}</i>")
     names = "".join(
-        f"<div class='count-who {side}'>{_swatch(_PAIR_HUES[at])}"
-        f"{html.escape(labels[at])} ahead</div>"
-        for at, side in enumerate(("first", "second")))
-    starts, years = _year_marks([meeting.date.year for meeting in meetings])
+        f"<div class='count-who {side}'>{_swatch(hue)}{html.escape(text)}</div>"
+        for side, (text, hue) in zip(("first", "second"), corners))
+    starts, years = _year_marks(years_of)
     return (
-        _chart_heading("Running count at shared events")
-        + f"<div class='count-chart' style='--n:{n}'>"
+        f"<div class='count-chart' style='--n:{n}'>"
         "<div class='fin-ytitle'>Events ahead</div>"
-        f"<div class='count-plot'>{starts}<div class='count-data'>{plot}{scale}</div>"
+        f"<div class='count-plot'>{starts}<div class='count-data'>{plot}{scale}{over}</div>"
         f"{names}</div><div class='fin-years'>{years}</div>"
-        "<div class='fin-xtitle'>Shared events, oldest to newest</div></div>")
+        f"<div class='fin-xtitle'>{x_title}</div></div>")
+
+
+@dataclass(frozen=True)
+class _Step:
+    """One event of an archetype's running count (issue #442): the timeline's point,
+    how the count moves after it (1, -1 or 0), and whether a side of it is drawn at
+    its bound (ADR 0024)."""
+
+    cell: ArchetypeTimelinePoint
+    move: int
+    bounded: bool
+
+
+def _archetype_steps(series: Series, paired: bool) -> list[_Step]:
+    """The running count's steps over the events the headline counts
+    (:func:`comparable_points`), oldest first. One rule for the card and for the
+    headline (:func:`_archetype_timeline_caption`), so the line ends at its count.
+
+    Alone: up one where the mean finish beat the middle of the field (a norm under
+    0.5), down one where it was worse, and flat at exactly the middle. A pair: up one
+    where the first finished better, down one where the second did, and flat where the
+    two were level to within :data:`_LEVEL_FINISH`. A pair is compared at its drawn
+    finishes, so a bounded meeting counts to the side that was scored there."""
+    steps = []
+    for cell in sorted(comparable_points(series.cells, paired), key=lambda c: c.date):
+        if not paired:
+            norm = cell.mean_norm_a
+            steps.append(_Step(cell, (norm < 0.5) - (norm > 0.5), False))
+            continue
+        (norm_a, bound_a), (norm_b, bound_b) = cell.drawn()
+        move = 0 if abs(norm_a - norm_b) <= _LEVEL_FINISH else (1 if norm_a < norm_b else -1)
+        steps.append(_Step(cell, move, bound_a or bound_b))
+    return steps
+
+
+def _coin_range(events: int, level: int, paired: bool) -> tuple[float, float]:
+    """The running counts a fair coin lands between nine times in ten after
+    ``events`` steps, ``level`` of them flat: :func:`beats_a_coin`'s gate on the
+    headline's count, rewritten for the line, so a count outside it is exactly one the
+    headline states without its hedge.
+
+    Either edge is ``INTERVAL_Z * sqrt(events) + 1`` from level, moved by the level
+    events. A pair's gate reads the leader's count, so each level event widens both
+    edges by one. An archetype alone's reads only the events it beat the middle at,
+    so each moves its range up by one."""
+    half = INTERVAL_Z * math.sqrt(events) + 1
+    return (-(half + level), half + level) if paired else (-(half - level), half + level)
+
+
+# The ground of an archetype alone's running count above and below level: the hues
+# the Metagame table reads a finish above and below the middle of the field in (#441).
+_ABOVE_MIDDLE, _BELOW_MIDDLE = palette.CATEGORICAL[2], palette.CATEGORICAL[7]
+
+
+def _archetype_count_card(name_a: str, name_b: str | None, series: Series | None,
+                          met: int = 0) -> str:
+    """The second card of an archetype's page (issue #442): its running count
+    (:func:`_archetype_steps`), alone against the middle of the field or against a
+    second archetype, drawn over a fair coin's range (:func:`_coin_range`).
+
+    The frame is the head-to-head's (:func:`_running_count_card`): the events evenly
+    spaced under the Finishes charts' year marks, a symmetric scale, and the two sides
+    named in the right corners, here each with its count, since the line is one count
+    less the other and a pair is never stated as its gap alone. The scale reaches the
+    furthest of the line and the band from level. Alone, the ground above level is
+    :data:`_ABOVE_MIDDLE` and below it :data:`_BELOW_MIDDLE`; a pair takes the two
+    hues Share over time draws it in. A step drawn at a bound (ADR 0024) carries a ▽,
+    set in page units so the plot's stretch never reaches it, and the key explains it
+    only where one is drawn.
+
+    Over it, the headline (:func:`_archetype_timeline_caption`) and the key. A pair
+    the timeline refused (``series`` None, ``met`` the events the two share) is its
+    title and a sentence saying why, with no plot."""
+    paired = name_b is not None
+    if series is None:
+        why = ("were never both placed at the same event" if not met
+               else f"were both placed at only {_counted(met, 'event')}")
+        return _chart_heading("Running count", caption_html=parts.caption(
+            f"{name_a} and {name_b} {why}, so there is no run to compare."))
+    steps = _archetype_steps(series, paired)
+    n = len(steps)
+    count = level = 0
+    counts, band = [], []
+    for k, step in enumerate(steps, 1):
+        count += step.move
+        level += step.move == 0
+        counts.append(count)
+        band.append(_coin_range(k, level, paired))
+    top = math.ceil(max(1, *(abs(c) for c in counts),
+                        *(max(-low, high) for low, high in band)))
+    # The band's two edges, on the chart's box: ``n`` wide, ``2 * top`` high.
+    edge = [*((at + 0.5, edges) for at, edges in enumerate(band)), (n, band[-1])]
+    coin = " ".join([f"0,{top}", *(f"{x:g},{top - high:.3f}" for x, (_, high) in edge),
+                     *(f"{x:g},{top - low:.3f}" for x, (low, _) in reversed(edge))])
+    hues = _PAIR_HUES if paired else (_ABOVE_MIDDLE, _BELOW_MIDDLE)
+    end = counts[-1]
+    if paired:
+        said = f"{(name_a, name_b)[end < 0]} {abs(end):,} ahead" if end else "level"
+        sides = (f"{name_a} ahead", f"{name_b} ahead")
+    else:
+        said = (f"{abs(end):,} {'above' if end > 0 else 'below'} the middle" if end
+                else "level")
+        sides = ("Above the middle", "Below the middle")
+    bounds = "".join(
+        f"<span class='count-bound' style='left:{(at + 0.5) / n * 100:.3f}%;"
+        f"top:{(top - counts[at]) / (2 * top) * 100:.3f}%'>▽</span>"
+        for at, step in enumerate(steps) if step.bounded)
+    moves = [step.move for step in steps]
+    key = ("<div class='count-key'><span><span class='count-swatch'></span>A fair coin's "
+           "range, nine times in ten</span>"
+           + (f"<span>▽ {_BOUND_LEGEND}</span>" if bounds else "") + "</div>")
+    return (
+        _chart_heading("Running count",
+                       caption_html=_archetype_timeline_caption(name_a, name_b, series))
+        + key
+        + _count_chart(
+            counts, top, "archetype-count",
+            f"Running count over {_counted(n, 'shared event' if paired else 'event')}: "
+            f"{said}",
+            [(f"{side} at {tally:,}", hue) for side, hue, tally in zip(
+                sides, hues, (moves.count(1), moves.count(-1)))],
+            [step.cell.date.year for step in steps],
+            f"{'Shared events' if paired else 'Events'}, oldest to newest",
+            under=f"<polygon class='count-coin' points='{coin}'/>", over=bounds))
 
 
 def _adoption_tiles(adoption: Series, this_year: str) -> list[parts.Tile]:
@@ -1486,34 +1628,30 @@ _LEVEL_FINISH = 1e-9
 
 
 def _shared_finishes(series: Series) -> tuple[int, int, int]:
-    """Two archetypes' meetings, counted as the pair chart draws them: the events
+    """Two archetypes' meetings, counted as the running count steps: the events
     the first finished better at, the events the second did, and the events the two
     are compared at (:func:`comparable_points`). The first two fall short of the
     third by the meetings the two drew level at.
 
     Compared at the values the chart plots, not at the raw means, so a bounded
-    meeting counts to the side that was scored there (ADR 0024). One count for the
-    chart's headline and for the pair's tile, so the two cannot disagree.
+    meeting counts to the side that was scored there (ADR 0024).
 
     A side's value is a mean, so two that are level can differ in their last bit:
     on the real record one deck at 38th of 77 and two at 37th and 39th came out
     5e-17 apart, and the meeting was counted as a win (issue #340). Level is level
     to within :data:`_LEVEL_FINISH`, far under the smallest gap two placements leave.
+    Read off the running count's steps (:func:`_archetype_steps`), so the count and
+    the line cannot disagree.
     """
-    comparable = comparable_points(series.cells, paired=True)
-    apart = [(a_side[0], b_side[0])
-             for a_side, b_side in (c.drawn() for c in comparable)
-             if abs(a_side[0] - b_side[0]) > _LEVEL_FINISH]
-    return (sum(1 for norm_a, norm_b in apart if norm_a < norm_b),
-            sum(1 for norm_a, norm_b in apart if norm_b < norm_a),
-            len(comparable))
+    moves = [step.move for step in _archetype_steps(series, paired=True)]
+    return moves.count(1), moves.count(-1), len(moves)
 
 
 def _archetype_pair_tiles(
     sides: list[tuple[str, str]], shares: Series, landscape: Series | None,
-    played: dict[str, int], finishes: Series | None, met: int = 0,
+    played: dict[str, int],
 ) -> list[parts.Tile]:
-    """Two archetypes' four tiles: the comparison, each side's value kept (#340).
+    """Two archetypes' three tiles: the comparison, each side's value kept (#340).
 
     ``sides`` is the two archetypes as ``(tag, name)``, in the order the head names
     them, and every value reads in that order. Both values are stated and never
@@ -1529,12 +1667,8 @@ def _archetype_pair_tiles(
     that year, ``played`` by tag (:func:`trends.archetype_events_played`), which
     count every event a deck of it was at, placed or not.
 
-    The fourth names the archetype that finished better more often over the events
-    both were placed at, over every year (:func:`_shared_finishes`, the count the
-    chart under the head opens on), and how often. A split a fair coin produces is
-    no lead (issue #175), so the note says so in the chart headline's words.
-    ``finishes`` is the pair's timeline, ``None`` where it was refused for too few
-    shared events, and ``met`` is then how many the two share.
+    A fourth tile named the one that finished better more often over every year
+    until #442: the running count under the head states it, in its headline.
     """
     year = latest_deck_year(shares)
     own = [next(cell for cell in shares.cells if cell.tag == tag and cell.year == year)
@@ -1542,25 +1676,6 @@ def _archetype_pair_tiles(
     placed = [next((cell for cell in landscape.cells if cell.tag == tag), None)
               if landscape else None for tag, _ in sides]
     scored = [cell if cell and cell.mean_norm is not None else None for cell in placed]
-    if finishes is None:
-        meetings = parts.Tile(
-            "Finished better", "n/a",
-            f"Both placed at only {_counted(met, 'event')}" if met
-            else "Never both placed at one event")
-    else:
-        wins_a, wins_b, shared = _shared_finishes(finishes)
-        if wins_a == wins_b:
-            meetings = parts.Tile("Finished better", "Level",
-                                  f"Each ahead at {wins_a} of {shared} shared events")
-        else:
-            first, second = (name for _, name in sides)
-            leader, other, led = ((first, second, wins_a) if wins_a > wins_b
-                                  else (second, first, wins_b))
-            note = (f"Ahead of {other} at {numfmt.share(led / shared)} of shared events "
-                    f"({led} of {shared})")
-            if not beats_a_coin(led, shared):
-                note += ", a split a coin could produce"
-            meetings = parts.Tile("Finished better", leader, note)
     return [
         parts.Tile(f"Share in {year}",
                    " vs ".join(numfmt.share(cell.share) for cell in own)),
@@ -1571,7 +1686,6 @@ def _archetype_pair_tiles(
             "First place = 1" if any(scored) else f"No scored deck in {year}"),
         parts.Tile(f"Events played in {year}",
                    " vs ".join(f"{played.get(tag, 0):,}" for tag, _ in sides)),
-        meetings,
     ]
 
 
@@ -2209,40 +2323,41 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
     (
         "faq-archetype-timeline",
         "Archetypes",
-        'How is an archetype\'s "Finishes over time" built?',
-        "Each point is one event, placed on the date its first deck was registered "
-        "(see the year question above). Its height is the average of that archetype's "
-        "finishes there, usually over just one to three scored decks, so a single point "
-        "is thin evidence. The hover gives the exact count. Events that published only "
-        "their top eight get no point (see the finish question above).\n\n"
-        "The headline above the chart always shows a count, and it hedges itself "
-        "whenever that count is one luck could easily produce. With a single archetype "
-        "picked, the count is the events where it finished ahead of the middle of the "
-        "field (see the finish question above), out of the events it was scored at, "
-        "which is the number beside its name "
-        "in the picker. Winning about half the time is what a coin does, and "
-        "{archetypes_coin_close} of the {archetypes_offered} archetypes the picker offers "
-        "are that close, so most of the time the "
-        "headline says the count could be luck.\n\n"
-        "Picking a second archetype narrows the chart to the events both attended. "
-        "Those are spaced evenly, oldest first, so a busy season does not crowd them, "
-        "and the hover gives each one's date. "
-        "The headline counts how many of them each finished ahead at, hedged the same "
-        "way. It counts every meeting the record settles, which is every point you can "
-        "see: one event published just {bound_published} of its {bound_field} finishes, so "
-        "an archetype can have "
+        'How is an archetype\'s "Running count" built?',
+        "The count takes the events one at a time, oldest first by the date each "
+        "event's first deck was registered (see the year question above), spaced "
+        "evenly so a busy season does not crowd them. Events that published only their "
+        "top eight are left out (see the finish question above).\n\n"
+        "With a single archetype picked, the count goes up one at each event where its "
+        "average finish there, usually over just one to three scored decks, beat the "
+        "middle of the field (see the finish question above), "
+        "down one where it fell short, and stays put at exactly the middle. An "
+        "archetype above the middle at seven events and below it at four ends three "
+        "up, and the "
+        "two corners of the chart give both counts. Picking a second archetype narrows "
+        "the count to the events both were placed at: up one where the first finished "
+        "better, down one where the second did, and flat where they were level. The "
+        "corners then name each archetype with the events it was ahead at.\n\n"
+        "The shaded band with a dashed edge is where a fair coin would put the count "
+        "nine times in ten after that many events. Winning about half the time is what "
+        "a coin does, and {archetypes_coin_close} of the {archetypes_offered} "
+        "archetypes the picker offers are that close, so most lines end inside it. A "
+        "line outside the band is a lead a coin would rarely hand out, and that is "
+        "exactly when the headline gives its count without saying a coin could produce "
+        "it.\n\n"
+        "The count takes in every meeting the record settles: one event published just "
+        "{bound_published} of its {bound_field} finishes, so an archetype can have "
         "been there with nothing of its own on record. Its decks finished below every "
-        "one that event did publish, so the point is drawn at the best it could have "
-        "been and marked with a ▽, meaning the real finish is that or worse, and the "
-        "other archetype is counted the winner of that meeting. {archetype_pairs_bounded} of "
-        "the {archetype_pairs_drawn} pairs "
-        "the chart will draw carry one. Where neither archetype was scored there is "
-        "nothing to compare, so that meeting is neither drawn nor counted and both "
-        "lines break over it instead.\n\n"
-        "The chart spans every year in the data. The four figures over it are the "
-        "latest year's alone: the ones that place the archetype on the metagame "
-        "landscape. If two archetypes were scored together at fewer than two "
-        "events, the chart says so instead of drawing.",
+        "one that event did publish, so it is put at the best it could have been, "
+        "meaning the real finish is that or worse, the other archetype is counted the "
+        "winner of that meeting, and the step carries a ▽. {archetype_pairs_bounded} of "
+        "the {archetype_pairs_drawn} pairs the chart will draw carry one. Where neither "
+        "archetype was scored there is nothing to compare, so that event takes no "
+        "step.\n\n"
+        "The count spans every year in the data. The figures over it are the latest "
+        "year's alone: the ones that place the archetype on the metagame landscape. If "
+        "two archetypes were placed together at fewer than two events, the card says "
+        "so instead of drawing.",
     ),
     (
         # The paired-names figure counts the ids in both identity queues, the pairs
@@ -2763,99 +2878,15 @@ _SURFACE = theme.TOKENS["surface"]
 # neutral on purpose and not by omission: §5-6 spends colour on entities, and the
 # palette refuses a ninth hue, so chrome that names no entity stays off the wheel.
 _REFERENCE = theme.TOKENS["text-dim"]
-# The glyph a bounded point takes, and the line under the plot that says what it means.
-# Not `numfmt.IMPUTED_MARK`: the asterisk means "a number this project worked out in
-# place of one the source did not record" (ADR 0016), and a bound is a different claim,
-# an inequality rather than a value. Marking both with `*` would blur a distinction that
-# ADR spent a provenance column per value establishing, so the bound carries its own
-# glyph and its own line (ADR 0024).
-#
-# The plain `triangle-down`, never the `-open` variant, and that is load-bearing rather
-# than a preference. An `-open` symbol draws no fill and strokes itself in
-# `marker.color`, ignoring `marker.line` entirely; the archetype pair chart sets
-# `marker.color` fully transparent so its rings read hollow over the band
-# (:func:`_observation_marker`, ``over_fill=True``), so an open caret strokes in
-# transparent and renders nothing at all. The plain symbol takes its outline from
-# `marker.line` exactly as the rings beside it do, which is what makes it hollow here.
-_BOUND_SYMBOL = "triangle-down"
-_BOUND_LEGEND = (
-    "▽ no finish published, so the point is drawn at the best it could have been"
-)
+# What the ▽ on a running count's step means, in its key (issue #442). Not
+# `numfmt.IMPUTED_MARK`: the asterisk means "a number this project worked out in place
+# of one the source did not record" (ADR 0016), and a bound is a different claim, an
+# inequality rather than a value, so it carries its own glyph and its own line (ADR
+# 0024).
+_BOUND_LEGEND = "Drawn at the best it could have been"
 
 
-def _bound_symbols(values) -> list[str]:
-    """One marker symbol per point: a ring for a finish, a caret for a bound."""
-    return [_BOUND_SYMBOL if is_bound else "circle" for _, is_bound in values]
-
-
-# The least a bound's triangle is drawn at, the size it had on the archetype chart
-# before a pair's rings were sized to its events (issue #335).
-_BOUND_SIZE = 9
-
-
-def _bound_sizes(values, ring: int) -> int | list[int]:
-    """The marker size for a line drawn in ``ring``-pixel rings: one size, or one per
-    point where the line carries a bound.
-
-    A long pair draws its rings at 6px, and a triangle that small stops reading apart
-    from the rings beside it, which is the one thing the mark is for (ADR 0024). It
-    keeps :data:`_BOUND_SIZE` there; where the rings are larger it takes their size.
-    """
-    if not any(is_bound for _, is_bound in values):
-        return ring
-    return [max(ring, _BOUND_SIZE) if is_bound else ring for _, is_bound in values]
-
-
-def _swatch_pin(name: str, group: str, colour: str, marker: dict) -> pgo.Scatter:
-    """A data-less trace that pins a series' legend swatch to the ring (issue #216).
-
-    The legend swatch copies ``marker.symbol[0]`` straight off the trace (the bundled
-    plotly.min.js legend code reads the array's first element), so a series whose
-    chronologically first point is bounded took the caret as its swatch, presenting
-    the whole line as "no finish published" when only one point is. The caller hides
-    that trace's own legend entry and adds this one in its place: the same name, line
-    and ring, a scalar symbol the swatch cannot misread, and no data to draw.
-    ``group`` ties the two traces into one legend item so clicking the swatch still
-    toggles the drawn line; it is the side's slot rather than its display label,
-    because two distinct entities can share a label, and a label-keyed group would
-    toggle both sides at once.
-    """
-    return pgo.Scatter(
-        x=[None], y=[None], name=name, legendgroup=group,
-        mode="lines+markers",
-        line=dict(width=1, dash="dash", color=colour),
-        marker=marker,
-        hoverinfo="skip",
-    )
-
-
-def _bounded_readout(norm, is_bound: bool, tail: str = "", *, imputed: bool = False) -> list:
-    """One point's hover pair: the score, and whatever the chart states beside it.
-
-    A bounded point reads ``≤ 0.41 (1 = 1st)``, the inequality in the readout itself
-    rather than in a footnote a reader has to carry back up to the mark, and its ``tail``
-    is replaced: the deck count or the field ratio that sits there describes a finish on
-    record, and a bounded point has none. A point the line breaks over gets nulls, which
-    render no hover at all.
-
-    ``imputed`` marks the bound's own number, and it is not the ADR 0024 distinction
-    coming back. That decision was that ``*`` must not be the glyph for *being* a bound,
-    since an inequality and a decided value are different claims; the ▽ and the ≤ carry
-    that one. This is the orthogonal question of where the number inside the inequality
-    came from, and it is the same question ``*`` answers everywhere else. A bound is
-    ``published count / (fieldSize - 1)``, so it is the project's arithmetic exactly
-    when the field size is: at ``GGWAD`` the 28 is Rule A's, which is why the scored
-    side of that meeting already hovers ``9 / 28*``. Leaving the bound beside it bare
-    said the source published it.
-    """
-    if norm is None:
-        return [None, None]
-    if is_bound:
-        return [f"≤ {numfmt.score(1 - norm, imputed=imputed)}", "no finish published"]
-    return [numfmt.score(1 - norm), tail]
-
-
-def _observation_marker(colour: str, *, over_fill: bool = False) -> dict:
+def _observation_marker(colour: str) -> dict:
     """A hollow observation marker (ADR 0013) on a 2px surface ring (§6).
 
     The points are the observations, so they read as hollow rings in the series
@@ -2864,20 +2895,8 @@ def _observation_marker(colour: str, *, over_fill: bool = False) -> dict:
     fill occludes the ring beneath it rather than letting the two rings cross into
     mud. The 2px outline is the series colour; the thin dashed join stays the
     caller's line, which only joins the points and asserts no trend between them.
-
-    ``over_fill`` is for the callers that paint something under their points: the
-    opaque fill is only a stand-in for hollow where the points sit on bare surface,
-    and where a translucent band is painted beneath them it stops reading as hollow
-    and punches a hole in the band instead (measured on the rivalry charts: 0 of 6
-    band-facing half-discs matched the band on the pilot head-to-head, 1 of 67 on the
-    archetype one, median channel delta 36, and every marker straddles the band edge
-    by construction since the band's boundary is the line they sit on). Those callers
-    get a fully transparent fill, so the ring reads against what it covers; they lose
-    nothing to the occlusion the opaque fill buys, which is worth zero there (0 of 8
-    markers overlap on the pilot chart at 1440 and at 390).
     """
-    fill = "rgba(0,0,0,0)" if over_fill else _SURFACE
-    return dict(size=12, symbol="circle", color=fill, line=dict(width=2, color=colour))
+    return dict(size=12, symbol="circle", color=_SURFACE, line=dict(width=2, color=colour))
 
 
 def _interval_bars(cells: list[LandscapeCell | None], colour: str) -> dict:
@@ -3032,9 +3051,7 @@ def _legend_below_plot(fig: pgo.Figure, title: str) -> None:
 
     Below, not above: on these two charts the legend is long enough to wrap, and a
     wrapping legend above the plot pushes the plot itself down the page, away from
-    the heading that names it. The rivalry charts anchor theirs above instead
-    (:func:`_style_rivalry_chart`) because they carry two entries and one row, and
-    because their range strip already owns the space underneath.
+    the heading that names it.
 
     The title sits on ``top`` rather than Plotly's ``left`` default for a horizontal
     legend: to the left of a wrapping row of entries it reads as a stray label beside
@@ -3131,7 +3148,7 @@ def _trend_figure(series: Series, tags: list[str]) -> pgo.Figure:
 
     ``tags`` is drawn in the order given, and hued in it: the palette's first for the
     page's archetype and its second for the one it is compared with, which is how
-    the finishes chart under it draws the same two.
+    the running count under it draws the same two.
 
     Traces are keyed by tag, not by display name, because two tags can share a name
     (as ``SeriesCell`` says) and the rectangular matrix gives each of them a cell in
@@ -3814,19 +3831,20 @@ def _archetype_timeline_caption(name_a: str, name_b: str | None, series: Series)
     sentence in the text colour with the count set apart, the span a sentence of its
     own where it was a clause behind a middle dot, and the names escaped there.
     """
-    # The same definition the tool floors on, so the denominator here is the count the
-    # refusal would have named.
-    comparable = comparable_points(series.cells, paired=name_b is not None)
+    # The running count's steps (#442), over the same definition the tool floors on, so
+    # the denominator here is the count the refusal would have named and the line under
+    # this headline ends at its count.
+    steps = _archetype_steps(series, paired=name_b is not None)
     # A count that a fair coin produces is not a lead, and most of them are: the count
     # is printed either way (it is a fact) and only the reading is discounted (#175).
     hedge = ", a split a coin could produce"
     if name_b is None:
         # A lower norm is a better finish, so beating the middle of the field is a
         # mean under 0.5, the same reading the 0.5 line carries on every other chart.
-        led = sum(1 for c in comparable if c.mean_norm_a < 0.5)
+        led = sum(1 for step in steps if step.move == 1)
         headline = f"{name_a} beat the middle of the field at {{}} events"
-        figure = f"{led} of {len(comparable)}"
-        if not beats_a_coin(led, len(comparable)):
+        figure = f"{led} of {len(steps)}"
+        if not beats_a_coin(led, len(steps)):
             headline += hedge
     else:
         # Compared at the values the chart plots, not at the raw means, so the headline
@@ -3841,357 +3859,15 @@ def _archetype_timeline_caption(name_a: str, name_b: str | None, series: Series)
         # no lead for the coin to take away and it carries no hedge.
         if wins_a == wins_b:
             headline = (f"{name_a} and {name_b} each finished better at {{}} "
-                        f"of {len(comparable)} shared events")
+                        f"of {len(steps)} shared events")
             figure = f"{wins_a}"
         else:
             headline = f"{leader} finished better at {{}} shared events"
-            figure = f"{led} of {len(comparable)}"
-            if not beats_a_coin(led, len(comparable)):
+            figure = f"{led} of {len(steps)}"
+            if not beats_a_coin(led, len(steps)):
                 headline += hedge
-    caption = parts.caption(
-        f"{headline}. Counted over every year in the data.", figure)
-    # The bound's legend, a caption of its own rather than a second qualifier inside
-    # the headline (§14 allows the headline one, and the span is it). Drawn only where a
-    # caret is actually on the plot, so a legend never stands over a plot with nothing
-    # to explain.
-    if _has_bounded_point(series.cells):
-        caption += parts.caption(f"{_BOUND_LEGEND}.")
-    return caption
-
-
-def _between_line_polys(points):
-    """Polygons filling the gap between two lines, one per segment, split at crossings.
-
-    ``points`` is a date-ordered list of ``(x, a, b)`` where ``a`` and ``b`` are the
-    two lines' y at ``x``, either ``None`` for a value the source never scored. Yields
-    ``(xs, ys, a_above)``: the region between the lines over one segment, with
-    ``a_above`` True where line ``a`` is the upper edge. A segment with a null end on
-    either line is skipped (the lines break there, so the fill does too, ADR 0013,
-    never fabricating area over an unscored event); a segment where the lines cross is
-    split at the crossing so each half carries the line above it there. A pure geometry
-    seam so the crossing/gap cases can be tested without building a figure.
-    """
-    for (x0, a0, b0), (x1, a1, b1) in zip(points, points[1:]):
-        if None in (a0, b0, a1, b1):
-            continue
-        d0, d1 = a0 - b0, a1 - b1
-        if d0 == 0 and d1 == 0:
-            continue
-        if d0 * d1 < 0:  # the lines cross inside this segment: split at the crossing
-            t = d0 / (d0 - d1)
-            xc, yc = x0 + (x1 - x0) * t, a0 + (a1 - a0) * t
-            yield [x0, xc, x0], [a0, yc, b0], d0 > 0
-            yield [xc, x1, x1], [yc, a1, b1], d1 > 0
-        else:  # one line stays above across the whole segment: a single trapezoid
-            yield [x0, x1, x1, x0], [a0, a1, b1, b0], d0 + d1 > 0
-
-
-def _band_traces(points, colour_a: str, colour_b: str) -> list[pgo.Scatter]:
-    """The translucent band between two lines, as one trace per side that leads.
-
-    ``points`` is :func:`_between_line_polys`'s input, and the geometry is entirely
-    its; this turns the polygons it yields into traces. The band is tinted with the
-    colour of whichever line sits higher, so the eye reads the size and the direction
-    of the gap at a glance without decoding the two lines apart. Each side's polygons
-    collect into one trace, their subpaths joined by a ``None`` gap so ``toself``
-    closes each on its own: two fill traces at most, not one per segment. The caller
-    adds them before its lines, so the markers and the dashed joins draw on top.
-    """
-    bands = {True: ([], []), False: ([], [])}  # a_above -> (xs, ys)
-    for xs, ys, a_above in _between_line_polys(points):
-        bx, by = bands[a_above]
-        if bx:  # a None gap separates this polygon from the previous one
-            bx.append(None)
-            by.append(None)
-        bx.extend(xs)
-        by.extend(ys)
-    return [
-        pgo.Scatter(
-            x=bx, y=by, fill="toself",
-            fillcolor=_rgba(colour_a if a_above else colour_b, 0.18),
-            mode="lines", line=dict(width=0),
-            hoverinfo="skip", showlegend=False,
-        )
-        for a_above, (bx, by) in bands.items() if bx
-    ]
-
-
-def _style_timeline(fig: pgo.Figure, legend_title: str) -> None:
-    """The chrome every finish timeline shares: the pair chart and the solo one.
-
-    Both plot a finish per event, so both need the same things. (It also held the
-    pilots' timeline to the archetype one, issue #151, until #422 took the pilots'
-    away.) Only the legend's title differs, so it is passed in; the x axis is the
-    caller's, since a pair spaces its events evenly (:func:`_event_axis`) and a solo
-    timeline keeps the date.
-
-    The 0-1 score (1 a win at the top), fixed to the full range so a small gap is not
-    stretched, with the dotted 0.5 the landscape also carries, and the range
-    strip under the x axis. The legend is a horizontal strip above
-    the plot, not the shared styler's right-side default: an external right legend
-    widens with the names in it and eats into the plot area.
-    """
-    # The axis states its own direction, as the performance and landscape charts do: a
-    # bare "Finish" leaves a reader to guess whether the top of the plot is winning, and
-    # this score is flipped from the raw placement so the guess is a coin toss.
-    _style_trend_chart(fig, f"Finish ({_SCORE_DIRECTION})")
-    # Room above the plot for the centred legend; the range strip seats itself below.
-    # Set before the strip, not after: its depth is a share of the plot's own height,
-    # which this margin takes from.
-    fig.update_layout(margin=dict(t=48))
-    # The range control (:func:`_range_strip`). The axis title stays under it, where
-    # the chart library draws it, with no way offered to swap the two.
-    _range_strip(fig)
-    fig.update_yaxes(tickformat=numfmt.SCORE_TICKFORMAT, range=[0, 1], autorange=False)
-    _midpoint_line(fig)
-    fig.update_layout(legend=dict(
-        title=legend_title, orientation="h",
-        xanchor="center", x=0.5, yanchor="bottom", y=1.02,
-    ))
-
-
-# What a pair chart is sized against: the plot a phone leaves it (measured on the
-# running page at 390px: 262 to 265), and the room an event and a year's name each
-# need across it. A chart has one figure for every width, so what has to fit the
-# narrowest is decided there.
-_NARROW_PLOT = 260
-_EVENT_ROOM = 10
-_YEAR_NAME_ROOM = 34
-
-
-# The page script that opens a pair chart too long for its plot on its latest events.
-_FIT_EVENTS_JS = theme.fit_events_js(_EVENT_ROOM)
-
-
-def _events_on_a_phone(events: int) -> int:
-    """How many of a pair's events a phone shows at once: all of them, up to the
-    number that fit at :data:`_EVENT_ROOM` each. The page script opens a narrow plot
-    on that many of the latest (:func:`theme.fit_events_js`)."""
-    return min(events, _NARROW_PLOT // _EVENT_ROOM)
-
-
-def _pair_ring(colour: str, events: int) -> dict:
-    """The ring the pair chart draws a point in, sized to how many events it holds.
-
-    The pilot chart drew the shared 12px ring and the archetype chart a fixed 9, and a
-    long rivalry overlapped either into a band over the lines it sat on (issue #335).
-    A ring takes six tenths of the room an event has on a phone, and never more than
-    the shared ring: a handful of meetings keep it, and twenty-six or more draw at 6px.
-    Over the band, so the fill is transparent (:func:`_observation_marker`). The
-    outline thins with the ring, since 2px all but fills a small one.
-    """
-    ring = _observation_marker(colour, over_fill=True)
-    size = min(ring["size"], round(0.6 * _NARROW_PLOT / _events_on_a_phone(events)))
-    width = 2 if size >= 8 else 1.5
-    return {**ring, "size": size, "line": dict(width=width, color=colour)}
-
-
-def _event_axis(fig: pgo.Figure, cells: list) -> None:
-    """A pair chart's x axis: its shared events evenly spaced, oldest first (#335).
-
-    On a date axis the seasons the format was busiest pack their events together:
-    Grixis and Walks share 84, 42 of them in the ten months of 2026 on record, and
-    that half of the chart was a scribble. Evenly spaced, every meeting gets the same
-    room, and the date moves to the hover. What the axis still says about time is the
-    year: each is named at the middle of its run, with a rule where one gives way to
-    the next. A year whose run is too short for its name at phone width keeps the
-    rule alone, since the chart library turns every name on its side once two collide.
-
-    The figure states how many events it holds (``layout.meta``), which is what the
-    page script reads to open a narrow plot on the latest that fit.
-    """
-    room = _NARROW_PLOT / _events_on_a_phone(len(cells))
-    # Three quarters of an event's room past each end, so the first and last rings
-    # clear the axis.
-    whole = [-0.75, len(cells) - 0.25]
-    runs: dict[int, list[int]] = {}
-    for at, cell in enumerate(cells):
-        runs.setdefault(cell.date.year, []).append(at)
-    named = {year: run for year, run in runs.items()
-             if len(run) * room >= _YEAR_NAME_ROOM}
-    fig.update_xaxes(
-        title="Shared events, oldest to newest", type="linear", categoryorder=None,
-        autorange=False, range=whole,
-        # The strip spans every event whatever the plot opens on: stated, since it
-        # is also what the page script reads the whole run from.
-        rangeslider=dict(range=whole),
-        tickmode="array",
-        tickvals=[(run[0] + run[-1]) / 2 for run in named.values()],
-        ticktext=[str(year) for year in named],
-        showgrid=False,
-    )
-    for run in list(runs.values())[1:]:
-        fig.add_vline(x=run[0] - 0.5, line=dict(color=_GRID, width=1))
-    fig.update_layout(meta=dict(events=len(cells)))
-
-
-def _style_rivalry_chart(fig: pgo.Figure, legend_title: str, cells: list) -> None:
-    """The chrome the two pair charts share (pilots, and archetypes), over ``cells``.
-
-    :func:`_style_timeline`'s, on :func:`_event_axis`. The score axis runs a little
-    past each end: a pair's lines are clipped to the plot, since a sliced run would
-    otherwise draw its joins out over the axis title, and a win or a last place has to
-    keep its whole ring inside it.
-    """
-    _style_timeline(fig, legend_title)
-    _event_axis(fig, cells)
-    fig.update_yaxes(range=[-0.03, 1.03], tick0=0, dtick=0.2, zeroline=False)
-
-
-def _has_bounded_point(cells) -> bool:
-    """Whether any point on this series is drawn at a bound, so its legend line is owed.
-
-    Asks the cell what it draws rather than testing ``bound_a is not None`` directly, so
-    the legend can never claim a caret the figure did not draw: a bound is carried on a
-    cell whenever the event allows one, and drawn only where the other side has a
-    finish. Both rivalry cells answer ``drawn()``, so this needs to know neither which
-    chart it is serving nor what its fields are called.
-
-    It took a ``sides`` callback for as long as it re-derived the answer, and that was a
-    seam things drifted through: the caption pulled four raw values off a cell and
-    re-applied the rule with no idea whether the figure had drawn a b side at all, which
-    is how 12 solo timelines came to offer a legend for a caret nobody could see.
-    """
-    return any(is_bound for c in cells for _, is_bound in c.drawn())
-
-
-# The ring a solo timeline draws its points in: smaller and finer than the shared
-# observation ring, which overlaps into a band at a point per event.
-_SOLO_RING = 7
-
-
-def _solo_timeline_figure(name: str, series: Series) -> pgo.Figure:
-    """One archetype's events as points against the 0.5 line (issue #335).
-
-    A point per event the archetype attended, on the registration-date x and the
-    flipped 0-to-1 finish the pair chart reads. Nothing joins the points and nothing
-    is filled under them. It was a dashed line filled down to zero, and zero is not
-    what a finish is read against: the reference is the 0.5 line, the one the caption
-    over this chart counts against. The join went with the fill, since a point is a
-    mean of one to three decks and the line between two of them drew a movement ADR
-    0013 could not tell from shuffled data. For the same reason no smoothed or trend
-    line stands in for it.
-
-    An event that scored none of the archetype's decks draws no point (ADR 0013), and a
-    solo timeline draws no bound (ADR 0024 keeps it out of scope).
-    """
-    cells = sorted(series.cells, key=lambda c: c.date)
-    colour = palette.CATEGORICAL[0]
-    fig = pgo.Figure()
-    fig.add_trace(pgo.Scatter(
-        x=[c.date for c in cells],
-        y=[None if c.mean_norm_a is None else 1 - c.mean_norm_a for c in cells],
-        customdata=[_bounded_readout(c.mean_norm_a, False, f"{c.decks_a} decks")
-                    for c in cells],
-        name=name,
-        mode="markers",
-        # Smaller than the shared ring, which overlaps into a band at an event a
-        # point. On the bare surface, so it keeps the opaque fill that lets one
-        # point cover another.
-        marker={**_observation_marker(colour), "size": _SOLO_RING,
-                "line": dict(width=1.5, color=colour)},
-        cliponaxis=False,
-        hovertemplate=(
-            f"%{{x|%d %b %Y}} · {name} · %{{customdata[0]}} · "
-            "%{customdata[1]}<extra></extra>"
-        ),
-    ))
-    _style_timeline(fig, "Archetype")
-    # A registration-date x-axis (ADR 0013), not the category-Year axis the shared
-    # styler sets: this plot spans the whole record, and two events in one year must
-    # not share an x.
-    fig.update_xaxes(
-        title="Registration date", type="date", categoryorder=None, autorange=True,
-    )
-    return fig
-
-
-def _archetype_timeline_figure(
-    name_a: str, name_b: str | None, series: Series
-) -> pgo.Figure:
-    """One archetype's finish over time, or two archetypes' over their shared events.
-
-    Two archetypes draw the head-to-head's form at archetype scale, over the same
-    evenly spaced events (:func:`_event_axis`) and the same flipped 0-to-1 finish (1 a
-    win), so the two read alike: the points are the data, the thin dashed line only
-    joins them, a dotted 0.5 marks the middle of the field, and a range strip under
-    the axis slices the events client-side. The band between the lines is tinted
-    toward whoever is ahead, built by the same :func:`_between_line_polys` geometry.
-    It carries through an event one side was not scored at where the record bounds
-    that side's finish, the bound being the smallest gap the record allows
-    (:func:`drawn_finish`, ADR 0024), and breaks where nothing bounds it. One
-    archetype is :func:`_solo_timeline_figure`'s: its events as points, joined by
-    nothing.
-
-    What differs from the pilot chart is what a point rests on. A pilot brings one deck
-    to an event, so its point is one real result; an archetype brings several, so this
-    point is their mean, and usually a mean of very few (typically one to three ranked
-    decks). The deck count rides the hover and the caption, not the marker: sizing the
-    rings by it (as the year charts do, #151) cost more than it bought here, because this
-    plot draws one point per *event* rather than per year, so a busy pair puts hundreds of
-    rings of a dozen sizes on one axis and the lines stop being followable. The year
-    charts keep :func:`_confidence_size`: a handful of points a year apart carry a size
-    channel; sixty overlapping ones cannot.
-    """
-    if name_b is None:
-        return _solo_timeline_figure(name_a, series)
-    cells = sorted(series.cells, key=lambda c: c.date)
-    colour_a, colour_b = palette.CATEGORICAL[0], palette.CATEGORICAL[1]
-    fig = pgo.Figure()
-
-    def flip(norm):
-        return None if norm is None else 1 - norm
-
-    # Each side's plotted finish: its own mean, or the best it could have finished at an
-    # event that scored none of its decks (ADR 0024).
-    drawn_a = [c.drawn()[0] for c in cells]
-    drawn_b = [c.drawn()[1] for c in cells]
-
-    # The band first, so the markers and the dashed joins draw over it. Drawn off the
-    # bounded values, so the band spans a bounded point rather than breaking over it:
-    # at the bound the gap it shows is the smallest the record allows.
-    fig.add_traces(_band_traces(
-        [(at, flip(na), flip(nb))
-         for at, ((na, _), (nb, _)) in enumerate(zip(drawn_a, drawn_b))],
-        colour_a, colour_b,
-    ))
-
-    sides = [("a", name_a, colour_a, drawn_a, [c.decks_a for c in cells]),
-             ("b", name_b, colour_b, drawn_b, [c.decks_b for c in cells])]
-    for group, name, colour, values, deck_counts in sides:
-        ring = _pair_ring(colour, len(cells))
-        symbols = _bound_symbols(values)
-        # A first-point bound would become the legend swatch; the pin below carries
-        # the legend entry in that case (:func:`_swatch_pin`, issue #216).
-        pinned = symbols[0] == _BOUND_SYMBOL
-        fig.add_trace(pgo.Scatter(
-            # Evenly spaced in date order (:func:`_event_axis`); the date is the hover's.
-            x=list(range(len(cells))),
-            text=[f"{c.date:%d %b %Y}" for c in cells],
-            y=[flip(norm) for norm, _ in values],
-            # The deck count rides the hover on a real mean; a bounded point has no
-            # scored deck to count, so it says what it is instead of printing "0 decks".
-            customdata=[_bounded_readout(norm, is_bound, f"{decks} decks",
-                                         imputed=cell.field_imputed is not None)
-                        for (norm, is_bound), decks, cell
-                        in zip(values, deck_counts, cells)],
-            name=name,
-            legendgroup=group if pinned else None,
-            showlegend=not pinned,
-            mode="lines+markers",
-            line=dict(width=1, dash="dash", color=colour),
-            marker={**ring, "symbol": symbols,
-                    "size": _bound_sizes(values, ring["size"])},
-            hovertemplate=(
-                f"%{{text}} · {name} · %{{customdata[0]}} · "
-                "%{customdata[1]}<extra></extra>"
-            ),
-        ))
-        if pinned:
-            fig.add_trace(_swatch_pin(name, group, colour, ring))
-    # The event axis, range strip, 0-1 score, 0.5 reference and legend strip.
-    _style_rivalry_chart(fig, "Archetype", cells)
-    return fig
+    # The bound's legend is the running count's key line now (#442), under this one.
+    return parts.caption(f"{headline}. Counted over every year in the data.", figure)
 
 
 def build_app(artifact: Path) -> gr.Blocks:
@@ -4381,53 +4057,32 @@ def build_app(artifact: Path) -> gr.Blocks:
     held = majors_held(catalogue)
 
     def draw_archetype_page(a: str | None, b: str | None):
-        # One pick draws the whole page (#332): the head with its four tiles, the
-        # archetype's share over time and its finishes over time. Returns the head,
-        # the results stack, the share card's heading and plot, and the finishes
-        # card's heading, plot and note. With nothing picked the head and the stack
-        # hide, and the panel above is the whole surface, as on Cards and Pilots.
+        # One pick draws the whole page (#332): the head with its tiles, the
+        # archetype's share over time and its running count (#442). Returns the head,
+        # the results stack, the share card's heading and plot, and the running count
+        # card. With nothing picked the head and the stack hide, and the panel above
+        # is the whole surface, as on Cards and Pilots.
         hide = gr.update(visible=False)
         if not a:
-            return (hide, hide, *[gr.update()] * 5)
+            return (hide, hide, *[gr.update()] * 3)
         # A second archetype equal to the first is that archetype alone, as the
         # adoption chart's second card is, rather than one line drawn twice.
         second = b if b and b != a else None
         name = timeline_labels[a]
         name_b = timeline_labels[second] if second else None
-        # What the pair's head states of the meetings: the timeline where it drew,
-        # and where it was refused the events the two do share.
-        pair_finishes, events_met = None, 0
         try:
             # Alone this never refuses: the picker offers only archetypes it can
             # draw (`archetypes_with_history`). A pair can.
-            finishes = run_series(ladybug.Connection(db), ArchetypeTimeline(a, second))
+            finishes, events_met = run_series(
+                ladybug.Connection(db), ArchetypeTimeline(a, second)), 0
         except NotEnoughHistory as e:
-            # One short line in the app's voice (#114, §14), phrased from the count the
-            # refusal carries. Refusal is a common path for a pair, not an edge case
-            # (the median pair of the 105 best-covered archetypes shares 4 events and a
-            # fifth share one or none), so it has to read as an answer about the two
-            # archetypes rather than as a failure. It takes the finishes card alone:
-            # the head and the share chart need no shared event.
-            met = ("were never both placed at the same event" if not e.found
-                   else f"were both placed at only {e.found} event"
-                        + ("s" if e.found > 1 else ""))
-            finishes_card = (hide, hide, gr.update(
-                value=f"{name} and {name_b} {met}, so there is no run to compare.",
-                visible=True))
-            events_met = e.found
-        else:
-            pair_finishes = finishes
-            finishes_card = (
-                gr.update(
-                    value=_chart_heading(
-                        "Finishes over time",
-                        caption_html=_archetype_timeline_caption(name, name_b, finishes)),
-                    visible=True,
-                ),
-                gr.update(value=_archetype_timeline_figure(name, name_b, finishes),
-                          visible=True),
-                hide,
-            )
+            # Refusal is a common path for a pair, not an edge case (the median pair
+            # of the 105 best-covered archetypes shares 4 events and a fifth share one
+            # or none), so the card says it as an answer about the two archetypes,
+            # from the count the refusal carries (#114, §14). It takes that card
+            # alone: the head and the share chart need no shared event.
+            finishes, events_met = None, e.found
+        count_card = _archetype_count_card(name, name_b, finishes, events_met)
         drawn = [a, second] if second else [a]
         if second:
             # Two archetypes: the page is the comparison, so its head is too (#340),
@@ -4438,8 +4093,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                 f"Two archetypes, compared in {latest_year} and over the events both "
                 "were placed at.",
                 _archetype_pair_tiles([(a, name), (second, name_b)], trend_series,
-                                      latest_landscape, events_played, pair_finishes,
-                                      events_met))
+                                      latest_landscape, events_played))
         else:
             head = parts.page_head(_with_example(name, best_decks.get(a)),
                                    _archetype_descriptor(a, trend_series),
@@ -4450,10 +4104,10 @@ def build_app(artifact: Path) -> gr.Blocks:
             gr.update(visible=True),
             gr.update(value=_chart_heading("Share over time")),
             # The meta-share chart of this page's archetypes, in the palette's first
-            # two hues in pick order: the ones the finishes chart under it draws the
+            # two hues in pick order: the ones the running count under it draws the
             # same archetypes in.
             gr.update(value=_trend_figure(trend_series, drawn)),
-            *finishes_card,
+            gr.update(value=count_card),
         )
 
     # Adoption is per-card, so it is run on demand (a fresh Connection, as every
@@ -4913,7 +4567,7 @@ def build_app(artifact: Path) -> gr.Blocks:
             )
 
             # The page: hidden until an archetype is picked, then its head and, under
-            # it, a card each for its share and its finishes over time.
+            # it, a card each for its share over time and its running count.
             with gr.Group(elem_classes="view-body", elem_id="archetype-page"):
                 archetype_head = gr.HTML(visible=False, padding=False)
                 with gr.Group(visible=False, elem_classes="results-stack") as archetype_results:
@@ -4921,9 +4575,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                         share_heading = gr.HTML(padding=False)
                         share_plot = gr.Plot()
                     with gr.Group(elem_classes="insight-card"):
-                        timeline_heading = gr.HTML(visible=False, padding=False)
-                        timeline_note = gr.Markdown(visible=False)
-                        timeline_plot = gr.Plot(visible=False)
+                        archetype_count = gr.HTML(padding=False)
 
             def archetypes_drawing(a):
                 # The step ahead of every draw, as on Cards: the running line where
@@ -4946,8 +4598,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                     .then(
                         draw_archetype_page, inputs=[timeline_a, timeline_b],
                         outputs=[archetype_head, archetype_results,
-                                 share_heading, share_plot,
-                                 timeline_heading, timeline_plot, timeline_note],
+                                 share_heading, share_plot, archetype_count],
                     )
                     .then(lambda: gr.update(visible=False), outputs=archetypes_running)
                     .then(fn=None, js=theme.into_view_js("archetype-page"))
@@ -5237,7 +4888,6 @@ def build_app(artifact: Path) -> gr.Blocks:
 
         demo.load(fn=None, js=theme.placeholders_js(placeholders))
         demo.load(fn=None, js=_LANDSCAPE_NAMES_JS)
-        demo.load(fn=None, js=_FIT_EVENTS_JS)
 
         # The one block that answers a click on a link to another tab (#333): a
         # name, or a link to an FAQ entry. Hidden, and in the page all the same,

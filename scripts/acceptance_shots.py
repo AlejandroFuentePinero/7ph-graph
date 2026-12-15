@@ -323,7 +323,7 @@ def recipes() -> list[Shot]:
         Shot("community", "Community, cold start: the figures, the three charts and the doorways", community),
         Shot("meta-default", "Metagame, on open: the most played and the landscape, drawn", meta_default),
         Shot("archetypes-nothing-picked", "Archetypes, nothing picked: the picker", archetypes_nothing_picked),
-        Shot("archetypes-timeline", "Archetypes, one archetype's page: tiles, share and finishes over time", archetypes_timeline),
+        Shot("archetypes-timeline", "Archetypes, one archetype's page: tiles, share and running count", archetypes_timeline),
         Shot("archetypes-head-to-head", "Archetypes, two archetypes compared on both charts", archetypes_head_to_head),
         Shot("archetypes-refused", "Archetypes, a pair placed together at fewer than two events (refusal)", archetypes_refused),
         Shot("cards-nothing-picked", "Cards, nothing picked yet: the examples to try", cards_nothing_picked),

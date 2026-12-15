@@ -47,8 +47,10 @@ Measured over the pairs the chart draws under the floors this ADR ends on:
 
 | chart | pairs carrying a broken point | repaired | still break |
 | --- | --- | --- | --- |
-| archetype timeline | 87 of 4,891 drawable | **72** | 15 |
+| archetype running count | 87 of 4,891 drawable | **72** | 15 |
 | pilot head-to-head | 214 of 39,919 drawable | **161** | 53 |
+
+_The archetype row was measured on the archetype timeline, which the running count replaced on 2026-12-15 (#442): a repaired pair carries a ▽ on the step of its bounded meeting, and at a meeting neither side was scored at there is no step ([amendment](#amended-2026-12-15-405-built-by-442-the-archetype-pair-draws-the-bound-as-a--on-its-step))._
 
 **The 15 that stay are the pairs neither side was scored at**, and they are exactly the pairs among the six archetypes `GGWAD` scored none of: `boros`, `breachbond`, `goblins`, `hardened_scales`, `rogue` and `shops`, which is 15 pairs of 6. Two sides drawn at one bound would assert a tie the record does not hold, since their decks have distinct real finishes somewhere in one interval and which is better is precisely what is missing. Every pair where **one** side was scored is repaired, all 72 of them, because ADR 0022 already drops brackets from this chart so `GGWAD` is the only event in play.
 
@@ -107,3 +109,9 @@ The app no longer draws a pilot's unpublished finish at the best it could have b
 The archetype half is untouched, and so is the series: `head_to_head_timeline` still carries the bound on its cells, and `MIN_SHARED_EVENTS` still counts comparable points there.
 
 **The card's floor counts events entered, and that keeps this ADR's invariant rather than breaking it.** The chart is drawn from three shared events, because every shared event is drawn: one with no finish is still a dot, on the "No finish" row. The count the box states is of the events both finished, and the box says so. So a meeting is drawn whenever it happened, counted exactly when the record settles it, and the floor is on what is drawn.
+
+## Amended 2026-12-15 (#405, built by #442): the archetype pair draws the bound as a ▽ on its step
+
+An archetype's page draws a running count in place of the two lines (ADR 0013, the note on its #335 amendment). The bound is still counted to the side that was scored, exactly as above, so a bounded meeting moves the count one step toward that side. That step carries a ▽, set at a fixed size over the plot, where before the bounded side was a point at its value. The key over the plot says "▽ Drawn at the best it could have been", and only where one is drawn, which keeps the rule above that the legend stands only over a mark on screen.
+
+The chart had a hover, and the ≤ readout with its `*` for a bound off a decided field went with it: the running count prints no bound's value, so it makes no claim about where that number came from. The tool, the cells' `drawn()` and the count are unchanged.

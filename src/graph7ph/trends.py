@@ -1043,10 +1043,10 @@ def _tail_bounds(conn: ladybug.Connection, skip: list[str]) -> dict[str, float]:
 def drawn_finish(own, other, bound):
     """One side's plotted finish at a shared event, and whether it is a bound.
 
-    The rule both rivalry charts read, so the pilot chart and the archetype timeline
-    cannot drift apart in when a line breaks (the reason ``_band_traces`` and
-    ``_style_rivalry_chart`` are shared in the app). Returns ``(norm, is_bound)`` with
-    the raw norm, the caller flipping it to a score as it does its own values.
+    The rule both rivalry cells read, so what the app draws and what it counts cannot
+    drift apart (an archetype pair's running count since #442). Returns
+    ``(norm, is_bound)`` with the raw norm, the caller flipping it to a score as it
+    does its own values.
 
     A side with a finish on record draws it. A side with none draws the best it could
     have finished (ADR 0024) on two conditions: the **other** side has a finish, so the
@@ -1071,9 +1071,10 @@ def drawn_finish(own, other, bound):
 
 
 def comparable_points(cells: list, paired: bool) -> list:
-    """The rivalry points the record settles: every point the pair chart draws.
+    """The rivalry points the record settles: every meeting a pair's running count
+    steps at (#442).
 
-    Takes either cell, since both answer :meth:`drawn`, and both rivalry charts floor on
+    Takes either cell, since both answer :meth:`drawn`, and both rivalry series floor on
     the count it returns. The pilot chart floored on attendance until the corpus showed
     the two are not the same thing.
 
@@ -1195,8 +1196,8 @@ def archetype_timeline(
     attended_a, scored_a = _archetype_events(conn, a, skip)
     attended_b, scored_b = _archetype_events(conn, b, skip) if b else (None, {})
     events = attended_a if attended_b is None else attended_a & attended_b
-    # Carried on every point, so the pair chart can draw a bounded side instead of a
-    # hole (ADR 0024). It changes no value and enters no mean; what it does enter is
+    # Carried on every point, so a pair's running count can step at a bounded meeting
+    # instead of skipping it (ADR 0024). It changes no value and enters no mean; what it does enter is
     # the settled count: a bounded meeting is drawn, so `comparable_points` below
     # counts it, and the headline, the coin gate and the floor all read that count.
     bounds = _tail_bounds(conn, skip)
