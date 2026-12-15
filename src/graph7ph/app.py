@@ -43,17 +43,10 @@ from graph7ph.explore import RenderPlan, assess, dominant_kind
 from graph7ph.figures import figures_path
 from graph7ph.query import (
     DECK_EXAMPLE_WINDOWS,
-    GEM_TOP_CUT,
-    MAX_GEM_LUCK,
-    MAX_GEM_SHARE,
-    MIN_GEM_DECKS,
-    MIN_GEM_SLICE,
     CardCooccurrence,
     CardUsage,
     Coverage,
-    HiddenGems,
     DeckExample,
-    DeckRecord,
     Node,
     PilotDeck,
     QuerySpec,
@@ -65,7 +58,6 @@ from graph7ph.query import (
     card_deck_counts,
     coverage,
     deck_examples,
-    deck_records,
     land_cards,
     pilot_catalogue,
     pilot_classes,
@@ -166,17 +158,11 @@ def _keyed(node_id: str) -> str:
     return node_id.partition(":")[2]
 
 
-def _page_of(view: str, node: Node) -> tuple[str, str] | None:
+def _page_of(node: Node) -> tuple[str, str] | None:
     """The kind and key of the page a drawn node could open, or ``None`` for a node
-    that is no subject (a deck, a pair's intersection). A gem's id holds the
-    archetype it was found in ahead of its card's canon, since one card can be a
-    gem in two archetypes."""
-    match node.kind:
-        case "Archetype":
-            return "archetype", _keyed(node.id)
-        case "Card":
-            return "card", (node.id.split(":", 2)[2] if view == "meta_gems"
-                            else _keyed(node.id))
+    that is no subject (a pair's intersection)."""
+    if node.kind == "Card":
+        return "card", _keyed(node.id)
     return None
 
 
@@ -281,10 +267,8 @@ _PROMPT = _state_message("Nothing picked yet.")
 # fans out to all of that view's plots (a subgraph query and a series query stay two
 # seams under the hood, ADR 0013; only the presentation combines). Each multi-view
 # tab is an ordered map of view id to the label the picker shows, held as data so
-# the tests can assert the two-view shape. Meta and Hidden gems are single-view
-# (since #125 promoted gems to its own top-level tab), so they carry no picker and
-# are built inline; the gems query id `meta_gems` is kept (a navigation move, not a
-# query change).
+# the tests can assert the two-view shape. Meta is single-view, so it carries no
+# picker and is built inline.
 _PILOTS_TAB: dict[str, str] = {
     "pilot_overview": "Pilot overview",
     "pilot_head_to_head": "Head-to-head",
@@ -374,13 +358,12 @@ _EXAMPLE_ARCHETYPES = 5
 
 # The reader-language name of each graph plot, keyed by its query id. A view now
 # holds several plots (#126), so a drawn subgraph is titled by the plot it draws
-# (co-occurrence, gems), not by the view it sits in.
+# (co-occurrence), not by the view it sits in.
 # The trend plots title themselves through `_chart_heading`. These ids double as the
 # query keys `_spec` and `_graph_captions` dispatch on, so every query the two-view shape
 # reaches keeps a heading here.
 _PLOT_LABELS: dict[str, str] = {
     "card_cooccurrence": "Co-occurrence",
-    "meta_gems": "Hidden gems",
 }
 
 
@@ -401,8 +384,7 @@ def _seeds(cooccurrence: Subgraph) -> list:
 
 def _subjects(view: str, subgraph: Subgraph) -> list[str]:
     """The nodes a graph was asked about, by id, which it draws to stand out (#331):
-    the one or two cards a co-occurrence graph starts from. The gem view is about
-    the whole format and has none."""
+    the one or two cards a co-occurrence graph starts from."""
     match view:
         case "card_cooccurrence":
             return [node.id for node in _seeds(subgraph)]
@@ -414,8 +396,7 @@ def _graph_captions(view: str, values: dict, subgraph: Subgraph) -> list[str]:
 
     Read off the subgraph being drawn, so the caption counts what is on screen: the
     cards beside a card. A filter is said in the sentence (a second card, lands left
-    out) and never as a fragment of its own. The gem view has no caption here; its
-    own line follows its title.
+    out) and never as a fragment of its own.
     """
     def count(kind: str) -> int:
         return sum(node.kind == kind for node in subgraph.nodes)
@@ -438,138 +419,6 @@ def _graph_captions(view: str, values: dict, subgraph: Subgraph) -> list[str]:
                 f"The {cards} most often beside it on the same board{lands}.",
                 f"{beside:,}")]
     return []
-
-
-# The smallest share the app's numeric convention writes: `numfmt.share` carries two
-# decimals of percent, so 0.01% is its last step and everything under half of that reads
-# as a flat "0%". The strongest gems land far below it, and "chance alone would never do
-# this" is a different claim from "less often than we can write", so the table says
-# "under the last step" instead of printing a zero it does not mean.
-_SMALLEST_CHANCE = 0.0001
-
-
-def _gem_luck_label(luck: float) -> str:
-    """A gem's odds as the table prints them: a share, or an "under". Plain text,
-    which the table escapes.
-
-    The "under" case is decided by asking the convention rather than by comparing
-    against a threshold of its own: the two would have to agree about where `share`
-    starts rounding to nothing, and a threshold set a step out would misprint chances
-    the convention can in fact write.
-    """
-    written = numfmt.share(luck)
-    if written == numfmt.share(0):
-        return f"<{numfmt.share(_SMALLEST_CHANCE)}"
-    return written
-
-
-# What the gem table and a clicked gem call the odds column. It was "By chance",
-# which a newcomer could read as how the card got into the deck (issue #330).
-_GEM_LUCK_HEADER = "Odds it is luck"
-
-
-def _gem_table(subgraph: Subgraph, pages: Pages = _NO_PAGES) -> str:
-    """The gems as a table: the claim each one makes, and how often chance alone makes it.
-
-    The graph beside it draws which of an archetype's best decks run which card and
-    carries no number at all, so the table is where the claim is actually stated. Five
-    numbers per gem, in the order the claim is built (#184). The **archetype** is
-    where every other number was measured, and it heads its gems because nothing here
-    is a format-wide statement: a card is rare, and lands well, *inside one archetype*.
-    **Decks running it** is how rare, against that archetype's own ranked decks, and it
-    is named for what it counts because "Decks" beside "In top N%" reads as two
-    unrelated totals rather than a count and its subset. **In top N%** is
-    the whole of the evidence: how much of the card sits in the archetype's best decks,
-    over the cut :data:`GEM_TOP_CUT` names and this header prints, so the column and
-    the constant cannot drift apart. **Pilots** says whether those decks are as many
-    opinions or one pilot's, a
-    distinction the deck count cannot make and #175 showed matters more than any
-    other. **Odds it is luck** is the exact odds of a card that rare landing that much
-    of itself in that cut by luck alone.
-
-    Grouped by archetype and then ordered by those odds, longest first. Grouped rather
-    than ranked outright, because a gem is a claim about one archetype and a flat
-    ranking invites reading two archetypes' cards against each other, which is exactly
-    the comparison the rule refuses to make; within an archetype the ranking is real.
-    Ties fall back to the card name, so one artifact always draws one table.
-
-    Each archetype is named once, on a line of its own heading its gems, so where one
-    block stops and the next starts is visible at a glance. It used to be a column,
-    with every other archetype banded: the one table draws hairline rows only (issue
-    #329), and the column was a sixth of a table that ran 125px past its card on a
-    phone.
-
-    Each row names its gem's node, so in the panel beside the graph a click on the
-    row selects the card it is about (issue #330). The card's name and the
-    archetype's are each the way to that subject's own page (issue #333).
-
-    Card and archetype names are free text from the source, which the table escapes.
-    """
-    archetypes = {node.id: node.label for node in subgraph.nodes
-                  if node.kind == "Archetype"}
-    # Which archetype a gem was measured inside is carried by the edge that draws it,
-    # since the same card can be a gem in two archetypes and is then two nodes.
-    found_in = {edge.target: edge.source for edge in subgraph.edges
-                if edge.source in archetypes}
-    gems = sorted(
-        (node for node in subgraph.nodes if node.kind == "Card"),
-        key=lambda n: (archetypes[found_in[n.id]], found_in[n.id], n.gem_luck, n.label),
-    )
-
-    rows: list = []
-    for archetype, block in groupby(gems, key=lambda node: found_in[node.id]):
-        rows.append(parts.Group(
-            pages.link("archetype", _keyed(archetype), archetypes[archetype])))
-        rows += [parts.Row(node.id, [
-            pages.link(*_page_of("meta_gems", node), node.label),
-            str(node.decks), str(node.top_decks), str(node.pilots),
-            _gem_luck_label(node.gem_luck)]) for node in block]
-    return parts.table(
-        [
-            parts.Column("Card"),
-            parts.Column("Decks running it", numeric=True),
-            parts.Column(f"In top {GEM_TOP_CUT:.0%}", numeric=True),
-            parts.Column("Pilots", numeric=True),
-            parts.Column(_GEM_LUCK_HEADER, numeric=True, quiet=True,
-                         title="How often plain luck would put this much of the card "
-                               "in the best decks"),
-        ],
-        rows,
-    )
-
-
-def _gem_caption(subgraph: Subgraph) -> str:
-    """The gem table's caption: how many gems, the cut they were found in, and where.
-
-    The last of those is the archetypes the rule could ask at all. Below
-    :data:`MIN_GEM_SLICE` ranked decks the band is empty by construction, so those
-    archetypes are skipped in the query rather than answered for, and today that is 128
-    of the format's 134. Without the clause a reader whose archetype is absent reads
-    "no gems here" off a page that means "not enough decks to tell", which is the
-    distinction ADR 0012 raised `SliceTooSmall` for and ADR 0020 dropped along with the
-    dropdown. Dropping the refusal removed the user to refuse, not the reason.
-
-    The false-positive count is a different matter, and is deliberately not here. A
-    list admitted on a probability threshold has
-    a false-positive count whether or not it is printed, and this rule has no validation
-    route behind it (a temporal holdout was built, run, and set aside: gems are transient
-    by nature, so a card still looking like one is a card nobody acted on), so that count
-    stays on the page. It is not on *this* line, because it is a property of the list and
-    of no row in it: raised beside the table it asks "which ones?" at the one place with
-    no room to answer, and the answer is long. It lives in `faq-gems-certainty` instead,
-    inside the answer to that question, where the per-row reading (the odds column, and
-    what Decks, In top and Pilots each rest on) can be given properly (issue #184).
-
-    All app-built numerics off the drawn nodes, no user free text, so it is returned as
-    trusted markup.
-    """
-    gems = [node for node in subgraph.nodes if node.kind == "Card"]
-    return (
-        f"<div class='t-fieldstat'><span class='pct'>{len(gems)} "
-        f"gem{'' if len(gems) == 1 else 's'}</span>, each in more of its archetype's "
-        f"best {GEM_TOP_CUT:.0%} than luck explains<span class='sample'> · only "
-        f"archetypes with {MIN_GEM_SLICE} or more scored decks are checked</span></div>"
-    )
 
 
 # The FAQ entry that says how each chart is measured, by the chart's title, which
@@ -1922,7 +1771,6 @@ def _graph_list(view: str, subgraph: Subgraph, pages: Pages = _NO_PAGES) -> tupl
       is a share of the decks running both, the hub every shared card hangs off.
       The caption says which, since the number means nothing without what it is a
       share of. This is the whole list: it was a card of its own under the plots.
-    - The gem view: the gem table, which is where its claims are stated.
     """
     names = {node.id: node.label for node in subgraph.nodes}
 
@@ -1951,41 +1799,20 @@ def _graph_list(view: str, subgraph: Subgraph, pages: Pages = _NO_PAGES) -> tupl
                     numfmt.count_of(edge.decks, edge.total_decks),
                     _edge_share(edge)]) for edge in partners],
             )
-        case "meta_gems":
-            return "The gems", _gem_table(subgraph, pages)
-
-
-# How many of a node's neighbours its facts name before the rest are counted.
-_LINKED = 8
 
 
 def _node_facts(
-    view: str, subgraph: Subgraph, decks: dict[str, DeckRecord], pages: Pages = _NO_PAGES,
+    subgraph: Subgraph, pages: Pages = _NO_PAGES,
 ) -> list[parts.Facts]:
     """What each node of a drawn graph answers a click with (issue #330).
 
     The answer was a kind and a name, which the node's own label had already said.
     Each kind now states what a reader asks of it next, off numbers the graph
     already carries: a node's own counts, the edge that draws it, the nodes round
-    it. The one thing a graph does not carry is a deck's row of the record, which
-    ``decks`` holds by deck id (:func:`graph7ph.query.deck_records`): a deck answers
-    from it.
+    it. No node names its neighbours: the list under the facts is those same
+    neighbours in full. One :class:`parts.Facts` per node, in the graph's order.
 
-    A node with more than one neighbour also names up to :data:`_LINKED` of them,
-    each with what ties the two where an edge carries it, so a reader can walk the
-    graph from the panel. Three kinds of node name none: a deck, whose facts
-    already say all that hangs off it; a node with one neighbour,
-    which the picture shows; and any node of a co-occurrence graph, where the list
-    under the facts is those same neighbours in full. One :class:`parts.Facts` per
-    node, in the graph's order.
-
-    A pilot, a card or an archetype is named as the way to its own page (issue
-    #333): as the node's name where the node is one, and among the facts of a deck
-    (who played it, its archetype) and of a gem (the archetype it was found in). The
-    neighbours listed under the facts are not: a click on one walks the graph.
-
-    Where one of a node's facts carries the imputed mark, the mark's legend is the
-    note under them, so it shows exactly when a mark is on screen (§14).
+    A card is named as the way to its own page (issue #333).
     """
     by_id = {node.id: node for node in subgraph.nodes}
     colours = node_colours(subgraph)
@@ -1997,39 +1824,11 @@ def _node_facts(
         around[edge.source].append((by_id[edge.target], edge))
         around[edge.target].append((by_id[edge.source], edge))
 
-    def near(node: Node, kind: str) -> list[Node]:
-        return [other for other, _ in around[node.id] if other.kind == kind]
-
-    def deck_of(node: Node) -> DeckRecord:
-        return decks[node.id.partition(":")[2]]
-
-    def result(deck: DeckRecord) -> list[tuple[str, str]]:
-        return [("Event", deck.event), ("Finish", _finish_of(deck) or "Not on record"),
-                ("Registered", _day(deck.date))]
-
     def rows(node: Node) -> list[tuple[str, str]]:
         edge_in = incoming.get(node.id)
         match node.kind:
-            case "Deck":
-                deck = deck_of(node)
-                return [("Pilot", pages.named("pilot", deck.pilot)), *result(deck),
-                        ("Archetype", pages.named("archetype", deck.archetype)
-                         if deck.archetype else _NOTHING)]
-            case "Archetype":
-                # The gem view: the archetype a gem is rare in.
-                return [("Scored decks", f"{node.decks:,}"),
-                        ("Gems", f"{len(near(node, 'Card')):,}")]
             case "Intersection":
                 return [("Decks running both", f"{node.decks:,}")]
-            case "Card" if view == "meta_gems":
-                found_in = near(node, "Archetype")[0]
-                return [
-                    ("Archetype", pages.link(*_page_of(view, found_in), found_in.label)),
-                    ("Decks running it", numfmt.count_of(node.decks, node.total_decks)),
-                    (f"In top {GEM_TOP_CUT:.0%}", numfmt.count_of(node.top_decks, node.decks)),
-                    ("Pilots", f"{node.pilots:,}"),
-                    (_GEM_LUCK_HEADER, _gem_luck_label(node.gem_luck)),
-                ]
             case "Card" if node.group == "cooccur":
                 # A card played with the subject: the rate its edge carries.
                 return [("Decks together", numfmt.count_of(edge_in.decks, edge_in.total_decks)),
@@ -2051,52 +1850,23 @@ def _node_facts(
                 own = [("Decks", f"{beside[0].total_decks:,}")] if beside else []
                 return [*own, ("Cards beside it", f"{len(beside):,}")]
 
-    def tie(other: Node, edge) -> str:
-        if other.kind == "Deck":
-            # The gem view, the one that draws decks, labels a deck by pilot and
-            # finish, so two decks of one pilot can share a label: the event is what
-            # tells them apart.
-            return deck_of(other).event
-        if edge.decks is not None and edge.total_decks is not None:
-            return _edge_share(edge)
-        return ""
-
     out = []
     for node in subgraph.nodes:
-        link = None
-        linked: list[parts.Linked] = []
-        marked = False
-        if node.kind == "Deck":
-            link = parts.link("Open the decklist on Moxfield \u2197",
-                              moxfield_url(deck_of(node).deck_id))
-            marked = _finish_is_imputed(deck_of(node))
-        elif len(around[node.id]) > 1 and view != "card_cooccurrence":
-            named = around[node.id][:_LINKED]
-            linked = [parts.Linked(other.id, other.label, colours[other.id], tie(other, edge))
-                      for other, edge in named]
-        page = _page_of(view, node)
+        page = _page_of(node)
         out.append(parts.Facts(
             node.id, node.kind,
             pages.link(*page, node.label) if page else node.label,
             colours[node.id], rows(node),
-            note=f"{_IMPUTED_LEGEND}." if marked else None,
-            link=link, linked=linked,
-            more=len(around[node.id]) - len(linked) if linked else 0,
         ))
     return out
 
 
 def _drawn_card(
-    view: str, values: dict, subgraph: Subgraph, decks: dict[str, DeckRecord],
-    pages: Pages = _NO_PAGES,
+    view: str, values: dict, subgraph: Subgraph, pages: Pages = _NO_PAGES,
 ) -> str:
     """A drawn graph's card: its head, then the graph beside the panel that answers
     it (#330), which holds the colour key, the facts of whichever node is clicked,
     and the view's list.
-
-    ``decks`` is the record of every deck the graph draws. The gem view's list is its
-    evidence, the table that stops a threshold crossing reading as a settled fact
-    (#176), under the line that says what the list is.
 
     The panel names each subject with a page as the way to it (#333): the cards a
     co-occurrence graph starts from are links, since their own pages are another
@@ -2105,10 +1875,8 @@ def _drawn_card(
     """
     subjects = _subjects(view, subgraph)
     said = parts.card_head(_PLOT_LABELS[view], *_graph_captions(view, values, subgraph))
-    if view == "meta_gems":
-        said += _gem_caption(subgraph)
     title, body = _graph_list(view, subgraph, pages)
-    facts = _node_facts(view, subgraph, decks, pages)
+    facts = _node_facts(subgraph, pages)
     return said + parts.beside_graph(
         _embed(render_subgraph(subgraph, subjects)),
         colour_key(subgraph), facts, title, body)
@@ -2125,8 +1893,7 @@ _CONTACT_DISCORD = "alejandrofp92"
 # person is named. Two tabs name people to their face: Pilots picks one out by name,
 # and the player leaderboard ranks them, so both carry the offer above what they
 # draw, as one line that opens this note (`_PRIVACY_LINE`). The note in full is the
-# FAQ's answer. Hidden gems labels its decks by pilot too, and the footer's one-line
-# version covers that tab and every other.
+# FAQ's answer. The footer's one-line version covers every other tab.
 #
 # The tone is the point, not the legal position: nobody registered a deck expecting a
 # graph, so the note refuses to ask for a reason and refuses to treat wanting off as
@@ -2241,7 +2008,7 @@ def _provenance_html(cov: Coverage, built_iso: str | None) -> str:
 
     The opt-out line rides here because this surface is under every tab: Pilots and the
     player leaderboard state the offer above what they draw (``_PRIVACY_LINE``), and this
-    is what carries it on the tabs that name people in passing, Hidden gems above all. It sits
+    is what carries it on every other tab. It sits
     directly under the contact it depends on, since "just ask" is only an offer beside
     the address to ask at.
     """
@@ -2380,8 +2147,6 @@ def _spec(view: str, values: dict) -> QuerySpec | None:
                 int(_num(values["cooccur_top_n"], 15)),
                 bool(values["cooccur_drop_lands"]),
             )
-        case "meta_gems":
-            return HiddenGems()
     return None
 
 
@@ -2441,9 +2206,8 @@ def _own_name_first(
 # surface, so each got an entry.
 # A "how settled is it" question is a sibling entry rather than a last paragraph, which
 # is why `faq-landscape-certainty` exists beside `faq-landscape` the way
-# `faq-race-certainty` and `faq-gems-certainty` already sat beside theirs. And two
-# answers were not merely thin but wrong: the landscape blamed its own display cut on
-# the source, and the gem odds described a rule ADR 0020 measured and rejected.
+# `faq-race-certainty` already sat beside its own. And one answer was not merely thin
+# but wrong: the landscape blamed its own display cut on the source.
 #
 # **The answers are the app's one long-form surface, and they carry the app's one
 # explanation of each quantity (§14, #156).** Two rules hold them together. Plain
@@ -2459,7 +2223,7 @@ def _own_name_first(
 # ``{placeholder}`` that :func:`faq_entries` fills from the bundle's figures file
 # (issue #264) when the app starts, so no number on this tab can lag the graph it
 # describes. The rule constants (the floor of 24, the 64-deck majors cut, the 90%
-# interval, the one-in-a-hundred gem bar) are design, not data, and stay written in.
+# interval) are design, not data, and stay written in.
 _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
     (
         "faq-finish",
@@ -2486,12 +2250,10 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "that published its whole "
         "field. Everything that averages finishes leaves those events out: the "
         "metagame landscape's vertical axis, the archetype timeline and the player "
-        "leaderboard. Three charts keep them. A pilot's "
+        "leaderboard. Two charts keep them. A pilot's "
         "Finishes chart and the pilot head-to-head plot single placements rather than "
         "averages, so there is nothing "
-        "to distort; hidden gems asks its question inside one event at a time, "
-        "comparing a card's decks only against the other decks of that same archetype "
-        "at that same event. Counting decks is a "
+        "to distort. Counting decks is a "
         "different matter, and meta share, the landscape's sideways axis and card "
         "adoption all count every deck the source shipped, brackets included, because "
         "those decks were genuinely played.\n\n"
@@ -2936,94 +2698,6 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "that card's own decks, so the hub's count is the wrong number to read them "
         "against.",
     ),
-    (
-        "faq-gems",
-        "Cards",
-        'What makes a card a "Hidden gem"?',
-        "Everything is measured inside one archetype. Put that archetype's scored decks "
-        "in order by finish (see the finish question above), and the best "
-        f"{GEM_TOP_CUT:.0%} of them are its best decks. A card then has to pass two "
-        f"tests. It has to be rare in the archetype: in at least {MIN_GEM_DECKS} of its "
-        f"decks, but no more than {MAX_GEM_SHARE:.0%} of them. And it has to turn up in "
-        "so many of that archetype's best decks that luck alone would manage it no more "
-        "than one time in a hundred.\n\n"
-        "That second test is asked inside each event, comparing the card's decks only "
-        "against the other decks of the same archetype at that same event, which is why "
-        f"the top-eight-only events are safe to keep here. An archetype needs "
-        f"{MIN_GEM_SLICE} scored decks before the question can be asked at all, which "
-        "today rules most of the format out.\n\n"
-        "Nothing is compared across archetypes, so a card is never a gem just because "
-        "its archetype wins a lot. The only question is whether the archetype's own "
-        "best decks are the ones running it. That is also why the table is grouped by "
-        "archetype rather than ordered best to worst down the page: a single ranking "
-        "would invite exactly the comparison between archetypes the rule refuses to "
-        "make. A card can be a gem in two archetypes at once; that is two separate "
-        "findings.\n\n"
-        "The graph shows each gem's archetype on one side and, on the other, every one "
-        "of the best decks that run it, each openable on Moxfield. The decks drawn "
-        f'around a card match its "In top {GEM_TOP_CUT:.0%}" column exactly. Decks of '
-        "one archetype "
-        "sit close together because many of its best decks run the same one card; a "
-        "deck drawn between two cards runs both.",
-    ),
-    (
-        "faq-gems-board",
-        "Cards",
-        "Does it matter which board a card is in?",
-        "Not to the rule. A deck counts once whether the card sat in Main, in Side, or "
-        'in both, so "Decks running it" is not a count of Main play alone. Every card '
-        "on the list today is a Main deck card, but a card the archetype's best decks "
-        "bring alongside in Side would count the same way, and by this measure that is "
-        "worth what playing one in Main is worth.\n\n"
-        "It is worth knowing which before acting on a gem, since a card the best decks "
-        "bring to a matchup is different advice from one they play every game. The link "
-        "between a deck and a card says which board it was in.",
-    ),
-    (
-        "faq-gems-certainty",
-        "Cards",
-        'How settled is a "Hidden gem"?',
-        "Less settled than a printed list suggests. A card only counts as a gem if luck "
-        "alone would produce its crowding no more than one time in a hundred (see the "
-        "hidden gem question above). But every rare card of every archetype is put to "
-        "that test, which is more than a thousand chances for a coincidence, so even a "
-        f"bar of {MAX_GEM_LUCK:.0%} lets some cards through on luck alone: about "
-        "{gems_by_luck} of the {gems_listed} on the list today, and nothing says which "
-        "ones. The list cannot be checked "
-        "against later results either: a gem that works stops being rare, so a card "
-        "still looking like a gem a year on is a card nobody acted on.\n\n"
-        "The odds are discounted for the pilots behind a card rather than counted per "
-        "pilot. The same pilot is often behind several of a card's decks, and one "
-        "pilot's decks rise and fall together, so a card in seven decks by three pilots "
-        "is charged as about five and a half pieces of evidence rather than seven. The "
-        "discount is deliberately partial: counting once per pilot instead was tried, "
-        "and it left nothing on the list at all.\n\n"
-        "A card's deck count is not all evidence either. Because the question is asked "
-        "one event at a time, the card's decks at events where none of that archetype's "
-        f"decks reached the best-{GEM_TOP_CUT:.0%} cut could not have landed there, and "
-        "so say nothing either way. A card in seventeen decks with four in the best "
-        f"{GEM_TOP_CUT:.0%} is usually a "
-        "shorter story than that sounds: most of the seventeen never had the chance, and "
-        "the odds rest on the few events that could have gone either way.\n\n"
-        'The table says what each gem rests on. "Decks running it" is how rare the '
-        f'card is in that archetype, "In top {GEM_TOP_CUT:.0%}" is how many of those '
-        "landed in the "
-        'archetype\'s best decks, and "Pilots" is how many people are behind them, '
-        "which matters because a finish follows the pilot more than any card. A card "
-        "carried by one pilot is kept and labelled, not hidden. Read a gem as a card "
-        "worth trying, not as a card proven good.",
-    ),
-    (
-        "faq-gems-unfiltered",
-        "Cards",
-        "Why can I not filter the hidden gems?",
-        "Because there is nothing left to narrow. The rule is strict enough that the "
-        "whole format produces well under a dozen gems across a couple of "
-        "archetypes, which fits in one picture, so the tab draws all of them at once. "
-        "It recalculates as decks are added, and if it ever finds more gems than the "
-        "picture can hold, it draws the ones least likely to be luck and the caption "
-        "counts what is shown.",
-    ),
 ]
 
 
@@ -3054,9 +2728,7 @@ def _faq_fills(figures: dict) -> dict[str, str]:
     """Each figure the answers quote, written the way its sentence writes it.
 
     The figures file (issue #264) holds numbers; the prose holds words in some slots
-    ("twenty-one of those", "the four teams events") and digits in the rest, and
-    one sentence chooses its wording by the number (issue #265): the gem certainty
-    answer rounds the luck count into words against the list's length. The bounded
+    ("twenty-one of those", "the four teams events") and digits in the rest. The bounded
     event is the one ADR 0024 names; a bundle without one fills its slots with
     zeros, since the sentence has nothing to describe there.
     """
@@ -3082,8 +2754,6 @@ def _faq_fills(figures: dict) -> dict[str, str]:
         "decks": f"{figures['decks']:,}",
         "golgari_tagged": f"{figures['golgari_tagged']:,}",
         "golgari_primary": f"{figures['golgari_primary']:,}",
-        "gems_by_luck": _words(round(figures["gems_expected_by_luck"])),
-        "gems_listed": _words(figures["gems_listed"]),
     }
 
 
@@ -5027,18 +4697,10 @@ def build_app(artifact: Path) -> gr.Blocks:
         # caption, so no result is left as an unlabelled graph. The subject is stated
         # once above the cards (§14), sourced from the view callback.
         if not subgraph.nodes:
-            # The gem view has no filters to blame an empty result on: it is the whole
-            # format, and empty means no card in it cleared the bar.
             return parts.card_head(_PLOT_LABELS[view]) + _state_message(
-                "No card in the format clears the bar yet."
-                if view == "meta_gems" else "No matches for these filters."
+                "No matches for these filters."
             )
-        # A deck's facts in the panel are its row of the record, read here for
-        # every deck the graph draws.
-        deck_ids = [node.id.removeprefix("deck:") for node in subgraph.nodes
-                    if node.kind == "Deck"]
-        decks = deck_records(ladybug.Connection(db), deck_ids) if deck_ids else {}
-        return _drawn_card(view, values, subgraph, decks, pages)
+        return _drawn_card(view, values, subgraph, pages)
 
     def run_graph(view: str, values: dict) -> str:
         # A graph view hands its view id and the values it surfaces; _spec turns them
@@ -5714,27 +5376,6 @@ def build_app(artifact: Path) -> gr.Blocks:
                 outputs=[cov_board, cooc_card2_row, cooc_top_n, cooc_drop_lands,
                          g_card_overview, g_card_cooccurrence],
             ).then)
-
-        # Hidden gems is its own top-level tab since #125, promoted out of Meta (v1
-        # §11). Since #184 it is also the app's one control-free view: the rule finds
-        # the format's few genuinely concentrated rare cards, all of them fit in one
-        # picture, and there is nothing left to filter by. So it draws at build time
-        # like Meta's opening chart rather than behind a Draw with no choices in front
-        # of it, and there is no subject line, because the subject is the format.
-        with gr.Tab("Hidden gems"):
-            gr.Markdown(
-                # What the rule actually asks, in the reader's words: rare in one
-                # archetype, and crowding that archetype's best decks. Not "cards that
-                # overperform", which the corpus cannot support (ADR 0020).
-                "Cards that are rare in an archetype yet keep turning up in its best "
-                "decks.",
-                elem_classes="t-lede",
-            )
-            # In a group like every other result, and not as an HTML block classed as
-            # a card itself: Gradio gives a block's classes to the block and to the
-            # content inside it, which drew one card inset in another (issue #324).
-            with gr.Group(elem_classes="insight-card"):
-                gr.HTML(run_graph("meta_gems", {}), padding=True)
 
         # FAQ is the last tab (#133): static content, no controls. Each question is its
         # own box in the same insight-card frame the plots use (§12), so the methodology

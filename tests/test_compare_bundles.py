@@ -127,7 +127,7 @@ def test_a_pilot_renamed_with_no_archetype_moved_is_a_regression(renamed):
 
 # What the issue asks the comparison to cover, as the sections a capture files it
 # under: each archetype's count, share, rank, finishes and events played by year and
-# its share over time; card usage by archetype; hidden gems; every pilot's archetype
+# its share over time; card usage by archetype; every pilot's archetype
 # affinity and deck record; the player leaderboard; every figure in the figures file;
 # pilot identity from the reconciliation report; table counts. Plus each deck's
 # primary archetype, which is what every verdict is read against.
@@ -135,18 +135,16 @@ COVERED = {
     "decks", "counts", "years", "archetypes", "meta_share", "ranks", "landscape",
     "events_played", "archetype_picker", "finishes",
     "card_usage", "card_usage_macros", "card_usage_cards",
-    "gems", "gem_list", "gem_archetypes",
     "pilots", "affinity", "affinity_macros", "affinity_edges", "records",
     "leaderboard", "figures", "identity",
 }
 
 # The suite's record is three decks at two events in one year: too thin for a
-# landscape (three archetypes), a gem (eight decks of one card) or a leaderboard
+# landscape (three archetypes) or a leaderboard
 # (majors), and both its events published only a bracket, so no archetype has the
 # two fully published events a finishes line needs. Those sections are empty on it
 # and graded on hand-made captures.
-THIN = {"landscape", "gems", "gem_archetypes", "leaderboard", "archetype_picker",
-        "finishes"}
+THIN = {"landscape", "leaderboard", "archetype_picker", "finishes"}
 
 
 def test_a_capture_holds_every_answer_the_issue_lists(reference):
@@ -262,7 +260,7 @@ def _refiled(decks: dict[str, str], **moves: str) -> dict[str, str]:
     return {deck: moves.get(tag, tag) for deck, tag in decks.items()}
 
 
-def _capture(decks: dict[str, str], binds: bool = False,
+def _capture(decks: dict[str, str],
              at: dict[str, tuple[int, str, str]] | None = None, **sections: dict) -> dict:
     """A capture holding ``decks`` and the given sections' entries, each keyed by a
     tuple, with every other section empty. A deck is played in 2025 at event E1 by
@@ -272,7 +270,6 @@ def _capture(decks: dict[str, str], binds: bool = False,
         json.dumps([deck]): {"archetype": tag} | dict(zip(
             ("year", "event", "pilot"), (at or {}).get(deck, (2025, "E1", "P1"))))
         for deck, tag in decks.items()}
-    capture["gem_list"] = {json.dumps(["budget_binds"]): binds}
     for name, entries in sections.items():
         capture[name] = {json.dumps(list(key)): value for key, value in entries.items()}
     return capture
@@ -357,23 +354,6 @@ def test_an_interval_that_moved_under_an_unchanged_spread_is_a_regression():
     verdicts = _verdicts(bundles.compare(before, after))
 
     assert verdicts[("landscape", ("grixis", 2025), "mean_low")][0] == "regression"
-
-
-GEM = {("grixis", "snuff out"): {"decks": 9, "total": 180, "top_decks": 6}}
-
-
-@pytest.mark.parametrize("binds, verdict", [(True, "allowed"), (False, "regression")])
-def test_a_gem_of_an_unmoved_archetype_comes_and_goes_only_with_the_node_budget(
-    binds, verdict
-):
-    # Rakdos Eclipse folds into Rakdos, and Grixis's gem leaves the list: only a
-    # node budget the list competes for can push it off.
-    before_decks = _filed(grixis=5, rakdos=3, rakdos_eclipse=4)
-    before = _capture(before_decks, gems=GEM)
-    after = _capture(_refiled(before_decks, rakdos_eclipse="rakdos"), binds=binds)
-
-    assert _verdicts(bundles.compare(before, after))[
-        ("gems", ("grixis", "snuff out"), None)][0] == verdict
 
 
 def test_a_broad_class_drawn_only_above_a_moved_archetype_may_leave_with_it():

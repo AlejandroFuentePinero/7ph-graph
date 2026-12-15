@@ -39,9 +39,7 @@ from graph7ph.db import rows
 # "mean" is really that one finish, so the floor gaps those; the rest (two or more
 # events) are kept, and each point is labelled on the chart with the event count it
 # averages, so a thin two-event mean carries its own sample size rather than being
-# silently trusted or silently dropped. Kept as its own constant, distinct from
-# the gem floor: that governs a mean over the decks running a card, this a pilot's
-# own mean over its own finishes.
+# silently trusted or silently dropped.
 MIN_PILOT_YEAR_EVENTS = 2
 
 # A pilot needs this many qualifying years or the tool returns "not enough history"
@@ -1393,13 +1391,10 @@ def _cut_only_events(conn: ladybug.Connection) -> list[str]:
     Returned sorted, as a list rather than a set, because it is passed straight to a
     query as a parameter and a set has no stable order to bind.
 
-    Not every surface wants this. The hidden gem rule reads the same events and must
-    keep them: its null is conditioned on each event's own cut (``query._gem_tails``),
-    so a bracket is compared against a bracket's hit rate rather than the field's, which
-    uses the information instead of discarding it. Nor does a **count** of decks want
-    it: meta share, the landscape's share axis and card adoption count every deck the
-    source shipped, a bracket's included, because those decks were genuinely played and
-    the bias there is 0.14pp at worst (ADR 0022).
+    Not every surface wants this. A **count** of decks does not: meta share, the
+    landscape's share axis and card adoption count every deck the source shipped, a
+    bracket's included, because those decks were genuinely played and the bias there
+    is 0.14pp at worst (ADR 0022).
     """
     team_slots = _teams_slots(conn)
     return sorted(
@@ -2028,8 +2023,7 @@ def pilots_with_history(conn: ladybug.Connection) -> list[tuple[str, str]]:
     trajectory: at least two years each clearing :data:`MIN_PILOT_YEAR_EVENTS` distinct
     events. The floor rule lives in both places (the same constant and the same
     two-year gate), so the trend tab offers only pilots that draw rather than letting
-    a pick land on "not enough history", the way ``gem_archetypes`` offers only the
-    slices the gem band can answer for. The meta-share tab has no such catalogue:
+    a pick land on "not enough history". The meta-share tab has no such catalogue:
     its measure carries no floor, so every archetype draws.
     """
     return [(name, key) for name, key in rows(conn.execute(

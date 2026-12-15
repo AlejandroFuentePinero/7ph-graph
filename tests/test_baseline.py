@@ -9,7 +9,6 @@ import pytest
 from graph7ph.baseline import (
     BASELINE_PATH,
     CASES,
-    TOLERANCE,
     Case,
     capture,
     check,
@@ -24,7 +23,6 @@ from graph7ph.query import (
     CardCooccurrence,
     CardUsage,
     Edge,
-    HiddenGems,
     Node,
     PilotAffinity,
     PilotNeighbourhood,
@@ -37,12 +35,6 @@ from graph7ph.query import (
 )
 
 from conftest import build_and_open
-
-# The two magnitudes the tolerance sits between, both measured on the real graph
-# (issue #45, #184): engine-to-engine float noise, and how close a gem's odds get to
-# the bar admitting it.
-FLOAT_NOISE = 5.6e-17
-GEM_THRESHOLD_MARGIN = 8.3e-4
 
 
 @pytest.fixture(scope="module")
@@ -126,57 +118,6 @@ def test_edge_order_follows_the_same_rule_as_node_order():
     ) != []
 
 
-def _gem(luck):
-    return Subgraph(
-        nodes=[Node("card:x:a", "A", "Card", decks=6, gem_luck=luck)], edges=[]
-    )
-
-
-def test_float_noise_between_engines_is_not_a_difference():
-    # `avg(d.placementNorm)` differs between engines in the last bits, because
-    # aggregation order changes and float addition is not associative. Measured
-    # largest difference across every query: 5.6e-17.
-    cases = [Case("gems", HiddenGems())]
-    assert compare(
-        _baseline(cases, {"gems": _gem(0.25)}),
-        _baseline(cases, {"gems": _gem(0.25 + FLOAT_NOISE)}),
-        cases,
-    ) == []
-
-
-def test_a_real_shift_in_a_gems_odds_is_a_difference():
-    # The closest any gem sits to the bar it was admitted on is 8.3e-4, so a shift of
-    # that size is the smallest one that could move a card in or out of the answer.
-    cases = [Case("gems", HiddenGems())]
-    assert compare(
-        _baseline(cases, {"gems": _gem(0.25)}),
-        _baseline(cases, {"gems": _gem(0.25 + GEM_THRESHOLD_MARGIN)}),
-        cases,
-    ) != []
-
-
-def test_a_moved_luck_count_is_a_difference_even_when_every_row_holds():
-    # The gem list prints how many of its own cards are coincidence (#184), and that
-    # number is summed over every card the rule screened and rejected, so it can move
-    # while every drawn row stays put. Ungraded, an oracle that reproduces the picture
-    # perfectly would pass with the caveat under it changed.
-    cases = [Case("gems", HiddenGems())]
-    nodes = [Node("card:x:a", "A", "Card", decks=6, gem_luck=0.001)]
-
-    assert compare(
-        _baseline(cases, {"gems": Subgraph(nodes, [], expected_by_luck=8.45)}),
-        _baseline(cases, {"gems": Subgraph(nodes, [], expected_by_luck=12.7)}),
-        cases,
-    ) != []
-
-
-def test_the_tolerance_sits_between_the_noise_and_the_gem_margin():
-    # The tolerance is only safe while it swallows engine noise without being able
-    # to hide a card crossing the gem bar. If a future engine's noise grows past it,
-    # or gems crowd the bar more tightly, this is the assertion that says so.
-    assert FLOAT_NOISE < TOLERANCE < GEM_THRESHOLD_MARGIN
-
-
 def test_the_fixture_reaches_the_graph_out_of_label_order(conn):
     # What lets the two catalogue tests below fail at all. Read with no ORDER BY,
     # both come back in the order the fixture put them into the graph. If that
@@ -234,12 +175,10 @@ def test_a_captured_subgraph_survives_a_round_trip_through_json():
     subgraph = Subgraph(
         nodes=[
             Node("card:x", "X", "Card", weight=3, group="cooccur", shape="circle",
-                 pin=(300.0, -80.0), decks=6, total_decks=50, pilots=4, top_decks=5,
-                 gem_luck=0.0025),
+                 pin=(300.0, -80.0), decks=6, total_decks=50),
         ],
         edges=[Edge("card:x", "card:y", "40%", visible=True, decks=2,
                     total_decks=5, events=1)],
-        expected_by_luck=8.45,
     )
     captured = _baseline(cases, {"cooc": subgraph})
 
@@ -265,9 +204,7 @@ def _unplaced_decks(queries: dict, cases: list[Case]) -> set[tuple[str, str]]:
     ``(case name, deck node id)``.
 
     Read only off the pilot-neighbourhood cases, the only query that hangs a
-    placement off a deck at all: the gem view carries decks and emits no ``PLACED``
-    edge for any of them, so counting its decks would report the shape everywhere
-    and prove nothing. A deck reaches a placement only when the engine handed
+    placement off a deck at all. A deck reaches a placement only when the engine handed
     ``d.placement`` back as an integer, so a deck without one is a row that could
     only be built from a NULL the engine returned as ``None``.
     """
@@ -300,7 +237,7 @@ def test_the_cases_exercise_every_query_and_the_branches_that_matter():
         by_type[type(case.spec)].append(case.spec)
 
     assert set(by_type) == {
-        PilotNeighbourhood, PilotAffinity, CardUsage, CardCooccurrence, HiddenGems
+        PilotNeighbourhood, PilotAffinity, CardUsage, CardCooccurrence
     }
     # A single pilot, and a head-to-head between two who share events.
     assert {s.pilot2 is None for s in by_type[PilotNeighbourhood]} == {True, False}
@@ -312,8 +249,6 @@ def test_the_cases_exercise_every_query_and_the_branches_that_matter():
     # One seed and two, and `drop_lands` both ways.
     assert {s.canon2 is None for s in by_type[CardCooccurrence]} == {True, False}
     assert {s.drop_lands for s in by_type[CardCooccurrence]} == {True, False}
-    # The gem view takes no parameters since #184, so one case covers it.
-    assert len(by_type[HiddenGems]) == 1
     # Row shape, not just parameters. Parameter variation alone cannot reach NULL
     # unmarshalling: every case could return fully-populated rows and this guard
     # would still pass, so no case would ever ask the engine to hand a NULL back
@@ -448,7 +383,7 @@ def test_the_baseline_records_all_eighteen_counts_and_both_catalogues(conn):
     assert captured["counts"]["decks"] == 3
     assert captured["counts"]["pilots"] == 2
     assert captured["counts"]["cards"] == 121
-    assert set(captured["catalogues"]) == {"pilots", "cards", "gem_archetypes"}
+    assert set(captured["catalogues"]) == {"pilots", "cards"}
 
 
 def test_a_catalogue_difference_names_the_first_entry_that_moved():
@@ -477,7 +412,7 @@ def test_a_case_the_baseline_holds_but_nobody_ran_is_a_difference():
     # CASES: the stale entry goes unread and the gate still reports no regression.
     cases = [Case("kept", CardUsage("x"))]
     empty = Subgraph(nodes=[], edges=[])
-    baseline = _baseline([Case("kept", CardUsage("x")), Case("dropped", HiddenGems())],
+    baseline = _baseline([Case("kept", CardUsage("x")), Case("dropped", PilotAffinity("p"))],
                          {"kept": empty, "dropped": empty})
     now = _baseline(cases, {"kept": empty})
 
@@ -562,61 +497,17 @@ def test_a_catalogue_only_the_capture_has_is_a_difference():
 def test_a_row_that_appeared_or_vanished_is_named_not_just_counted():
     # "342 in the baseline, 343 now" leaves whoever is grading the migration to
     # diff an 853KB file by hand. Say which row moved.
-    cases = [Case("gems", HiddenGems())]
+    cases = [Case("usage", CardUsage("x"))]
     before = Subgraph(nodes=[Node("card:x", "X", "Card")], edges=[])
     after = Subgraph(
         nodes=[Node("card:x", "X", "Card"), Node("card:new", "New", "Card")], edges=[]
     )
 
-    diffs = compare(_baseline(cases, {"gems": before}),
-                    _baseline(cases, {"gems": after}), cases)
+    diffs = compare(_baseline(cases, {"usage": before}),
+                    _baseline(cases, {"usage": after}), cases)
 
     assert any("card:new" in d for d in diffs)
     assert any("only now" in d or "only in the capture" in d for d in diffs)
-
-
-def test_float_noise_cannot_reorder_an_unordered_comparison():
-    # The order-insensitive path sorts both sides before comparing. If the sort key
-    # quantised floats, a value sitting on a rounding boundary would round one way
-    # in the baseline and the other in the capture, so every row after it would be
-    # compared against the wrong partner: a phantom failure produced by the very
-    # mechanism meant to prevent them.
-    cases = [Case("pilot", PilotNeighbourhood("p"))]
-    boundary = 0.1234565  # rounds up or down at 6dp depending on its last bits
-
-    def gems(offset):
-        return Subgraph(
-            nodes=[
-                Node("card:x:a", "A", "Card", gem_luck=boundary + offset),
-                Node("card:x:b", "B", "Card", gem_luck=0.9),
-            ],
-            edges=[],
-        )
-
-    assert compare(_baseline(cases, {"pilot": gems(0)}),
-                   _baseline(cases, {"pilot": gems(FLOAT_NOISE)}), cases) == []
-
-
-def test_a_dropped_row_does_not_drag_every_other_row_into_the_report():
-    # Matching rows for the add/remove report has to respect the same float
-    # tolerance the rest of the comparison does. Keying on the raw float instead
-    # makes every row with engine-scale noise look both added and removed, burying
-    # the one row that actually moved.
-    cases = [Case("gems", HiddenGems())]
-
-    def gem(canon, luck):
-        return Node(f"card:x:{canon}", canon.title(), "Card", decks=6, gem_luck=luck)
-
-    before = Subgraph(nodes=[gem("a", 0.25), gem("b", 0.31), gem("c", 0.2)], edges=[])
-    after = Subgraph(
-        nodes=[gem("a", 0.25 + FLOAT_NOISE), gem("b", 0.31 + FLOAT_NOISE)], edges=[]
-    )
-
-    diffs = compare(_baseline(cases, {"gems": before}),
-                    _baseline(cases, {"gems": after}), cases)
-
-    assert sum("card:x:a" in d or "card:x:b" in d for d in diffs) == 0
-    assert any("card:x:c" in d for d in diffs)
 
 
 def test_the_live_bundle_reproduces_the_checked_in_oracle(live_graph):

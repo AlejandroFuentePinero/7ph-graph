@@ -1,5 +1,8 @@
 # A gem cell that fails its own bar is retired, and the sweep names its successor
 
+> **Superseded by [ADR 0032](0032-hidden-gems-are-removed.md) (2026-12-15).** Hidden
+> gems were removed from the app whole. This stays as the record of what was tried.
+
 > **The cell moved again (ADR 0027, 2026-10-01).** On the 2026-10-01 corpus the
 > 0.10/8 cell this ADR shipped reads 2.1 luck in a list of 4 and fails the same rule,
 > so the same sweep re-picked it: the ceiling is 0.05 now. `query.py` holds the live

@@ -50,7 +50,6 @@ from graph7ph.db import rows
 from graph7ph.models import load_snapshot
 from graph7ph.query import (
     DeckExample,
-    DeckRecord,
     Edge,
     Node,
     PilotDeck,
@@ -60,7 +59,6 @@ from graph7ph.query import (
     card_cooccurrence_subgraph,
     card_deck_counts,
     card_usage_subgraph,
-    deck_records,
     pilot_classes,
     pilot_record,
 )
@@ -2300,47 +2298,11 @@ def test_every_specialisation_card_states_the_real_record(live_graph):
 # --- What a clicked node answers with, in the panel beside its graph (issue #330) ---
 
 
-def _answers(view: str, subgraph: Subgraph, decks: dict) -> dict:
+def _answers(subgraph: Subgraph) -> dict:
     """Each node's facts as the panel states them, by node id."""
-    facts = _node_facts(view, subgraph, decks)
+    facts = _node_facts(subgraph)
     assert [f.node for f in facts] == [n.id for n in subgraph.nodes]
     return {f.node: f for f in facts}
-
-
-def _on_record(conn, subgraph: Subgraph) -> dict:
-    """The record of every deck a graph draws, as the app reads it for the panel."""
-    return deck_records(conn, [n.id.removeprefix("deck:") for n in subgraph.nodes
-                               if n.kind == "Deck"])
-
-
-def _gem_graph() -> tuple[Subgraph, dict]:
-    """One gem of one archetype and a deck running it, with that deck's record."""
-    graph = Subgraph(
-        nodes=[Node("arch:lands", "Lands", "Archetype", decks=100),
-               Node("card:lands:port", "Rishadan Port", "Card", decks=21, total_decks=100,
-                    top_decks=13, pilots=10, gem_luck=0.0039),
-               Node("deck:d1", "Ada L · 3rd", "Deck", event="PogMay26")],
-        edges=[Edge("arch:lands", "card:lands:port", "IN"),
-               Edge("deck:d1", "card:lands:port", "CONTAINS:Main")],
-    )
-    record = DeckRecord("PogMay26", datetime(2026, 5, 2), "Lands", 3, None, 40,
-                        "cohort", "d1", "Ada L")
-    return graph, {"d1": record}
-
-
-def test_a_clicked_deck_answers_with_its_event_finish_date_and_list():
-    # The details line read "Kind: Deck, Name: Grixis". A deck now says what a reader
-    # asks next: who played it, where, how it finished and when, with its list one
-    # click away. The gem view's decks since the pair graph went (#422).
-    gems, decks = _gem_graph()
-
-    deck = _answers("meta_gems", gems, decks)["deck:d1"]
-
-    assert list(deck.rows) == [
-        ("Pilot", "Ada L"), ("Event", "PogMay26"), ("Finish", f"3 / 40{numfmt.IMPUTED_MARK}"),
-        ("Registered", "2 May 2026"), ("Archetype", "Lands"),
-    ]
-    assert "href='https://moxfield.com/decks/d1'" in deck.link
 
 
 def test_no_node_of_any_view_answers_with_only_its_kind_and_name(
@@ -2348,28 +2310,25 @@ def test_no_node_of_any_view_answers_with_only_its_kind_and_name(
 ):
     # "Kind: Macro, Name: combo" was the whole answer for some nodes. Every node of
     # every view the app draws states at least one fact of its own, over every kind
-    # it still draws: the fixture's graphs, and a gem graph, which the fixture cannot
-    # draw. (Pilots, events and placements were the pilots' graphs', #419 and #422,
-    # and a broad class a card's usage graph's, #432.)
+    # it still draws. (Pilots, events and placements were the pilots' graphs', #419
+    # and #422, a broad class a card's usage graph's, #432, and a deck and an
+    # archetype the last graph's that drew them, #437.)
     conn = built_graph(tmp_path, snapshot_dir)
-    gems, gem_decks = _gem_graph()
     drawn = [
-        ("card_cooccurrence", card_cooccurrence_subgraph(conn, "brainstorm", top_n=5), None),
-        ("card_cooccurrence",
-         card_cooccurrence_subgraph(conn, "brainstorm", "daze", top_n=5), None),
-        ("meta_gems", gems, gem_decks),
+        card_cooccurrence_subgraph(conn, "brainstorm", top_n=5),
+        card_cooccurrence_subgraph(conn, "brainstorm", "daze", top_n=5),
     ]
 
     kinds = set()
-    for view, subgraph, decks in drawn:
-        assert subgraph.nodes, view
-        said = _answers(view, subgraph, decks or _on_record(conn, subgraph))
+    for subgraph in drawn:
+        assert subgraph.nodes
+        said = _answers(subgraph)
         for node in subgraph.nodes:
             facts = said[node.id]
-            assert facts.rows, (view, node.kind, node.label)
-            assert all(label and value for label, value in facts.rows), (view, facts)
+            assert facts.rows, (node.kind, node.label)
+            assert all(label and value for label, value in facts.rows), facts
             kinds.add(node.kind)
-    assert kinds == {"Deck", "Card", "Archetype", "Intersection"}
+    assert kinds == {"Card", "Intersection"}
 
 
 def _drawn_to_stand_out(card: str) -> set[str]:
@@ -2384,82 +2343,18 @@ def test_each_view_marks_the_card_it_was_asked_about(
 ):
     # Issue #331: the card a graph was asked about was one dot among 106 of the
     # same size. Every view that is about a card draws that node to stand out: the
-    # card, or both of a pair. The gem view is about the whole format, so it marks
-    # nothing.
+    # card, or both of a pair.
     conn = built_graph(tmp_path, snapshot_dir)
-    gems, gem_decks = _gem_graph()
     lands = {"cooccur_drop_lands": False}
     drawn = [
-        ("card_cooccurrence", lands, card_cooccurrence_subgraph(conn, "brainstorm", top_n=5),
-         None, {"card:brainstorm"}),
-        ("card_cooccurrence", lands,
-         card_cooccurrence_subgraph(conn, "brainstorm", "daze", top_n=5), None,
+        (card_cooccurrence_subgraph(conn, "brainstorm", top_n=5), {"card:brainstorm"}),
+        (card_cooccurrence_subgraph(conn, "brainstorm", "daze", top_n=5),
          {"card:brainstorm", "card:daze"}),
-        ("meta_gems", {}, gems, gem_decks, set()),
     ]
 
-    for view, values, subgraph, decks, subject in drawn:
-        card = _drawn_card(view, values, subgraph, decks or _on_record(conn, subgraph))
-        assert _drawn_to_stand_out(card) == subject, view
-
-
-def test_a_gem_and_its_archetype_state_the_claim_in_the_apps_one_count_form():
-    # A gem's facts are its row of the gem table, said in full. A count against its
-    # sample is written one way everywhere (§4): 13 of the card's 21 decks in the
-    # archetype's best fifth is "13 / 21", as 21 of the archetype's 100 is "21 / 100".
-    gems, decks = _gem_graph()
-
-    said = _answers("meta_gems", gems, decks)
-
-    assert list(said["card:lands:port"].rows) == [
-        ("Archetype", "Lands"), ("Decks running it", "21 / 100"),
-        ("In top 20%", "13 / 21"), ("Pilots", "10"), ("Odds it is luck", "0.39%"),
-    ]
-    assert list(said["arch:lands"].rows) == [("Scored decks", "100"), ("Gems", "1")]
-    # The gem names the decks running it, each with the event that tells two decks
-    # of one pilot apart, since their labels can be the same.
-    assert [(other.label, other.note) for other in said["card:lands:port"].linked] == [
-        ("Lands", ""), ("Ada L \u00b7 3rd", "PogMay26")]
-
-
-def test_the_imputed_mark_is_explained_exactly_where_the_panel_draws_one():
-    # A number this project worked out carries a mark, and the mark its legend
-    # (issue #166). The panel prints a finish for every deck drawn, most of them the
-    # source's own, so the legend rides the facts that carry a mark and not the
-    # whole card: a legend for an asterisk nobody can see is chrome (§14).
-    legend = f"{numfmt.IMPUTED_MARK} marks a number this project worked out, " \
-             "not one the source recorded."
-    gems, _ = _gem_graph()
-    gems.nodes += [Node("deck:d2", "Ada L", "Deck", event="E2"),
-                   Node("deck:d3", "Ada L", "Deck", event="E3")]
-    gems.edges += [Edge(f"deck:{d}", "card:lands:port", "CONTAINS:Main") for d in ("d2", "d3")]
-    decks = {
-        "d1": DeckRecord("PogMay26", datetime(2026, 5, 2), "Lands", 3, None, 40, None,
-                         "d1", "Ada L"),
-        "d2": DeckRecord("E2", datetime(2026, 5, 9), "Lands", 5, "title", 24, None, "d2",
-                         "Ada L"),
-        "d3": DeckRecord("E3", datetime(2026, 5, 16), "Lands", None, None, 30, "cohort",
-                         "d3", "Ada L"),
-    }
-
-    said = _answers("meta_gems", gems, decks)
-
-    assert ("Finish", "3 / 40") in said["deck:d1"].rows and said["deck:d1"].note is None
-    assert ("Finish", "5* / 24") in said["deck:d2"].rows and said["deck:d2"].note == legend
-    # A deck with no finish on record prints no field, so it has no mark to explain.
-    assert said["deck:d3"].note is None
-
-
-def test_the_gems_panel_is_the_gem_table_with_each_row_naming_its_gem():
-    gems, decks = _gem_graph()
-
-    title, body = _graph_list("meta_gems", gems)
-
-    assert title == "The gems"
-    header = re.findall(r"<th(?: [^>]*)?>(.*?)</th>", body.split("<tbody>")[0])
-    # The odds column says what it is the odds of, for a reader new to the page.
-    assert header == ["Card", "Decks running it", "In top 20%", "Pilots", "Odds it is luck"]
-    assert _named_rows(body) == ["card:lands:port"]
+    for subgraph, subject in drawn:
+        card = _drawn_card("card_cooccurrence", lands, subgraph)
+        assert _drawn_to_stand_out(card) == subject
 
 
 # --- An archetype's page (issue #332) ---
@@ -3221,31 +3116,6 @@ def test_a_finishes_archetype_is_the_way_to_its_page_where_it_has_one():
         ("archetype", "grixis", "Grixis")]
 
 
-def test_a_clicked_node_names_the_subjects_it_can_open():
-    # A node's details are where a reader meets a subject they did not ask about: the
-    # card a gem is, the archetype it was found in, who played the deck that ran it.
-    # Each is the way to its own page. The neighbours listed under the facts stay a
-    # way round the graph, as they were (#330): a click there selects the node.
-    gems, decks = _gem_graph()
-    gems.edges.append(Edge("arch:lands", "deck:d1", "IN"))  # two neighbours, so listed
-    pages = Pages(pilots={"ada": "Ada L"}, cards={"port": "Rishadan Port"},
-                  archetypes={"lands": "Lands"})
-
-    said = {facts.node: facts for facts in _node_facts("meta_gems", gems, decks, pages=pages)}
-
-    gem, archetype, deck = said["card:lands:port"], said["arch:lands"], said["deck:d1"]
-    assert _opened(gem.label) == [("card", "port", "Rishadan Port")]
-    assert _opened(dict(gem.rows)["Archetype"]) == [("archetype", "lands", "Lands")]
-    assert _opened(archetype.label) == [("archetype", "lands", "Lands")]
-    assert _opened(dict(deck.rows)["Pilot"]) == [("pilot", "ada", "Ada L")]
-    assert _opened(dict(deck.rows)["Archetype"]) == [("archetype", "lands", "Lands")]
-    # A deck is no subject, and neither is anything else its facts state.
-    assert deck.label == "Ada L · 3rd"
-    assert [_opened(value) for label, value in deck.rows
-            if label not in ("Pilot", "Archetype")] == [[], [], []]
-    assert archetype.linked and all(not _opened(other.label) for other in archetype.linked)
-
-
 def test_a_graph_names_each_card_it_starts_from_as_the_way_to_its_page(
     tmp_path, snapshot_dir, built_graph
 ):
@@ -3259,8 +3129,7 @@ def test_a_graph_names_each_card_it_starts_from_as_the_way_to_its_page(
                   archetypes={"grixis": "Grixis", "storm": "Storm"})
 
     def opened(view, values, subgraph):
-        return set(_opened(_drawn_card(view, values, subgraph, _on_record(conn, subgraph),
-                                       pages)))
+        return set(_opened(_drawn_card(view, values, subgraph, pages)))
 
     beside = opened("card_cooccurrence",
                     {"card": "brainstorm", "cooccur_card2": None, "cooccur_top_n": 5,

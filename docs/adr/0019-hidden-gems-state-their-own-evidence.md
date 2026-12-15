@@ -1,5 +1,8 @@
 # Hidden gems state their own evidence: a chance, a pilot count, and no near misses
 
+> **Superseded by [ADR 0032](0032-hidden-gems-are-removed.md) (2026-12-15).** Hidden
+> gems were removed from the app whole. This stays as the record of what was tried.
+
 > **Partly superseded by [ADR 0020](0020-hidden-gems-are-found-inside-their-own-archetype.md).**
 > `gem_prob` is **withdrawn**. Everything below about it is accurate and was still not
 > enough: the chance it printed is dominated by the slice mean it shrinks toward, so it

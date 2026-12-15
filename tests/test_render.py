@@ -189,9 +189,9 @@ def test_the_document_is_the_graph_alone():
     # the frame is the graph's. What a node answers with is the panel's to say; the
     # document only says which node was clicked.
     html = render_subgraph(Subgraph(
-        nodes=[Node("deck:abc123", "Grixis", "Deck", event="PogMay26")], edges=[]))
+        nodes=[Node("deck:abc123", "Grixis", "Deck")], edges=[]))
     assert "graph-legend" not in html and "legend-chip" not in html
-    assert "node-details" not in html and "PogMay26" not in html
+    assert "node-details" not in html
     assert ".graph-panel" in html  # where it looks for the panel that answers
 
 

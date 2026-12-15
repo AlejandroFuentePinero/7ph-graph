@@ -249,43 +249,11 @@ def test_only_a_card_or_the_control_panel_is_filled_with_the_border_colour(
     assert _filled_with_the_border_colour(page) == []
 
 
-def test_the_hidden_gems_are_drawn_as_one_card(page):
-    # The gem view was the one result set as a card by classing the HTML block itself.
-    # Gradio gives a block's classes to the block and to the content inside it, so it
-    # drew a bordered card inset in a padded surface of the same fill.
-    shots.tab(page, "Hidden gems")
-
-    padded_surfaces_round_each_card = page.evaluate(
-        "([border, surface]) => { const open = " + _OPEN_TAB + """;
-             const cards = [...open.querySelectorAll('*')].filter(el => {
-               const style = getComputedStyle(el);
-               return el.getBoundingClientRect().height > 0
-                 && style.borderTopWidth === '1px' && style.borderTopColor === border
-                 && style.borderTopLeftRadius === '12px';
-             });
-             return cards.map(card => {
-               const round = [];
-               for (let el = card.parentElement; el !== open; el = el.parentElement) {
-                 const style = getComputedStyle(el);
-                 if (style.backgroundColor === surface && parseFloat(style.paddingLeft) > 0)
-                   round.push(el.tagName.toLowerCase() + '.' + [...el.classList].join('.'));
-               }
-               return round;
-             });
-           }""",
-        [_rgb(TOKENS["border"]), _rgb(TOKENS["surface"])],
-    )
-
-    # One card on the tab, and no surface of its own fill padded round it.
-    assert padded_surfaces_round_each_card == [[]]
-
-
-def test_the_standings_and_the_gems_draw_no_table_frame_on_the_real_record(chromium):
-    # The app's own two tables, where they are drawn: the suite's snapshot has no
-    # race and no gem, so its explorer draws neither. What the stylesheet makes of
-    # the table's markup is held everywhere on a stand-in
-    # (`tests/test_page_style.py`); this holds the tables the app really builds and
-    # the blocks it really sets them in. Graded on the real record and skipped where
+def test_the_standings_draw_no_table_frame_on_the_real_record(chromium):
+    # The standings, where they are drawn: the suite's snapshot has no race, so its
+    # explorer does not draw them. What the stylesheet makes of the table's markup
+    # is held everywhere on a stand-in (`tests/test_page_style.py`); this holds the
+    # table the app really builds and the block it really sets it in. Graded on the real record and skipped where
     # it is absent or built from other sources, as `conftest.live_graph` is.
     artifact = artifact_path()
     if not database_path(artifact).exists():
@@ -295,25 +263,25 @@ def test_the_standings_and_the_gems_draw_no_table_frame_on_the_real_record(chrom
 
     with _explorer_over(artifact) as url:
         page = _loaded(chromium, url)
-        for tab in ("Player leaderboard", "Hidden gems"):
-            shots.tab(page, tab)
-            table = page.evaluate(
-                "() => { const table = " + _OPEN_TAB + """.querySelector('table.data-table');
-                     const cells = [...table.querySelectorAll('th, td')];
-                     const width = (el, side) => getComputedStyle(el)['border' + side + 'Width'];
-                     return {
-                       cells: cells.length,
-                       // No line either side of a cell or over it, and none round a
-                       // row or the table: all that is left is the hairline under a cell.
-                       lines: [...new Set([
-                         ...cells.flatMap(el => ['Top', 'Right', 'Left'].map(s => width(el, s))),
-                         ...[table, ...table.querySelectorAll('tr')].flatMap(
-                           el => ['Top', 'Right', 'Bottom', 'Left'].map(s => width(el, s))),
-                       ])],
-                     }; }"""
-            )
-            assert table["cells"] > 0, tab
-            assert table["lines"] == ["0px"], tab
+        tab = "Player leaderboard"
+        shots.tab(page, tab)
+        table = page.evaluate(
+            "() => { const table = " + _OPEN_TAB + """.querySelector('table.data-table');
+                 const cells = [...table.querySelectorAll('th, td')];
+                 const width = (el, side) => getComputedStyle(el)['border' + side + 'Width'];
+                 return {
+                   cells: cells.length,
+                   // No line either side of a cell or over it, and none round a
+                   // row or the table: all that is left is the hairline under a cell.
+                   lines: [...new Set([
+                     ...cells.flatMap(el => ['Top', 'Right', 'Left'].map(s => width(el, s))),
+                     ...[table, ...table.querySelectorAll('tr')].flatMap(
+                       el => ['Top', 'Right', 'Bottom', 'Left'].map(s => width(el, s))),
+                   ])],
+                 }; }"""
+        )
+        assert table["cells"] > 0, tab
+        assert table["lines"] == ["0px"], tab
 
 
 # The standings on the open tab: where the table starts, the cards and the charts
@@ -570,7 +538,6 @@ SUITE_WALK = [
     ("Archetypes", [], 0),
     ("Cards", [("Card", CARD)], 1),
     ("Cards", [("View", "Co-occurrence"), ("Card", CARD)], 1),
-    ("Hidden gems", [], 0),
     ("Pilots", [("Pilot", PILOT)], 0),
     ("Player leaderboard", [], 0),
     ("FAQ", [], 0),
@@ -648,7 +615,6 @@ RECORD_WALK = [
     ("Cards", [("Card", shots.CARD)], 1),
     ("Cards", [("View", "Co-occurrence"), ("Card", shots.CARD),
                ("Second card (optional)", shots.CARD_B)], 1),
-    ("Hidden gems", [], 0),
     ("Pilots", [("Pilot", shots.PILOT)], 0),
     ("Pilots", [("View", "Head-to-head"), ("Pilot", shots.PILOT_RIVAL),
                 ("Second pilot (required)", shots.PILOT_B)], 0),
@@ -857,10 +823,10 @@ def test_one_slim_row_carries_the_mark_the_name_the_tabs_and_the_freshness(page)
     assert page.locator(".brand-name").inner_text() == "7PH Graph"
     assert re.fullmatch(r"\d+ events(, updated \d{1,2} [A-Z][a-z]{2} \d{4})?",
                         page.locator(".freshness").inner_text())
-    # Every tab is on the strip, with none scrolled out of it at this width: eight
-    # since #346 put Community first.
+    # Every tab is on the strip, with none scrolled out of it at this width: seven
+    # since #437 (eight since #346 put Community first).
     strip = page.locator("[role=tablist]")
-    assert strip.get_by_role("tab").count() == 8
+    assert strip.get_by_role("tab").count() == 7
     assert strip.evaluate("strip => strip.scrollWidth <= strip.clientWidth")
 
 
@@ -871,7 +837,8 @@ def test_the_narrowest_one_row_header_holds_every_tab(chromium, record):
     # scrolled. At the narrowest window whose header is one row, every tab is on the
     # strip. On the real record, whose freshness line is the width the row is
     # measured against. An eighth tab (#346) moved that window from 1140 to 1240px:
-    # at 1140 the eight were clipped by 69px.
+    # at 1140 the eight were clipped by 69px. Seven again since #437, and the window
+    # is left where it was.
     page = chromium.new_page(viewport={"width": HEADER_ONE_ROW_PX, "height": 900})
     try:
         page.goto(record, wait_until="networkidle")
@@ -1055,7 +1022,7 @@ def test_a_phone_gets_tabs_a_finger_can_hit_and_a_chart_with_room(chromium, expl
     finally:
         page.close()
 
-    assert len(tabs) == 8 and min(tabs) >= 44
+    assert len(tabs) == 7 and min(tabs) >= 44
     # No room for one row here: the name and the freshness share a line, clear of
     # each other, and the strip has the full width of the line below.
     assert parts["name"]["right"] < parts["freshness"]["left"]
@@ -1067,7 +1034,7 @@ def test_a_phone_shows_the_pilots_tabs_whole_and_cuts_the_next_at_the_edge(
     chromium, explorer
 ):
     # Issue #394: pilots are the priority reader, and their two tabs came sixth and
-    # seventh of eight, both off a 390px screen until the strip was swiped.
+    # seventh of the eight there were, both off a 390px screen until the strip was swiped.
     # They sit straight after Community now, whole on the strip as a visit finds it.
     # The other tabs keep the order they had, with FAQ last.
     page = _loaded(chromium, explorer, "phone", on=None)
@@ -1093,7 +1060,7 @@ def test_a_phone_shows_the_pilots_tabs_whole_and_cuts_the_next_at_the_edge(
     assert strip["scrolled"] == 0
     assert [tab["name"] for tab in tabs] == [
         "Community", "Pilots", "Player leaderboard", "Metagame", "Archetypes", "Cards",
-        "Hidden gems", "FAQ"]
+        "FAQ"]
     assert [tab["name"] for tab in tabs if tab["whole"]] == [
         "Community", "Pilots", "Player leaderboard"]
     # The strip scrolls sideways (#172), and what says so is a tab cut at its edge:
@@ -2203,18 +2170,13 @@ def test_no_table_runs_past_its_card_and_each_is_hairline_rows_and_set_numbers(
 
 @pytest.mark.parametrize("width", list(shots.VIEWPORTS))
 def test_no_table_runs_past_its_card_on_any_tab_of_the_real_record(chromium, record, width):
-    # The tables the suite's snapshot cannot fill or draw at all. At 390px the gems
-    # table ran 125 to 157px past its card (#314); a pilot's archetypes here run to a
-    # dozen and more in the Specialisation card's five columns (#419), and a staple
+    # The tables the suite's snapshot cannot fill or draw at all. A pilot's
+    # archetypes here run to a dozen and more in the Specialisation card's five columns (#419), and a staple
     # card's to over a hundred rows. The standings are
     # the one table wider than a phone by design, and scroll inside a box of their
     # own (#417): the test after this one is theirs.
     page = _loaded(chromium, record, width)
     try:
-        shots.tab(page, "Hidden gems")
-        shots.wait(page, 500)
-        _assert_tables_fit_and_are_plain(page, "Hidden gems")
-
         shots.tab(page, "Pilots")
         shots.pick(page, "Pilot", shots.PILOT)
         _card_titled(page, "Specialisation").wait_for(timeout=30_000)
@@ -2463,7 +2425,8 @@ def test_the_standings_open_an_archetypes_page_and_how_they_are_measured_on_the_
     chromium, record
 ):
     # Issue #417: an archetype named in the standings is the way to its page, as a
-    # player's name is to theirs (the test above the gems' holds that one), and the
+    # player's name is to theirs
+    # (`test_a_pilot_in_the_standings_opens_their_page_on_the_real_record`), and the
     # card's "How this is measured" opens the entry on how the leaderboard is scored.
     page = _loaded(chromium, record)
     try:
@@ -2625,11 +2588,10 @@ def _card_of(chromium, markup: str, width: str = "desktop", script: str | None =
 
 
 def test_a_tables_group_heading_reads_as_a_heading_not_as_a_row(chromium):
-    # After the maintainer's look (#329): a heading over the rows it groups, an
-    # archetype over its gems, was set like the rows under it and read as one more
-    # row. It takes the display face the app's titles are in, a size up from a row.
-    # On a table of its own: the suite's snapshot has no gem, and a card's broad
-    # classes head no rows since #432.
+    # After the maintainer's look (#329): a heading over the rows it groups was set
+    # like the rows under it and read as one more row. It takes the display face the
+    # app's titles are in, a size up from a row. On a table of its own: no table the
+    # app draws heads rows with one since #437.
     table = parts.table(
         [parts.Column("Card"), parts.Column("Decks running it", numeric=True)],
         [parts.Group("Grixis"), ["Brainstorm", "3"]])
@@ -2710,30 +2672,6 @@ def test_every_graph_sits_beside_its_panel_on_a_desktop(chromium, explorer, widt
         page.close()
 
 
-@pytest.mark.parametrize("width", ["desktop", "wide"])
-def test_the_gems_table_is_the_panel_beside_the_gems_graph_on_the_real_record(
-    chromium, record, width
-):
-    # The suite's snapshot has no gem. On the real record the table sat over the
-    # graph, the full width of the card; it is the graph's panel now, every gem a row
-    # that names its node. A phone's table is held to its card with every other
-    # table's, in `test_no_table_runs_past_its_card_on_any_tab_of_the_real_record`.
-    page = _loaded(chromium, record, width)
-    try:
-        shots.tab(page, "Hidden gems")
-        shots.wait(page, 500)
-        _assert_each_graph_sits_beside_its_panel(page, ["Hidden gems"])
-        tables = page.evaluate(
-            "() => [...(" + _OPEN_TAB + ").querySelectorAll('table.data-table')]"
-            ".map(table => [!!table.closest('.panel-list'),"
-            " [...table.querySelectorAll('thead th')].map(th => th.innerText.toLowerCase())])")
-    finally:
-        page.close()
-
-    assert tables == [[True, [
-        "card", "decks running it", "in top 20%", "pilots", "odds it is luck"]]]
-
-
 # What the panel beside the first graph on show says, and where: the facts of the
 # node it is answering for, the row it marks, and what the graph itself has selected.
 _ANSWERED = "() => { const open = " + _OPEN_TAB + """;
@@ -2755,7 +2693,7 @@ _ANSWERED = "() => { const open = " + _OPEN_TAB + """;
     }; }"""
 
 
-def _assert_a_clicked_node_is_answered_in_the_window(page, deck: bool = True) -> dict:
+def _assert_a_clicked_node_is_answered_in_the_window(page) -> dict:
     before = page.evaluate(_ANSWERED)
     assert before["answering"] == [] and before["prompt"]
 
@@ -2765,11 +2703,6 @@ def _assert_a_clicked_node_is_answered_in_the_window(page, deck: bool = True) ->
     # One node answered for, the one the graph has selected, and the prompt gone.
     assert read["answering"] == read["selected"] and len(read["selected"]) == 1
     assert not read["prompt"]
-    # A deck says what a reader asks of it next, with its list one click away.
-    if deck:
-        assert read["selected"][0].startswith("deck:")
-        for fact in ("EVENT", "FINISH", "REGISTERED", "Open the decklist on Moxfield"):
-            assert fact in read["said"], read["said"]
     # All of it inside the window as the click left it, to within half a pixel (a
     # page scrolls to a fraction of one): the reader has not scrolled.
     assert -0.5 <= read["top"] and read["bottom"] <= read["window"] + 0.5, read
@@ -2781,9 +2714,7 @@ def _assert_a_clicked_node_is_answered_in_the_window(page, deck: bool = True) ->
 
 def _played_with(page) -> None:
     """A card's co-occurrence graph, drawn: the one graph the suite's snapshot draws
-    from a pick, since a card's overview stopped drawing its usage (#432). The decks
-    of a graph are the gems' alone since the head-to-head's went (#422), and the
-    snapshot has no gem."""
+    from a pick, since a card's overview stopped drawing its usage (#432)."""
     shots.tab(page, "Cards")
     shots.chip(page, "View", "Co-occurrence")
     shots.pick(page, "Card", CARD)
@@ -2796,7 +2727,7 @@ def test_a_click_on_a_node_is_answered_in_the_panel_inside_the_window(page):
     # Grixis". It is in the panel beside the graph, at the top, the moment of the click.
     _played_with(page)
 
-    _assert_a_clicked_node_is_answered_in_the_window(page, deck=False)
+    _assert_a_clicked_node_is_answered_in_the_window(page)
 
     # A card played with the subject is a row of the list, and a click on its node
     # marks its row.
@@ -2810,20 +2741,6 @@ def test_a_click_on_a_node_is_answered_in_the_panel_inside_the_window(page):
     shots.wait(page, 400)
     read = page.evaluate(_ANSWERED)
     assert read["marked"] == read["selected"] == read["answering"] == [listed]
-
-
-def test_a_click_on_a_deck_is_answered_inside_the_window_on_the_real_record(
-    chromium, record
-):
-    # The gems' graph, the one that draws decks: a deck's answer is at the top of
-    # the panel, with its list.
-    page = _loaded(chromium, record)
-    try:
-        shots.tab(page, "Hidden gems")
-        shots.wait(page, 3000)
-        _assert_a_clicked_node_is_answered_in_the_window(page)
-    finally:
-        page.close()
 
 
 def test_an_answer_is_brought_into_the_window_when_the_panels_top_is_off_screen(page):
@@ -2863,40 +2780,6 @@ def test_a_row_of_the_list_selects_its_node(page):
 
     assert named.startswith("card:")
     assert by_row["selected"] == by_row["answering"] == by_row["marked"] == [named]
-
-
-def test_a_neighbour_named_under_a_nodes_facts_selects_its_node_on_the_real_record(
-    chromium, record
-):
-    # So is a neighbour named under a node's facts. On the gems' graph, the one left
-    # that names them (a co-occurrence graph's list is those neighbours in full, and
-    # a card's usage graph, where a broad class named its archetypes, went in #432):
-    # a gem is a row of the table, and its facts name the decks that ran it, each
-    # the way to that deck, which is no row.
-    page = _loaded(chromium, record)
-    try:
-        shots.tab(page, "Hidden gems")
-        shots.wait(page, 3000)
-        panel = page.locator(".graph-split").locator("visible=true").first
-        gem = panel.locator(".panel-list tr[data-node]").first.get_attribute("data-node")
-        frame = page.locator("iframe").locator("visible=true").first.element_handle()
-        point = frame.content_frame().evaluate(
-            "(id) => network.canvasToDOM(network.getPositions([id])[id])", gem)
-        page.frame_locator("iframe >> visible=true").first.locator(
-            "#mynetwork canvas").click(position=point)
-        shots.wait(page, 400)
-        by_node = page.evaluate(_ANSWERED)
-        neighbour = panel.locator(".node-facts:not([hidden]) li[data-node^='deck:']").first
-        deck = neighbour.get_attribute("data-node")
-        neighbour.click()
-        shots.wait(page, 300)
-        by_neighbour = page.evaluate(_ANSWERED)
-    finally:
-        page.close()
-
-    assert by_node["selected"] == by_node["answering"] == by_node["marked"] == [gem]
-    assert by_neighbour["selected"] == by_neighbour["answering"] == [deck]
-    assert by_neighbour["marked"] == []
 
 
 # The fill the widget would paint each of these nodes with right now.
@@ -3313,7 +3196,7 @@ def test_in_tables_and_captions_only_a_link_is_in_the_accent(page):
 
 def test_only_a_link_is_in_the_accent_on_any_tab_of_the_real_record(chromium, record):
     # The tabs the suite's snapshot cannot fill: the landscape states a reading
-    # under its title, the gems a count, and the standings name a hundred pilots.
+    # under its title, and the standings name a hundred pilots.
     page = _loaded(chromium, record)
     try:
         read = _accented_on(page, RECORD_WALK)
@@ -3321,8 +3204,8 @@ def test_only_a_link_is_in_the_accent_on_any_tab_of_the_real_record(chromium, re
         page.close()
 
     assert _assert_the_accent_is_kept_for_links(read) > 50
-    for tab in ("Hidden gems", "Player leaderboard"):
-        assert read[(tab,)]["names"] > 0 and read[(tab,)]["read"] > 1, tab
+    standings = read[("Player leaderboard",)]
+    assert standings["names"] > 0 and standings["read"] > 1
 
 
 @pytest.mark.parametrize("width", ["phone", "desktop"])
@@ -3364,50 +3247,6 @@ def test_a_pilot_in_the_standings_opens_their_page_on_the_real_record(
         (name.tap if width == "phone" else name.click)()
         _assert_opened(page, "Pilots", pilot, address)
         assert page.evaluate("() => window.scrollY") == 0
-    finally:
-        page.close()
-
-
-def test_a_gem_its_archetype_and_who_played_it_each_open_a_page_on_the_real_record(
-    chromium, record
-):
-    # From a gem to its card was the Cards tab and the name typed in. The gems tab
-    # names three kinds of subject, and each name is the way to its page: the card
-    # in the table, the archetype heading its gems, and, in the details of a deck
-    # that ran the gem, the pilot who played it.
-    page = _loaded(chromium, record)
-    try:
-        shots.tab(page, "Hidden gems")
-        address = _marked(page)
-
-        gem = _names_on_show(page, "card", ".panel-list").first
-        card = gem.inner_text()
-        gem.click()
-        _assert_opened(page, "Cards", card, address)
-        _card_titled(page, "Adoption over time").wait_for(timeout=30_000)
-
-        shots.tab(page, "Hidden gems")
-        heading = _names_on_show(page, "archetype", ".panel-list .group").first
-        archetype = heading.inner_text()
-        heading.click()
-        _assert_opened(page, "Archetypes", archetype, address)
-        _card_titled(page, "Finishes over time").wait_for(timeout=30_000)
-
-        shots.tab(page, "Hidden gems")
-        shots.wait(page, 1500)
-        # A deck the graph draws, selected as a click on its node selects it.
-        page.evaluate(
-            "() => { const split = [...(" + _OPEN_TAB + ").querySelectorAll('.graph-split')]"
-            ".find(el => el.getBoundingClientRect().height > 0);"
-            " const inside = split.querySelector('iframe').contentWindow;"
-            " const id = inside.network.body.data.nodes.getIds().find(id => id.startsWith('deck:'));"
-            " inside.network.selectNodes([id]);"
-            " inside.network.body.emitter.emit('selectNode', {nodes: [id]}); }")
-        played_by = _names_on_show(page, "pilot", ".node-facts:not([hidden]) dd").first
-        pilot = played_by.inner_text()
-        played_by.click()
-        _assert_opened(page, "Pilots", pilot, address)
-        _card_titled(page, "Finishes").wait_for(timeout=30_000)
     finally:
         page.close()
 

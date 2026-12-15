@@ -178,8 +178,8 @@ def test_a_graph_too_thin_for_the_trend_tools_still_gets_its_figures(
     snapshot_dir, tmp_path
 ):
     # Every fixture build goes through this seam, and the three-deck fixture
-    # reaches none of the trend floors: no major for the leaderboard, no rare
-    # card for the gem list, no numbered or paired name. The file still seals,
+    # reaches none of the trend floors: no major for the leaderboard, no
+    # numbered or paired name. The file still seals,
     # saying so with zeros and nulls rather than aborting the build or omitting
     # the keys the prose will ask for.
     artifact = tmp_path / "graph"
@@ -191,8 +191,6 @@ def test_a_graph_too_thin_for_the_trend_tools_still_gets_its_figures(
     # The gap between a pilot's average and their rank went with the average, the
     # one thing that quoted it (issue #412).
     assert "rank_gap_median" not in figures and "rank_gap_pilots" not in figures
-    assert figures["gems_listed"] == 0
-    assert figures["gems_expected_by_luck"] == 0.0
     assert figures["pilots_numbered"] == 0
     assert figures["pilots_paired"] == 0
 
