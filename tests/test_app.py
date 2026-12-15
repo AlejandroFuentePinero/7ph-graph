@@ -28,7 +28,6 @@ from graph7ph.app import (
     _adoption_cards,
     _archetype_steps,
     _archetype_timeline_caption,
-    _coin_range,
     _chart_heading,
     _IMPUTED_LEGEND,
     _own_name_first,
@@ -1489,49 +1488,6 @@ def test_the_running_count_steps_by_the_headlines_own_rules():
     # Alone, a bound the tool carries is never drawn (ADR 0024 keeps it out of scope).
     assert not any(step.bounded for step in _archetype_steps(_timeline_points(
         (1, 0.2, 1), (2, None, 0), (3, 0.6, 1), bounds={2: 0.7}), paired=False))
-
-
-def test_a_fair_coins_range_counts_the_level_events_on_both_edges():
-    # Issue #442: after k events, t of them level, h = 1.645 * sqrt(k) + 1. A pair's
-    # range is -(h + t) to h + t; an archetype alone's is -(h - t) to h + t.
-    # At k = 4: h = 1.645 * 2 + 1 = 4.29.
-    assert _coin_range(4, 0, paired=True) == pytest.approx((-4.29, 4.29))
-    assert _coin_range(4, 1, paired=True) == pytest.approx((-5.29, 5.29))
-    assert _coin_range(4, 0, paired=False) == pytest.approx((-4.29, 4.29))
-    assert _coin_range(4, 1, paired=False) == pytest.approx((-3.29, 5.29))
-    # At k = 10 with 2 level: h = 1.645 * sqrt(10) + 1 = 6.2019.
-    assert _coin_range(10, 2, paired=False) == pytest.approx((-4.2019, 8.2019), abs=1e-4)
-    assert _coin_range(10, 2, paired=True) == pytest.approx((-8.2019, 8.2019), abs=1e-4)
-
-
-def test_a_count_outside_the_coins_range_is_exactly_a_lead_the_headline_states_unhedged():
-    # Issue #442: the band is the headline's gate drawn on the line. Swept over every
-    # split of up to 24 events with up to two level (the most any archetype has on the
-    # 2026-12 record), alone and as a pair, on both sides of level. A tie claims no
-    # lead, so it is never outside.
-    for k in range(2, 25):
-        for level in range(min(2, k) + 1):
-            for up in range(k - level + 1):
-                down = k - level - up
-                count = up - down
-                for paired in (False, True):
-                    if paired:
-                        rows = ([(1 + at, 0.2, 1, 0.4, 1) for at in range(up)]
-                                + [(1 + up + at, 0.4, 1, 0.2, 1) for at in range(down)]
-                                + [(1 + up + down + at, 0.3, 1, 0.3, 1)
-                                   for at in range(level)])
-                        name_b = "Lands"
-                    else:
-                        rows = ([(1 + at, 0.2, 1) for at in range(up)]
-                                + [(1 + up + at, 0.8, 1) for at in range(down)]
-                                + [(1 + up + down + at, 0.5, 1) for at in range(level)])
-                        name_b = None
-                    caption = _archetype_timeline_caption(
-                        "Storm", name_b, _timeline_points(*rows))
-                    claims = ("coin could produce" not in caption
-                              and "Storm and Lands each finished better" not in caption)
-                    low, high = _coin_range(k, level, paired)
-                    assert (not low <= count <= high) == claims, (k, level, up, paired)
 
 
 def _head_to_head_handler(tmp_path, snapshot_dir):

@@ -2407,7 +2407,7 @@ _ARCHETYPE_COUNT_DRAWN = """() => {
     return {plot: box(card.querySelector('.count-plot')),
             names: [...card.querySelectorAll('.count-who')].map(name => (
               {text: name.innerText, ...box(name)})),
-            key: card.querySelector('.count-key').innerText,
+            key: (card.querySelector('.count-key') || {innerText: ''}).innerText,
             bounds: [...card.querySelectorAll('.count-bound')].map(mark => (
               {...box(mark), size: getComputedStyle(mark).fontSize})),
             coin: card.querySelectorAll('polygon.count-coin').length,
@@ -2429,8 +2429,8 @@ def _count_drawn(page, corners: tuple[str, str]) -> dict:
 
 def _assert_count_frame(drawn: dict, width: str) -> None:
     """The frame every archetype running count keeps: the head-to-head's plot height
-    at the width, both corners inside the plot at its right, the coin's band, and no
-    sideways scroll."""
+    at the width, both corners inside the plot at its right, no range of a fair
+    coin's (the owner's ruling of 2026-12-15), and no sideways scroll."""
     plot = drawn["plot"]
     assert plot["height"] == pytest.approx(160 if width == "phone" else 200, abs=0.5)
     first, second = drawn["names"]
@@ -2438,8 +2438,7 @@ def _assert_count_frame(drawn: dict, width: str) -> None:
     for name in (first, second):
         assert name["left"] > plot["left"] and name["right"] <= plot["right"], name
         assert plot["top"] <= name["top"] and name["bottom"] <= plot["bottom"], name
-    assert drawn["coin"] == 1
-    assert drawn["key"].startswith("A fair coin's range, nine times in ten")
+    assert drawn["coin"] == 0 and "coin" not in drawn["key"]
     assert drawn["sideways"] <= 0
 
 

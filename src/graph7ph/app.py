@@ -16,7 +16,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from itertools import groupby
+from itertools import accumulate, groupby
 from pathlib import Path
 
 import gradio as gr
@@ -72,7 +72,6 @@ from graph7ph.trends import (
     MetaShareOverTime,
     NotEnoughHistory,
     PairAdoptionOverTime,
-    INTERVAL_Z,
     MAJOR_FIELD_SIZE,
     MIN_ARCHETYPE_EVENTS,
     MIN_CAREER_MAJORS,
@@ -1238,7 +1237,7 @@ def _running_count_card(meetings: list[_SharedEvent], labels: tuple[str, str]) -
 
 def _count_chart(counts: list[int], top: int, clip: str, label: str,
                  corners: list[tuple[str, str]], years_of: list[int], x_title: str,
-                 under: str = "", over: str = "") -> str:
+                 over: str = "") -> str:
     """A running count's chart, a head-to-head's (#433) and an archetype's (#442), so
     the two cannot drift apart: ``counts`` the count after each event, oldest first,
     on a symmetric scale reaching ``top`` from level.
@@ -1248,9 +1247,9 @@ def _count_chart(counts: list[int], top: int, clip: str, label: str,
     (:func:`_year_marks`, ``years_of`` each event's year). The ground between the line
     and level takes the first corner's hue above it and the second's below, and each
     corner, ``(text, hue)``, is named in a right corner of the plot, the first at the
-    top. ``under`` is drawn into the plot under the line, ``over`` over the plot in
-    page units, and ``clip`` keeps the clip paths' ids apart from another chart's on
-    the page. ``label`` is what the plot says as an image."""
+    top. ``over`` is drawn over the plot in page units, and ``clip`` keeps the clip
+    paths' ids apart from another chart's on the page. ``label`` is what the plot says
+    as an image."""
     n = len(counts)
     line = " ".join(f"{x:g},{top - count:g}" for x, count in (
         (0, 0), *((at + 0.5, count) for at, count in enumerate(counts)), (n, counts[-1])))
@@ -1264,7 +1263,7 @@ def _count_chart(counts: list[int], top: int, clip: str, label: str,
         for side, (_, hue) in zip(("first", "second"), corners))
     plot = (f"<svg viewBox='0 0 {n} {2 * top}' preserveAspectRatio='none' role='img' "
             f"aria-label='{html.escape(label, quote=True)}'><defs>{halves}</defs>{fills}"
-            f"{under}<polyline class='count-line' points='{line}'/></svg>")
+            f"<polyline class='count-line' points='{line}'/></svg>")
     scale = (f"<i class='count-top'>+{top:,}</i><i class='count-level'>Level</i>"
              f"<i class='count-foot'>+{top:,}</i>")
     names = "".join(
@@ -1312,20 +1311,6 @@ def _archetype_steps(series: Series, paired: bool) -> list[_Step]:
     return steps
 
 
-def _coin_range(events: int, level: int, paired: bool) -> tuple[float, float]:
-    """The running counts a fair coin lands between nine times in ten after
-    ``events`` steps, ``level`` of them flat: :func:`beats_a_coin`'s gate on the
-    headline's count, rewritten for the line, so a count outside it is exactly one the
-    headline states without its hedge.
-
-    Either edge is ``INTERVAL_Z * sqrt(events) + 1`` from level, moved by the level
-    events. A pair's gate reads the leader's count, so each level event widens both
-    edges by one. An archetype alone's reads only the events it beat the middle at,
-    so each moves its range up by one."""
-    half = INTERVAL_Z * math.sqrt(events) + 1
-    return (-(half + level), half + level) if paired else (-(half - level), half + level)
-
-
 # The ground of an archetype alone's running count above and below level: the hues
 # the Metagame table reads a finish above and below the middle of the field in (#441).
 _ABOVE_MIDDLE, _BELOW_MIDDLE = palette.CATEGORICAL[2], palette.CATEGORICAL[7]
@@ -1335,19 +1320,21 @@ def _archetype_count_card(name_a: str, name_b: str | None, series: Series | None
                           met: int = 0) -> str:
     """The second card of an archetype's page (issue #442): its running count
     (:func:`_archetype_steps`), alone against the middle of the field or against a
-    second archetype, drawn over a fair coin's range (:func:`_coin_range`).
+    second archetype. It draws no range a fair coin would land in: the owner removed
+    that band from every running count on 2026-12-15, and the headline's hedge says
+    in words what it drew.
 
     The frame is the head-to-head's (:func:`_running_count_card`): the events evenly
     spaced under the Finishes charts' year marks, a symmetric scale, and the two sides
     named in the right corners, here each with its count, since the line is one count
     less the other and a pair is never stated as its gap alone. The scale reaches the
-    furthest of the line and the band from level. Alone, the ground above level is
+    furthest the line goes from level. Alone, the ground above level is
     :data:`_ABOVE_MIDDLE` and below it :data:`_BELOW_MIDDLE`; a pair takes the two
     hues Share over time draws it in. A step drawn at a bound (ADR 0024) carries a ▽,
     set in page units so the plot's stretch never reaches it, and the key explains it
     only where one is drawn.
 
-    Over it, the headline (:func:`_archetype_timeline_caption`) and the key. A pair
+    Over it, the headline (:func:`_archetype_timeline_caption`). A pair
     the timeline refused (``series`` None, ``met`` the events the two share) is its
     title and a sentence saying why, with no plot."""
     paired = name_b is not None
@@ -1358,19 +1345,8 @@ def _archetype_count_card(name_a: str, name_b: str | None, series: Series | None
             f"{name_a} and {name_b} {why}, so there is no run to compare."))
     steps = _archetype_steps(series, paired)
     n = len(steps)
-    count = level = 0
-    counts, band = [], []
-    for k, step in enumerate(steps, 1):
-        count += step.move
-        level += step.move == 0
-        counts.append(count)
-        band.append(_coin_range(k, level, paired))
-    top = math.ceil(max(1, *(abs(c) for c in counts),
-                        *(max(-low, high) for low, high in band)))
-    # The band's two edges, on the chart's box: ``n`` wide, ``2 * top`` high.
-    edge = [*((at + 0.5, edges) for at, edges in enumerate(band)), (n, band[-1])]
-    coin = " ".join([f"0,{top}", *(f"{x:g},{top - high:.3f}" for x, (_, high) in edge),
-                     *(f"{x:g},{top - low:.3f}" for x, (low, _) in reversed(edge))])
+    counts = list(accumulate(step.move for step in steps))
+    top = max(1, *(abs(count) for count in counts))
     hues = _PAIR_HUES if paired else (_ABOVE_MIDDLE, _BELOW_MIDDLE)
     end = counts[-1]
     if paired:
@@ -1385,9 +1361,8 @@ def _archetype_count_card(name_a: str, name_b: str | None, series: Series | None
         f"top:{(top - counts[at]) / (2 * top) * 100:.3f}%'>▽</span>"
         for at, step in enumerate(steps) if step.bounded)
     moves = [step.move for step in steps]
-    key = ("<div class='count-key'><span><span class='count-swatch'></span>A fair coin's "
-           "range, nine times in ten</span>"
-           + (f"<span>▽ {_BOUND_LEGEND}</span>" if bounds else "") + "</div>")
+    key = (f"<div class='count-key'><span>▽ {_BOUND_LEGEND}</span></div>"
+           if bounds else "")
     return (
         _chart_heading("Running count",
                        caption_html=_archetype_timeline_caption(name_a, name_b, series))
@@ -1400,7 +1375,7 @@ def _archetype_count_card(name_a: str, name_b: str | None, series: Series | None
                 sides, hues, (moves.count(1), moves.count(-1)))],
             [step.cell.date.year for step in steps],
             f"{'Shared events' if paired else 'Events'}, oldest to newest",
-            under=f"<polygon class='count-coin' points='{coin}'/>", over=bounds))
+            over=bounds))
 
 
 def _adoption_tiles(adoption: Series, this_year: str) -> list[parts.Tile]:
@@ -2346,13 +2321,11 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "the count to the events both were placed at: up one where the first finished "
         "better, down one where the second did, and flat where they were level. The "
         "corners then name each archetype with the events it was ahead at.\n\n"
-        "The shaded band with a dashed edge is where a fair coin would put the count "
-        "nine times in ten after that many events. Winning about half the time is what "
-        "a coin does, and {archetypes_coin_close} of the {archetypes_offered} "
-        "archetypes the picker offers are that close, so most lines end inside it. A "
-        "line outside the band is a lead a coin would rarely hand out, and that is "
-        "exactly when the headline gives its count without saying a coin could produce "
-        "it.\n\n"
+        "The headline above the chart always gives its count, and it says so whenever "
+        "that count is one a fair coin could produce. Winning about half the time is "
+        "what a coin does, and {archetypes_coin_close} of the {archetypes_offered} "
+        "archetypes the picker offers are that close, so most of the time the "
+        "headline says the count could be luck.\n\n"
         "The count takes in every meeting the record settles: one event published just "
         "{bound_published} of its {bound_field} finishes, so an archetype can have "
         "been there with nothing of its own on record. Its decks finished below every "
