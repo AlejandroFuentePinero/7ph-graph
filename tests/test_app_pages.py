@@ -38,6 +38,8 @@ from graph7ph.app import (
     _running_count,
     _running_count_card,
     _shared_events,
+    _ShareRun,
+    _archetype_runs,
     _share_card,
     _specialisation_card,
     _usage_card,
@@ -1298,23 +1300,19 @@ def test_every_pilots_finishes_card_states_the_real_record(live_graph):
         _assert_the_card_states_the_record(live_graph, pilot, on_record.get(pilot, {}))
 
 
-def test_a_cards_tiles_are_its_adoption_its_change_its_decks_and_its_archetypes(
-    tmp_path, snapshot_dir, built_graph
-):
+def test_a_cards_tiles_are_its_decks_and_its_archetypes(tmp_path, snapshot_dir, built_graph):
     # The fixture's Daze: in both Grixis decks and not the Storm one, so 2 of the 3
-    # decks of 2025, the record's only year.
+    # decks of 2025, the record's only year. Two tiles since #447: the adoption in
+    # the latest year and its change went, as Adoption over time prints every year.
     conn = built_graph(tmp_path, snapshot_dir)
 
     # The record's archetypes are Grixis and Storm, each the primary tag of a deck.
     assert archetypes_on_record(conn) == 2
 
-    tiles = _card_tiles(card_usage_subgraph(conn, "daze"),
-                        card_adoption_over_time(conn, "daze"), archetypes_on_record(conn),
+    tiles = _card_tiles(card_usage_subgraph(conn, "daze"), archetypes_on_record(conn),
                         card_classes(conn, "daze"))
 
     assert _facts(tiles) == [
-        ("Adoption in 2025", "67%", "2 / 3 decks"),
-        ("Change from last year", "n/a", "No earlier year on record"),
         ("Decks", "2 (67%)", "of 3 on record"),
         ("Archetypes running it", "1 (50%)", "of 2 on record, in 1 broad class"),
     ]
@@ -1323,20 +1321,6 @@ def test_a_cards_tiles_are_its_adoption_its_change_its_decks_and_its_archetypes(
 def _adoption(*year_count_total) -> Series:
     return Series(cells=[AdoptionCell(year, count, count / total, total)
                          for year, count, total in year_count_total])
-
-
-_A_CARD = Subgraph(nodes=[Node("card:x", "X (5% of meta)", "Card", decks=50, total_decks=1000)],
-                   edges=[])
-
-
-def test_a_cards_change_is_the_latest_years_share_less_the_year_befores():
-    tiles = _card_tiles(_A_CARD, _adoption((2024, 1, 100), (2025, 3181, 10000),
-                                           (2026, 3412, 10000)), 40, {})
-
-    assert _facts(tiles)[:2] == [
-        ("Adoption in 2026", "34%", "3,412 / 10,000 decks"),
-        ("Change from 2025", "+2%", "from 32%"),
-    ]
 
 
 # --- A card's Usage card (issue #432) ---
@@ -1546,8 +1530,7 @@ def test_the_archetypes_tile_counts_every_archetype_and_the_table_lists_some():
         [("Short", "tempo", 4, 17), ("Quarter", "tempo", 1, 4),
          ("Staple", "control", 91, 200), ("Fifth", "tempo", 4, 20)])
 
-    tile = _card_tiles(usage, _adoption((2026, 100, 10_000)), 40,
-                       {"control": 91, "tempo": 9})[3]
+    tile = _card_tiles(usage, 40, {"control": 91, "tempo": 9})[1]
 
     assert (tile.label, tile.value) == ("Archetypes running it", "4 (10%)")
     assert len(_usage_listed(usage)) == 2
@@ -1567,7 +1550,7 @@ def test_the_archetypes_tile_counts_the_broad_classes_the_box_draws():
     usage = _usage_graph(8, {"tempo": (8, 50)}, [("Delver", "tempo", 8, 20)])
     classes = {"tempo": 6, "control": 2}
 
-    tile = _card_tiles(usage, _adoption((2026, 100, 10_000)), 40, classes)[3]
+    tile = _card_tiles(usage, 40, classes)[1]
 
     assert (tile.value, tile.note) == ("1 (3%)", "of 40 on record, in 2 broad classes")
     assert [name for name, *_ in _class_box(_usage_card(usage, classes))["bars"]] == [
@@ -1709,8 +1692,7 @@ def test_the_usage_table_lists_by_the_counts_under_the_board_picked(tmp_path, bu
     assert listed("Side") == ["Rakdos"]
     # On the main board the tile still counts both archetypes.
     main = card_usage_subgraph(conn, "x", "Main")
-    assert _card_tiles(main, card_adoption_over_time(conn, "x", "Main"), 2,
-                       card_classes(conn, "x", "Main"))[3].value == "2 (100%)"
+    assert _card_tiles(main, 2, card_classes(conn, "x", "Main"))[1].value == "2 (100%)"
     assert _usage_table(card("Main"))["rows"] == [
         ["Azorius", "Control", "60", "60", "100%", ""]]
     # The box is scoped with the table: the 62 decks running it in the main, and
@@ -1854,7 +1836,7 @@ def test_a_cards_tiles_lists_and_pictures_agree_on_the_real_record(live_graph):
             usage = card_usage_subgraph(conn, canon, board)
             adoption = card_adoption_over_time(conn, canon, board)
             classes = card_classes(conn, canon, board)
-            _, _, decks, archetypes = _card_tiles(usage, adoption, len(totals), classes)
+            decks, archetypes = _card_tiles(usage, len(totals), classes)
             where = (canon, board)
 
             counted = sum(cell.count for cell in adoption.cells)
@@ -1916,9 +1898,8 @@ def test_a_cards_tiles_lists_and_pictures_agree_on_the_real_record(live_graph):
         # One card's view has no board: its decks are every deck running it, the
         # Decks tile's count, and the rest are every other deck on record.
         played = run_query(conn, CardCooccurrence(canon, top_n=5))
-        either = _card_tiles(card_usage_subgraph(conn, canon),
-                             card_adoption_over_time(conn, canon), len(totals),
-                             card_classes(conn, canon))[2]
+        either = _card_tiles(card_usage_subgraph(conn, canon), len(totals),
+                             card_classes(conn, canon))[0]
         assert f"{played.decks_with:,}" == either.value.split(" (")[0], canon
         assert played.decks_with + played.decks_without == deck_total, canon
 
@@ -2503,6 +2484,11 @@ def _quarters(*rows: tuple[str, int, int, int, int]) -> dict[str, list[QuarterCe
     return by_tag
 
 
+def _archetype_share(sides, shares, quarters) -> str:
+    """An archetype's Share over time, as its page draws it."""
+    return _share_card("Share over time", _archetype_runs(sides, shares, quarters))
+
+
 def _share_drawn(card: str) -> dict:
     """What a Share over time card states: its scale, its key, each year's lines,
     and each quarter slot as ``(year Qn, what is drawn, the figures over it)``, a
@@ -2554,7 +2540,7 @@ def test_an_archetypes_share_is_a_column_a_quarter_under_each_years_figure():
     # of none is a stub with no figure; a quarter with no event draws nothing and
     # says so. Under each year its share and decks from the year's figures, with
     # "so far" on the newest alone.
-    drawn = _share_drawn(_share_card([("grixis", "Grixis")], _shares(*_GRIXIS_SHARES),
+    drawn = _share_drawn(_archetype_share([("grixis", "Grixis")], _shares(*_GRIXIS_SHARES),
                                      _quarters(*_GRIXIS_QUARTERS)))
 
     assert drawn == {
@@ -2578,7 +2564,7 @@ def test_a_hollow_column_is_drawn_only_for_a_thin_quarter_with_a_deck_in_it():
     def slots(q3: int) -> dict:
         rows = [row if row[1:3] != (2024, 3) else ("grixis", 2024, 3, q3, 30)
                 for row in _GRIXIS_QUARTERS]
-        return _share_drawn(_share_card([("grixis", "Grixis")], _shares(*_GRIXIS_SHARES),
+        return _share_drawn(_archetype_share([("grixis", "Grixis")], _shares(*_GRIXIS_SHARES),
                                         _quarters(*rows)))
 
     fits, none = slots(2), slots(0)
@@ -2591,7 +2577,7 @@ def test_a_hollow_column_is_drawn_only_for_a_thin_quarter_with_a_deck_in_it():
 def test_the_scale_is_set_by_the_hollow_quarters_where_no_full_one_has_a_deck():
     # Issue #445. An archetype whose every deck is in a thin quarter: 1 of 2023 Q1's
     # 7 decks is 14.29%, so its scale tops at 15% and the column fits under it.
-    drawn = _share_drawn(_share_card(
+    drawn = _share_drawn(_archetype_share(
         [("zoo", "Zoo")], _shares(("zoo", 2023, 1, 107)),
         _quarters(("zoo", 2023, 1, 1, 7), ("zoo", 2023, 3, 0, 100))))
 
@@ -2611,7 +2597,7 @@ def test_a_pair_draws_two_columns_a_quarter_in_the_running_counts_hues():
     storm = (("storm", 2023, 1, 2, 10), ("storm", 2023, 3, 8, 40),
              ("storm", 2024, 1, 10, 100), ("storm", 2024, 2, 6, 60),
              ("storm", 2024, 3, 0, 30), ("storm", 2024, 4, 0, 10))
-    card = _share_card([("grixis", "Grixis"), ("storm", "Storm")],
+    card = _archetype_share([("grixis", "Grixis"), ("storm", "Storm")],
                        _shares(*_GRIXIS_SHARES, ("storm", 2023, 10, 50),
                                ("storm", 2024, 16, 200)),
                        _quarters(*_GRIXIS_QUARTERS, *storm))
@@ -2638,7 +2624,7 @@ def test_every_class_an_archetypes_share_card_emits_is_one_the_stylesheet_draws(
     from graph7ph import theme
 
     css = theme.build_css()
-    markup = _share_card(
+    markup = _archetype_share(
         [("grixis", "Grixis"), ("storm", "Storm")],
         _shares(*_GRIXIS_SHARES, ("storm", 2023, 10, 50), ("storm", 2024, 16, 200)),
         _quarters(*_GRIXIS_QUARTERS, ("storm", 2023, 1, 2, 10), ("storm", 2023, 3, 8, 40),
@@ -2648,6 +2634,104 @@ def test_every_class_an_archetypes_share_card_emits_is_one_the_stylesheet_draws(
                for name in group.split()}
     assert {"share-col", "cut", "zero", "thin", "none", "key-hollow", "paired"} <= classes
     for name in classes:
+        assert f".{name}" in css, name
+
+
+# --- A card's adoption over time, a column a quarter (issue #447) ---
+
+
+def _card_run(name: str, years, quarters) -> _ShareRun:
+    """A card's series from ``(year, decks, decks that year)`` and ``(year, quarter,
+    decks, decks that quarter)`` rows."""
+    return _ShareRun(name, list(years),
+                     [QuarterCell(name, *row) for row in quarters])
+
+
+# One card by hand, on the frame of Grixis above: 2023 is 0 of 50, 2024 is 12 of 200,
+# the newest year, as 5 of 100, 4 of 60, 3 of 30 and none of 10.
+_CARD_YEARS = ((2023, 0, 50), (2024, 12, 200))
+_CARD_QUARTERS = ((2023, 1, 0, 10), (2023, 3, 0, 40), (2024, 1, 5, 100),
+                  (2024, 2, 4, 60), (2024, 3, 3, 30), (2024, 4, 0, 10))
+
+
+def _tips(card: str) -> list[tuple[str, str]]:
+    """What each mark says under the pointer, in the page's order: its strong line
+    and the line under it."""
+    return [(html.unescape(strong), html.unescape(more)) for strong, more in re.findall(
+        r"data-tip='([^']*)' data-tip-more='([^']*)'", card)]
+
+
+def test_a_cards_adoption_is_the_share_chart_titled_as_adoption_and_saying_each_value():
+    # Issue #447: a card's Adoption over time is #445's chart, nothing drawn
+    # differently: the same scale, stubs, hollow cut column and year lines as
+    # Grixis's above, under its own title and its FAQ entry. Each column says its
+    # share over its decks and quarter, a stub its 0%, and a slot with no event says
+    # so with its quarter. No mark carries a title, so no second box follows.
+    card = _share_card("Adoption over time", [_card_run("Thoughtseize", _CARD_YEARS,
+                                                        _CARD_QUARTERS)])
+    drawn = _share_drawn(card)
+
+    assert "href='#faq-adoption'>How this is measured" in card
+    assert drawn == {
+        "scale": ["8%", "4%", "0%"],
+        "key": ["A quarter of fewer than 50 decks"],
+        "years": [["2023", "0%", "0 / 50 decks"], ["2024 so far", "6%", "12 / 200 decks"]],
+        "slots": [
+            ("2023 Q1", ("zero", "")), ("2023 Q2", "none", "No event"),
+            ("2023 Q3", ("zero", "")), ("2023 Q4", "none", "No event"),
+            ("2024 Q1", ("full", "5%")), ("2024 Q2", ("full", "7%")),
+            ("2024 Q3", ("hollow cut", "10%")), ("2024 Q4", ("zero", "")),
+        ],
+    }
+    assert _tips(card) == [
+        ("0%", "0 / 10 decks · 2023 Q1"), ("No event", "2023 Q2"),
+        ("0%", "0 / 40 decks · 2023 Q3"), ("No event", "2023 Q4"),
+        ("5%", "5 / 100 decks · 2024 Q1"), ("7%", "4 / 60 decks · 2024 Q2"),
+        ("10%", "3 / 30 decks · 2024 Q3"), ("0%", "0 / 10 decks · 2024 Q4"),
+    ]
+    assert " title=" not in card
+
+
+def test_a_pair_of_cards_draws_three_columns_a_quarter_and_no_figure_over_them():
+    # Issue #447: the first card, the second, then "Together", the decks running
+    # both, in the palette's first three hues, named in the key in that order. By
+    # hand: Daze is 2 of 2023 Q1's 10 and 8 of Q3's 40 (10 of 50), then 10 of 2024
+    # Q1's 100 and 6 of Q2's 60 (16 of 200); together they are 1 of 2024 Q1's 100
+    # and 2 of Q2's 60 (3 of 200). Three columns a slot leave no room for a figure
+    # over each, so none carries one, and each says its series' name before its
+    # share. Under each year each series' share and decks, then the year's.
+    daze = _card_run("Daze", ((2023, 10, 50), (2024, 16, 200)),
+                     ((2023, 1, 2, 10), (2023, 3, 8, 40), (2024, 1, 10, 100),
+                      (2024, 2, 6, 60), (2024, 3, 0, 30), (2024, 4, 0, 10)))
+    together = _card_run("Together", ((2023, 0, 50), (2024, 3, 200)),
+                         ((2023, 1, 0, 10), (2023, 3, 0, 40), (2024, 1, 1, 100),
+                          (2024, 2, 2, 60), (2024, 3, 0, 30), (2024, 4, 0, 10)))
+    card = _share_card("Adoption over time",
+                       [_card_run("Bolt", _CARD_YEARS, _CARD_QUARTERS), daze, together])
+    drawn = _share_drawn(card)
+
+    assert drawn["scale"] == ["10%", "5%", "0%"]
+    assert drawn["key"] == ["Bolt", "Daze", "Together", "A quarter of fewer than 50 decks"]
+    assert drawn["years"] == [["2023", "0% 0", "20% 10", "0% 0", "of 50 decks"],
+                              ["2024 so far", "6% 12", "8% 16", "2% 3", "of 200 decks"]]
+    assert drawn["slots"][4] == ("2024 Q1", ("full", ""), ("full", ""), ("full", ""))
+    assert drawn["slots"][2] == ("2023 Q3", ("zero", ""), ("hollow cut", ""), ("zero", ""))
+    hues = re.findall(r"<span class='share-col[^']*' style='[^']*--hue:(#\w+)", card)
+    assert hues == list(palette.CATEGORICAL[:3]) * 6
+    swatches = re.findall(r"class='key-dot' style='background:(#\w+)'", card)
+    assert swatches == list(palette.CATEGORICAL[:3]) * 3
+    # Three tips a slot with an event and one a slot without: 2024 Q1 is the ninth on.
+    assert _tips(card)[8:14] == [
+        ("Bolt 5%", "5 / 100 decks · 2024 Q1"), ("Daze 10%", "10 / 100 decks · 2024 Q1"),
+        ("Together 1%", "1 / 100 decks · 2024 Q1"), ("Bolt 7%", "4 / 60 decks · 2024 Q2"),
+        ("Daze 10%", "6 / 60 decks · 2024 Q2"), ("Together 3%", "2 / 60 decks · 2024 Q2")]
+    assert _tips(card)[3] == ("No event", "2023 Q2")
+    assert "share-chart paired three" in card
+    from graph7ph import theme
+
+    css = theme.build_css()
+    for name in {name for group in re.findall(r"class='([^']+)'", card)
+                 for name in group.split()}:
         assert f".{name}" in css, name
 
 
@@ -2966,8 +3050,7 @@ def test_a_drawn_card_page_opens_with_its_head_and_lists_its_archetypes(demo):
     # The board is said once, in the head: the adoption card under it has its title
     # and no caption (#425).
     assert "Adoption over time" in adoption and "caption" not in adoption
-    assert _tile_labels(head) == [
-        "Adoption in 2025", "Change from last year", "Decks", "Archetypes running it"]
+    assert _tile_labels(head) == ["Decks", "Archetypes running it"]
     # Each count against the record's whole (#340): of its two archetypes, Grixis.
     assert "of 2 on record, in 1 broad class" in head
     # Daze is in both Grixis decks, which are the fixture's whole tempo class. The
@@ -2979,13 +3062,14 @@ def test_a_drawn_card_page_opens_with_its_head_and_lists_its_archetypes(demo):
     # And the tiles are the same reading, under the same board: Daze is in the main
     # board of 2 of the 3 decks of 2025, both of the one archetype in the table,
     # which is 1 of the record's 2 archetypes.
-    assert re.findall(r"<div class='tile-value'>(.*?)</div>", head) == [
-        "67%", "n/a", "2 (67%)", "1 (50%)"]
+    assert re.findall(r"<div class='tile-value'>(.*?)</div>", head) == ["2 (67%)", "1 (50%)"]
+    # The chart prints the share the first tile stated until #447: 2 of 2025's 3.
+    assert "<span class='share-side'>67%</span><span class='share-of'>2 / 3" in adoption
 
 
 def test_a_cards_co_occurrence_view_is_its_head_and_a_table_of_what_it_is_played_with(demo):
     outputs = _drawn(demo, "draw_cards", "card_cooccurrence", "daze", "", None, 5, False)
-    head, played = outputs[6], outputs[8]
+    head, played = outputs[4], outputs[6]
 
     # The view draws no usage graph and has no board control, so its head is the
     # card over either board: the tiles Card overview shows on "Main or side".
@@ -2994,10 +3078,11 @@ def test_a_cards_co_occurrence_view_is_its_head_and_a_table_of_what_it_is_played
     assert "Daze" in head
     assert re.search(tiles, head).group() == re.search(tiles, either).group()
     # The Played with card is a table, and no graph (issue #436): after the adoption
-    # chart's note the view has only the two cards' year by year card (#351), which
-    # one card does not draw.
+    # chart the view has only the two cards' year by year card (#351), which one
+    # card does not draw.
     assert "<iframe" not in played and "graph-panel" not in played
-    assert len(outputs) == 14 and outputs[12:] == ["", ""]
+    assert "Adoption over time" in outputs[7]
+    assert len(outputs) == 10 and outputs[8:] == ["", ""]
     rows = _played_table(played)["rows"]
     # Five asked for, five listed, each in both of Daze's two decks at most, and read
     # against the fixture's one deck without Daze.
@@ -3023,67 +3108,65 @@ def test_two_cards_get_a_head_about_the_pair_not_about_the_first_card(demo):
     # run the other. Off the fixture: Brainstorm is in all three decks of 2025 and
     # Daze in the two Grixis ones, so both are in two.
     outputs = _drawn(demo, "draw_cards", "card_cooccurrence", "brainstorm", "", "daze", 5, False)
-    head, graph = outputs[6], outputs[8]
+    head, graph = outputs[4], outputs[6]
 
     assert (head.index("page-name") < head.index("Brainstorm and Daze")
             < head.index("Two cards, and what the decks running both also run.")
             < head.index("tile-label"))
-    assert _tile_labels(head) == [
-        "Together in 2025", "Change from last year",
-        "Of Brainstorm's decks", "Of Daze's decks"]
-    assert _tile_values(head) == ["67%", "n/a", "67%", "100%"]
+    assert _tile_labels(head) == ["Of Brainstorm's decks", "Of Daze's decks"]
+    assert _tile_values(head) == ["67%", "100%"]
     # Each note then says how much of the rest of the record runs the other card:
     # Brainstorm is in the one deck without Daze. Every deck runs Brainstorm, so there
     # are no decks without it for its note to say anything of.
-    assert _tile_notes(head)[2:4] == ["2 / 3 run both",
+    assert _tile_notes(head) == ["2 / 3 run both",
                                       "2 / 2 run both. 100% of the other decks run Brainstorm."]
     # The decks running both are the base the Played with table's shares are of.
     assert "of the 2 decks with Brainstorm and Daze" in _said(graph)
 
 
-def _adoption_lines(demo, *picked) -> dict[str, list[float]]:
-    """The adoption chart the co-occurrence view draws: each line's shares, by name."""
-    draw = next(dep.fn for dep in demo.fns.values()
-                if getattr(dep.fn, "__name__", "") == "draw_cards")
-    figure = draw("card_cooccurrence", *picked)[10]["value"]
-    return {trace.name: list(trace.y) for trace in figure.data}
+def _adoption_key(demo, *picked) -> list[str]:
+    """The lines of the key the co-occurrence view's adoption card draws."""
+    card = _drawn(demo, "draw_cards", "card_cooccurrence", *picked)[7]
+    return _share_drawn(card)["key"]
 
 
-def test_two_cards_adoption_chart_draws_them_together_as_a_third_line(demo):
-    # After the maintainer's look (#329): the head states how much of the latest
-    # year's decks run both, and the chart under it drew only each card's own line,
-    # so that figure had no picture and no trend. The decks running both are a line
-    # of their own, last, and its last point is the tile's figure.
-    lines = _adoption_lines(demo, "brainstorm", "", "daze", 5, False)
-    head = _drawn(demo, "draw_cards", "card_cooccurrence", "brainstorm", "", "daze", 5, False)[6]
+def test_two_cards_adoption_chart_draws_them_together_as_a_third_series(demo):
+    # After the maintainer's look (#329): the chart drew only each card's own line,
+    # so the decks running both had no picture. They are a series of their own, last:
+    # since #447 a third column a quarter, its year's share printed under it.
+    card = _drawn(demo, "draw_cards", "card_cooccurrence", "brainstorm", "", "daze", 5, False)[7]
 
-    assert list(lines) == ["Brainstorm", "Daze", "Together"]
-    assert lines["Together"] == [pytest.approx(2 / 3)]  # two of the three decks of 2025
-    assert numfmt.share(lines["Together"][-1]) == _tile_values(head)[0]
-    # One card has nothing to be together with.
-    assert list(_adoption_lines(demo, "brainstorm", "", None, 5, False)) == ["Brainstorm"]
+    # The fixture's one quarter is its three decks, under 50: its columns are hollow.
+    assert _share_drawn(card)["key"] == ["Brainstorm", "Daze", "Together",
+                                         "A quarter of fewer than 50 decks"]
+    # Two of the three decks of 2025 run both: Brainstorm is in all three, Daze two.
+    assert _share_drawn(card)["years"] == [["2025 so far", "100% 3", "67% 2", "67% 2",
+                                            "of 3 decks"]]
+    # One card has nothing to be together with, and no names in its key.
+    assert _adoption_key(demo, "brainstorm", "", None, 5, False) == [
+        "A quarter of fewer than 50 decks"]
 
 
 def test_one_card_or_the_same_card_twice_keeps_the_cards_own_head(demo):
-    alone = _drawn(demo, "draw_cards", "card_cooccurrence", "brainstorm", "", None, 5, False)[6]
-    twice = _drawn(demo, "draw_cards", "card_cooccurrence", "brainstorm", "", "brainstorm", 5, False)[6]
+    alone = _drawn(demo, "draw_cards", "card_cooccurrence", "brainstorm", "", None, 5, False)[4]
+    twice = _drawn(demo, "draw_cards", "card_cooccurrence", "brainstorm", "", "brainstorm", 5, False)[4]
 
-    assert _tile_labels(alone)[0] == "Adoption in 2025" and "Brainstorm and" not in alone
+    assert _tile_labels(alone)[0] == "Decks" and "Brainstorm and" not in alone
     assert twice == alone
 
 
 def test_two_cards_no_deck_runs_together_say_so_in_every_tile(demo):
-    head = _drawn(demo, "draw_cards", "card_cooccurrence", "dark ritual", "", "daze", 5, False)[6]
+    head = _drawn(demo, "draw_cards", "card_cooccurrence", "dark ritual", "", "daze", 5, False)[4]
 
     assert "Dark Ritual and Daze" in head
-    assert _tile_values(head) == ["0%", "n/a", "0%", "0%"]
+    assert _tile_values(head) == ["0%", "0%"]
     # Of the 2 decks without Dark Ritual both run Daze, and the 1 without Daze runs
     # Dark Ritual.
-    assert _tile_notes(head)[2:] == [
+    assert _tile_notes(head) == [
         "0 / 1 run both. 100% of the other decks run Daze.",
         "0 / 2 run both. 100% of the other decks run Dark Ritual."]
     played = _drawn(demo, "draw_cards", "card_cooccurrence", "dark ritual", "", "daze", 5,
-                    False)[8]
+                    False)[6]
     assert _said(played) == "Played with How this is measured No deck runs both."
 
 
@@ -3102,7 +3185,7 @@ def test_two_cards_get_their_co_occurrence_year_by_year_under_the_chart(demo):
     outputs = _drawn(demo, "draw_cards", "card_cooccurrence", "brainstorm", "", "daze", 5, False)
     by_year = outputs[-1]
 
-    assert len(outputs) == 14
+    assert len(outputs) == 10
     assert "<div class='t-result-title'>Co-occurrence by year</div>" in by_year
     # The caption says what a figure is and names no direction: nothing here tests
     # a trend (ADR 0013), and the counts beside each share carry the evidence.
@@ -3159,7 +3242,7 @@ def test_each_of_a_pairs_cards_says_how_much_of_the_rest_of_the_record_runs_the_
                         [("Snapcaster Mage", _adoption((2026, 483, 6805))),
                          ("Lightning Bolt", _adoption((2026, 3497, 6805)))])
 
-    assert _facts(tiles)[2:] == [
+    assert _facts(tiles) == [
         ("Of Snapcaster Mage's decks", "70%",
          "336 / 483 run both. 50% of the other decks run Lightning Bolt."),
         ("Of Lightning Bolt's decks", "10%",
@@ -3193,7 +3276,7 @@ def test_a_pairs_tiles_agree_with_the_raw_deck_lists_on_the_real_record(live_gra
         cards = [(canon, card_adoption_over_time(conn, canon)) for canon in (a, b)]
         tiles = _pair_tiles(pair_adoption_over_time(conn, a, b), cards)
         both = decks_running(a) & decks_running(b)
-        for canon, other, tile in zip((a, b), (b, a), tiles[2:]):
+        for canon, other, tile in zip((a, b), (b, a), tiles, strict=True):
             own = decks_running(canon)
             rest = len(decks_running(other) - own) / (deck_total - len(own))
             assert tile.value == numfmt.share(len(both) / len(own)), (a, b)
@@ -3256,7 +3339,7 @@ def test_a_cards_year_by_year_counts_sum_to_its_tile_on_the_real_record(live_gra
     conn = live_graph
     for a, b in _real_pairs(conn):
         table, tiles = _year_by_year(conn, a, b)
-        for column, tile in zip((1, 2), tiles[2:]):
+        for column, tile in zip((1, 2), tiles, strict=True):
             counts = [re.search(r"\(([\d,]+) / ([\d,]+)\)", row[column]) for row in table]
             shared, own = (
                 sum(int(found.group(part).replace(",", "")) for found in counts if found)
@@ -3846,7 +3929,7 @@ def test_every_share_and_change_of_the_table_is_the_one_the_share_chart_draws(li
         assert len(listed) > 20
         for row in listed:
             tag = re.search(r"data-key='(.*?)'", row["Archetype"])[1]
-            drawn = _share_drawn(_share_card([(tag, names[tag])], shares, quarters))
+            drawn = _share_drawn(_archetype_share([(tag, names[tag])], shares, quarters))
             printed = [f"{named.split()[0]}: {share}, {decks}"
                        for named, share, decks in drawn["years"]]
             assert re.findall(r"title='(.*?)'", row[trend]) == printed, (year, tag)

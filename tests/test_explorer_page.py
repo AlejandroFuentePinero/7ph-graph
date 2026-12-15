@@ -905,8 +905,9 @@ def test_an_archetype_in_the_table_opens_its_page_on_the_real_record(chromium, r
         page.close()
 
 
-# Every tab, the picks that put its charts on screen, and how many charts that is.
-# Cards is walked twice, since its two views each draw a chart of their own. The
+# Every tab, the picks that put its charts on screen, and how many charts a walk
+# waits for. Cards is walked twice, since its two views each draw a chart of their
+# own: Adoption over time, the page's own markup since #447, as every chart is. The
 # suite's snapshot draws a card's adoption in both views; it has no archetype with
 # a timeline, no rivalry to chart, and no race. A pilot's page draws none on any
 # record (#411), and nor does Metagame, a table since #441.
@@ -921,34 +922,8 @@ SUITE_WALK = [
 ]
 
 
-def _toolbar_buttons_on_show(page) -> list[list[int]]:
-    """For each chart on the open tab, how many of the chart library's toolbar buttons
-    a reader can see, with the pointer off the chart and then on it."""
-    seen = []
-    drawn = page.locator(".js-plotly-plot").locator("visible=true")
-    for i in range(drawn.count()):
-        chart = drawn.nth(i)
-
-        def on_show():
-            return chart.evaluate(
-                "chart => [...chart.querySelectorAll('.modebar-btn')].filter(button =>"
-                " button.checkVisibility({opacityProperty: true, visibilityProperty: true})"
-                ").length"
-            )
-
-        page.mouse.move(0, 0)
-        off = on_show()
-        chart.hover()
-        # The library fades its toolbar in over 300ms once the pointer is on the chart.
-        page.wait_for_timeout(500)
-        seen.append([off, on_show()])
-    return seen
-
-
-def _walked(page, walk) -> list:
-    """Each tab of ``walk`` in turn with its charts drawn, and the toolbar buttons on
-    show on each chart."""
-    found = []
+def _walked(page, walk) -> None:
+    """Each tab of ``walk`` in turn with its charts drawn."""
     for name, picks, charts in walk:
         shots.tab(page, name)
         for label, text in picks:
@@ -958,34 +933,17 @@ def _walked(page, walk) -> list:
                 "visible=true").count():
             shots.draw(page, settle=500)
         if charts:
-            page.locator(".js-plotly-plot").locator("visible=true").nth(charts - 1).wait_for(
+            page.locator(".share-chart").locator("visible=true").nth(charts - 1).wait_for(
                 timeout=60_000)
             page.wait_for_timeout(500)
-        found.append((name, _toolbar_buttons_on_show(page)))
-    return found
-
-
-@pytest.mark.parametrize("width", list(shots.VIEWPORTS))
-def test_no_chart_shows_the_chart_librarys_toolbar(chromium, explorer, width):
-    # Issue #325: the chart library draws a row of its own icons (camera, zoom, pan,
-    # select, reset) over the top right of every chart, 272 by 24px. On a desktop it
-    # fades in under the pointer; on a phone it is always there and covers the top
-    # axis label. Nothing on it is needed to read a chart.
-    page = _loaded(chromium, explorer, width)
-    try:
-        found = _walked(page, SUITE_WALK)
-    finally:
-        page.close()
-
-    assert found == [(name, [[0, 0]] * charts) for name, _, charts in SUITE_WALK]
 
 
 # The same walk over the real record, which draws the charts the suite's snapshot
-# cannot. An archetype's page draws none of the library's: its running count is the
-# page's own since #442, and its share since #445. Pilots is walked
-# twice as Cards is, though neither of its views draws a plot of the library's: a
-# pilot's page none since #411, the head-to-head none since #422, and the
-# leaderboard none since #396. The picks are the acceptance script's own.
+# cannot. An archetype's page draws two the walk does not wait for, its share
+# (#445) and its running count (#442): the tests that read them count them. Pilots
+# is walked twice as Cards is: a pilot's page draws no chart since #411, the
+# head-to-head none since #422, and the leaderboard none since #396. The picks are
+# the acceptance script's own.
 RECORD_WALK = [
     ("Metagame", [], 0),
     ("Archetypes", [("Archetype", shots.ARCHETYPE)], 0),
@@ -998,61 +956,6 @@ RECORD_WALK = [
     ("Player leaderboard", [], 0),
     ("FAQ", [], 0),
 ]
-
-
-@pytest.mark.parametrize("width", list(shots.VIEWPORTS))
-def test_no_chart_shows_the_chart_librarys_toolbar_on_the_real_record(chromium, record, width):
-    page = _loaded(chromium, record, width)
-    try:
-        found = _walked(page, RECORD_WALK)
-    finally:
-        page.close()
-
-    assert found == [(name, [[0, 0]] * charts) for name, _, charts in RECORD_WALK]
-
-
-def test_the_box_over_a_data_point_is_set_in_the_apps_face_and_tokens(page):
-    # Issue #325: the box the chart library draws over a hovered point was never
-    # styled, so it took the library's own: Arial, on a fill taken from the trace
-    # under the pointer, outlined and lettered in whichever of dark grey and white
-    # contrasts with it. Read off the box as the browser drew it, over a real point
-    # of a card's adoption chart: the chart Meta opened on, which this was first read
-    # over, is a list since #334.
-    shots.tab(page, "Cards")
-    shots.pick(page, "Card", CARD)
-    mark = page.locator(".js-plotly-plot .scatterlayer path.point").locator(
-        "visible=true").first
-    # The chart is under the card's graph: brought on screen, and left to settle
-    # there, since the pick is still bringing its own result into view.
-    mark.wait_for(timeout=30_000)
-    shots.wait(page, 1500)
-    mark.scroll_into_view_if_needed()
-    shots.wait(page, 500)
-    point = mark.bounding_box()
-    x, y = point["x"] + point["width"] / 2, point["y"] + point["height"] / 2
-    # Moved onto the point rather than placed on it: the library answers movement.
-    page.mouse.move(x - 40, y - 40)
-    page.mouse.move(x, y, steps=5)
-    box = page.locator(".js-plotly-plot .hoverlayer .hovertext")
-    box.wait_for()
-
-    drawn = box.evaluate(
-        """box => { const frame = getComputedStyle(box.querySelector('path'));
-             const text = getComputedStyle(box.querySelector('text'));
-             return {
-               says: box.textContent,
-               face: text.fontFamily.split(',')[0].replaceAll(/['"]/g, '').trim(),
-               text: text.fill, surface: frame.fill, border: frame.stroke,
-             }; }"""
-    )
-
-    assert CARD in drawn.pop("says")
-    assert drawn == {
-        "face": FONTS["body"]["family"],
-        "text": _rgb(TOKENS["text"]),
-        "surface": _rgb(TOKENS["surface"]),
-        "border": _rgb(TOKENS["border"]),
-    }
 
 
 def _picked_by_typing(page, tab: str, label: str, text: str) -> str:
@@ -1385,15 +1288,14 @@ def test_a_phone_gets_tabs_a_finger_can_hit_and_a_chart_with_room(chromium, expl
             ".map(tab => tab.getBoundingClientRect().height)"
         )
         # A card's adoption: Metagame, the tab this opens on, draws no chart on the
-        # suite's snapshot since its share chart became a list (#334). This chart's
-        # plot area is 259px here, where the share chart's was 265px; without the
-        # 48px the tighter margins gave, it would be 211px.
+        # suite's snapshot since its share chart became a list (#334). Its plot area
+        # was 259px here as a line chart; without the 48px the tighter margins gave,
+        # it would have been 211px. A column a quarter since #447.
         shots.tab(page, "Cards")
         shots.pick(page, "Card", CARD)
-        page.locator(".js-plotly-plot .nsewdrag").locator("visible=true").first.wait_for(
-            timeout=30_000)
+        page.locator(".share-plot").locator("visible=true").first.wait_for(timeout=30_000)
         plot_area = page.evaluate(
-            "() => " + _OPEN_TAB + ".querySelector('.js-plotly-plot .nsewdrag')"
+            "() => " + _OPEN_TAB + ".querySelector('.share-plot')"
             ".getBoundingClientRect().width"
         )
     finally:
@@ -2488,13 +2390,14 @@ _QUOTED_SIDES = ("Grixis", "Walks", "Cradlehoof")
 _QUOTED_TOPS = {("Grixis",): "15%", ("Walks",): "8%", ("Cradlehoof",): "6%",
                 ("Grixis", "Walks"): "15%", ("Grixis", "Cradlehoof"): "15%"}
 
-# The share card read off the page (issue #445): its key, its scale, each slot's
-# label, "No event" and columns (hue, cut or zero, the figure as shown, its height
-# and the data's), each year line as shown with its box, the head's tiles, the
-# running count's corner hues, and whether the page scrolls sideways.
-_SHARE_DRAWN = """() => {
+# The share card read off the page under ``root`` (issues #445, #447): its key, its
+# scale, each slot's label, "No event" and columns (hue, cut or zero, the figure as
+# shown, its height and the data's), each year line as shown with its box, the
+# head's tiles, the running count's corner hues, whether any mark of the chart
+# carries a title, and whether the page scrolls sideways.
+_SHARE_DRAWN = """(root) => {
     const shown = el => el && el.getBoundingClientRect().height > 0;
-    const page = document.querySelector('#archetype-page');
+    const page = document.querySelector(root);
     const card = [...page.querySelectorAll('.share-chart')].find(shown).closest('.insight-card');
     const data = card.querySelector('.share-data').getBoundingClientRect();
     const box = el => { const r = el.getBoundingClientRect();
@@ -2521,20 +2424,21 @@ _SHARE_DRAWN = """() => {
       tiles: [...page.querySelectorAll('.page-head .tile')].filter(shown).map(box),
       corners: [...page.querySelectorAll('.count-who .key-dot')].filter(shown).map(
         dot => getComputedStyle(dot).backgroundColor),
+      titled: card.querySelectorAll('.share-chart [title]').length,
       sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     }; }"""
 
 
-def _share_shown(page, years: list[str]) -> dict:
-    """The share card once its year lines read ``years``."""
+def _share_shown(page, years: list[str], root: str = "#archetype-page") -> dict:
+    """The share card under ``root`` once its year lines read ``years``."""
     page.wait_for_function(
-        "(want) => { const lines = [...document.querySelectorAll('#archetype-page .share-yname')]"
+        "([root, want]) => { const lines = [...document.querySelectorAll(root + ' .share-yname')]"
         ".filter(el => el.getBoundingClientRect().height > 0)"
         ".map(el => el.innerText.replace(/\\s+/g, ' ').trim());"
         " return JSON.stringify(lines) === JSON.stringify(want); }",
-        arg=years, timeout=30_000)
-    page.locator("#archetype-page .share-plot").locator("visible=true").scroll_into_view_if_needed()
-    return page.evaluate(_SHARE_DRAWN)
+        arg=[root, years], timeout=30_000)
+    page.locator(f"{root} .share-plot").locator("visible=true").scroll_into_view_if_needed()
+    return page.evaluate(_SHARE_DRAWN, root)
 
 
 def _quoted_years(sides: tuple[str, ...], width: str) -> list[str]:
@@ -2638,6 +2542,298 @@ def test_an_archetypes_share_over_time_draws_the_issues_five_cases_on_the_real_r
     assert not drawn[("Grixis",)]["slots"][0]["cols"][0]["cut"]
 
 
+# Issue #447's table, the 2026-12 record quoted: each quarter with an event, its
+# decks, and the decks running Thoughtseize, Thoughtseize on the side board, Super
+# Shredder, Orcish Bowmasters, and Thoughtseize with Orcish Bowmasters.
+_ADOPTION_QUOTED = {
+    (2023, 1): (7, 5, 1, 0, 4, 4), (2023, 3): (84, 36, 7, 0, 33, 30),
+    (2023, 4): (101, 45, 5, 0, 47, 41), (2024, 1): (284, 146, 17, 0, 134, 114),
+    (2024, 2): (274, 148, 20, 0, 95, 87), (2024, 3): (14, 10, 1, 0, 3, 3),
+    (2024, 4): (369, 198, 18, 0, 81, 78), (2025, 1): (394, 246, 9, 0, 87, 83),
+    (2025, 2): (383, 236, 16, 0, 71, 70), (2025, 3): (333, 201, 16, 0, 47, 46),
+    (2025, 4): (986, 618, 53, 0, 210, 202), (2026, 1): (561, 308, 26, 13, 106, 105),
+    (2026, 2): (716, 389, 37, 87, 184, 177), (2026, 3): (1053, 604, 63, 160, 280, 272),
+    (2026, 4): (1246, 801, 79, 235, 243, 234),
+}
+_TS, _TS_SIDE, _SHREDDER, _BOWMASTERS, _TS_BOWMASTERS = range(5)
+# The round shares a scale tops out at, the issue's ladder, for the cases whose top
+# the issue does not quote: the first at or over the tallest quarter of 50 decks.
+_LADDER = (0.005, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.1, 0.12, 0.15, 0.2, 0.25,
+           0.3, 0.4, 0.5, 0.6, 0.8, 1)
+_BILBO = "Bilbo, Thief in the Night"
+
+
+def _raw_quarters(*canons: str) -> dict[tuple[int, int], int]:
+    """The decks running every card of ``canons``, by quarter, off raw rows apart from
+    the app's tools: an event's quarter is its earliest list's month, in the year of
+    its ``IN_YEAR`` edge."""
+    conn = open_for_reading(artifact_path())
+    events = {event: (year, (first.month - 1) // 3 + 1) for event, year, first in rows(
+        conn.execute("MATCH (d:Deck)-[:PLAYED_AT]->(e:Event)-[:IN_YEAR]->(y:Year) "
+                     "RETURN e.event, y.year, min(d.createdAt)"))}
+    running = None
+    for canon in canons:
+        decks = dict(rows(conn.execute(
+            "MATCH (:Card {canon: $canon})<-[:CONTAINS]-(d:Deck)-[:PLAYED_AT]->(e:Event) "
+            "RETURN DISTINCT d.deckId, e.event", {"canon": canon})))
+        running = decks if running is None else {d: e for d, e in decks.items() if d in running}
+    counted: dict[tuple[int, int], int] = {}
+    for event in running.values():
+        counted[events[event]] = counted.get(events[event], 0) + 1
+    return counted
+
+
+def _adoption_cases() -> dict[tuple[str, str], tuple[list[str], list[dict], str | None]]:
+    """The issue's five cases, and one card on the Co-occurrence view: each as a
+    reader picks it (the card, then the board, or the second card or "" for none),
+    with its series' names, each series' decks by quarter, and the top its scale
+    reads where the issue quotes one."""
+    quoted = [{key: row[1 + at] for key, row in _ADOPTION_QUOTED.items()} for at in range(5)]
+    bilbo = _raw_quarters(_BILBO.lower())
+    together = _raw_quarters("thoughtseize", _BILBO.lower())
+    return {
+        ("Thoughtseize", "Main or side"): (["Thoughtseize"], [quoted[_TS]], "80%"),
+        ("Super Shredder", "Main or side"): (["Super Shredder"], [quoted[_SHREDDER]], "20%"),
+        ("Thoughtseize", "Side"): (["Thoughtseize"], [quoted[_TS_SIDE]], None),
+        # Co-occurrence has no board control, so it counts either board.
+        ("Thoughtseize", ""): (["Thoughtseize"], [quoted[_TS]], "80%"),
+        ("Thoughtseize", "Orcish Bowmasters"): (
+            ["Thoughtseize", "Orcish Bowmasters", "Together"],
+            [quoted[_TS], quoted[_BOWMASTERS], quoted[_TS_BOWMASTERS]], "80%"),
+        ("Thoughtseize", _BILBO): (["Thoughtseize", _BILBO, "Together"],
+                                   [quoted[_TS], bilbo, together], None),
+    }
+
+
+def _adoption_years(names: list[str], runs: list[dict], width: str) -> list[str]:
+    """Each year's line as the issue says it, at ``width``: the year, "so far" on the
+    newest, then one card's share and decks, or a pair's three shares, with their
+    decks at desktop width, and the year's decks. A phone drops the unit."""
+    years = sorted({year for year, _ in _ADOPTION_QUOTED})
+    lines = []
+    for year in years:
+        total = sum(row[0] for key, row in _ADOPTION_QUOTED.items() if key[0] == year)
+        decks = [sum(n for key, n in run.items() if key[0] == year) for run in runs]
+        unit = "" if width == "phone" else " decks"
+        named = f"{year} so far" if year == years[-1] else str(year)
+        if len(names) == 1:
+            lines.append(f"{named} {numfmt.share(decks[0] / total)} "
+                         f"{decks[0]:,} / {total:,}{unit}")
+        else:
+            said = " ".join(numfmt.share(n / total) + ("" if width == "phone" else f" {n:,}")
+                            for n in decks)
+            lines.append(f"{named} {said} of {total:,}{unit}")
+    return lines
+
+
+# The gap between each two stacked result cards of the page under ``root``, top to
+# bottom, as drawn. A card's group is drawn as two boxes, one in the other, both
+# carrying the class: the outer is the card.
+_STACK_GAPS = """(root) => {
+    const cards = [...document.querySelectorAll(root + ' .results-stack .insight-card')]
+      .filter(el => !el.parentElement.closest('.insight-card'))
+      .filter(el => el.getBoundingClientRect().height > 0).map(el => el.getBoundingClientRect());
+    return cards.slice(1).map((card, at) => card.top - cards[at].bottom); }"""
+
+
+def _adoption_drawn(page, case: tuple[str, str], width: str, expected) -> dict:
+    """Pick ``case`` as a reader does and read its Adoption over time and the gaps
+    between the page's cards."""
+    card, other = case
+    names = expected[0]
+    if other in ("Main or side", "Main", "Side"):
+        root = "#card-overview"
+        shots.pick(page, "Card", card)
+        shots.chip(page, "Board", other)
+    else:
+        root = "#card-cooccurrence"
+        if not page.locator(root).locator("visible=true").count():
+            shots.chip(page, "View", "Co-occurrence")
+        shots.pick(page, "Card", card)
+        if other:
+            shots.pick(page, "Second card (optional)", other)
+    read = _share_shown(page, _adoption_years(names, expected[1], width), root)
+    read["gaps"] = page.evaluate(_STACK_GAPS, root)
+    return read
+
+
+@pytest.mark.parametrize("width", ["desktop", "phone"])
+def test_a_cards_adoption_over_time_draws_the_issues_cases_on_both_views_on_the_real_record(
+        chromium, record, width):
+    # Issue #447: a card's Adoption over time is #445's chart, read here as a reader
+    # picks the issue's five cases and one card on Co-occurrence, against its table of the
+    # 2026-12 record (Bilbo off raw rows, as the table leaves it out). A quarter with
+    # no event draws nothing, one of none a stub, one under 50 decks in outline, cut
+    # where it passes the scale. A pair is three columns a slot in the palette's
+    # first three hues, with no figure over them. The head has two tiles, set two
+    # across, no column carries a title, nothing scrolls sideways, and the gap
+    # between every two stacked cards is the system's: the 20 to 22px measured on
+    # main between two result cards, the one under the chart included, which sat
+    # 1px over the next in the prototype.
+    cases = _adoption_cases()
+    page = _loaded(chromium, record, width)
+    drawn = {}
+    try:
+        shots.tab(page, "Cards")
+        for case, expected in cases.items():
+            drawn[case] = _adoption_drawn(page, case, width, expected)
+    finally:
+        page.close()
+
+    hues = [_rgb(hue) for hue in palette.CATEGORICAL[:3]]
+    years = sorted({year for year, _ in _ADOPTION_QUOTED})
+    for case, (names, runs, quoted_top) in cases.items():
+        read = drawn[case]
+        tallest = max(run.get(key, 0) / row[0] for run in runs
+                      for key, row in _ADOPTION_QUOTED.items() if row[0] >= 50)
+        top = next(step for step in _LADDER if step >= tallest)
+        if quoted_top:
+            assert f"{top * 100:g}%" == quoted_top, case
+        assert read["scale"] == [f"{top * 100:g}%", f"{top * 50:g}%", "0%"], case
+        hollow = False
+        assert len(read["slots"]) == 4 * len(years), case
+        for at, slot in enumerate(read["slots"]):
+            key = (years[at // 4], at % 4 + 1)
+            assert slot["label"] == ("" if width == "phone" else f"Q{key[1]}"), case
+            if key not in _ADOPTION_QUOTED:
+                assert slot["cols"] == [], (case, key)
+                assert slot["gone"] == ("" if width == "phone" else "No event"), case
+                continue
+            total = _ADOPTION_QUOTED[key][0]
+            assert slot["thin"] == (total < 50), (case, key)
+            assert len(slot["cols"]) == len(names), (case, key)
+            for side, (run, col) in enumerate(zip(runs, slot["cols"])):
+                n = run.get(key, 0)
+                share = n / total
+                hollow = hollow or (total < 50 and n > 0)
+                cut = total < 50 and share > top
+                # One card's column says its share over it at desktop width, and on
+                # a phone only where it is cut; a pair's never.
+                figure = (numfmt.share(share) if n and len(names) == 1
+                          and (width != "phone" or cut) else "")
+                assert (col["zero"], col["cut"], col["figure"]) == (not n, cut, figure), (
+                    case, key, side)
+                if n and not cut:
+                    assert col["height"] == pytest.approx(
+                        share / top * read["data"]["height"], abs=1.5), (case, key, side)
+                if len(names) == 3:
+                    assert _rgb(col["hue"]) == hues[side], (case, key)
+        assert read["key"] == (names if len(names) == 3 else []) + (
+            ["A quarter of fewer than 50 decks"] if hollow else []), case
+        assert len({round(line["top"]) for line in read["years"]}) == 1, case
+        assert read["sideways"] <= 0, case
+        assert read["titled"] == 0, case
+        tiles = read["tiles"]
+        assert len(tiles) == 2 and tiles[0]["top"] == tiles[1]["top"], case
+        assert read["gaps"] and all(20 <= gap <= 22 for gap in read["gaps"]), (case, read["gaps"])
+        assert max(read["gaps"]) - min(read["gaps"]) <= 2, (case, read["gaps"])
+    # The cases the issue names: a year of none reads as a real zero, and Bilbo has
+    # no deck in the record's first three years.
+    unit = "" if width == "phone" else " decks"
+    assert drawn[("Super Shredder", "Main or side")]["years"][0]["text"] == (
+        f"2023 0% 0 / 192{unit}")
+    assert not any(not slot["cols"][1]["zero"]
+                   for slot in drawn[("Thoughtseize", _BILBO)]["slots"][:12] if slot["cols"])
+
+
+# What the one box says, under ``root``, or null while it is down.
+_TIP_SAYS = """(root) => {
+  const tip = [...document.querySelectorAll(root + ' .cm-tip')]
+    .find(el => getComputedStyle(el).display !== 'none');
+  return tip ? [tip.querySelector('b').textContent, tip.lastChild.textContent] : null;
+}"""
+
+
+def _tip_says(page, root: str) -> tuple[str, str] | None:
+    said = page.evaluate(_TIP_SAYS, root)
+    return tuple(said) if said else None
+
+
+def _lane(page, root: str, year: int, quarter: int, column: int | None = 0) -> dict:
+    """Where a pointer goes for a slot of the chart under ``root``: near the top of
+    its lane, across from its ``column`` (``None`` for a slot with no column)."""
+    return page.evaluate(
+        """([root, at, column]) => {
+          const chart = [...document.querySelectorAll(root + ' .share-chart')]
+            .find(el => el.getBoundingClientRect().height > 0);
+          const lane = chart.querySelectorAll('.share-q')[at];
+          const slot = lane.getBoundingClientRect();
+          const col = column === null ? null
+            : lane.querySelectorAll('.share-col')[column].getBoundingClientRect();
+          return {x: col ? col.left + col.width / 2 : slot.left + slot.width / 2,
+                  y: slot.top + 6}; }""",
+        [root, (year - 2023) * 4 + quarter - 1, column])
+
+
+@pytest.mark.parametrize("width", ["desktop", "phone"])
+def test_a_column_says_its_value_under_the_pointer_and_a_tap_on_the_real_record(
+        chromium, record, width):
+    # Issue #447: a column says its value at once in the Community page's box, over
+    # the whole height of its lane, so the top of a flat stub's lane answers as a
+    # tall column's does, and a slot with no event says so. On one card's chart, a
+    # pair's (the series' name first) and an archetype's. Under a finger a tap
+    # leaves the box up until a tap off the chart or a scroll. Figures from the
+    # issues' tables.
+    page = _loaded(chromium, record, width)
+    said = []
+
+    def point(root: str, year: int, quarter: int, column: int | None = 0):
+        page.locator(f"{root} .share-plot").locator("visible=true").scroll_into_view_if_needed()
+        at = _lane(page, root, year, quarter, column)
+        if width == "phone":
+            page.touchscreen.tap(at["x"], at["y"])
+        else:
+            page.mouse.move(at["x"], at["y"] + 30)
+            page.mouse.move(at["x"], at["y"], steps=3)
+        said.append(_tip_says(page, root))
+
+    try:
+        # A phone's page keeps the browser's mouse: parked off the charts first.
+        page.mouse.move(0, 0)
+        shots.tab(page, "Cards")
+        shots.pick(page, "Card", "Thoughtseize")
+        _share_shown(page, _adoption_years(
+            ["Thoughtseize"], [{key: row[1] for key, row in _ADOPTION_QUOTED.items()}],
+            width), "#card-overview")
+        point("#card-overview", 2026, 4)
+        point("#card-overview", 2023, 2, None)
+        if width == "phone":
+            # A tap off the chart takes the box down; so does a scroll.
+            page.touchscreen.tap(195, 60)
+            said.append(_tip_says(page, "#card-overview"))
+            point("#card-overview", 2026, 4)
+            before = page.evaluate("() => scrollY")
+            # Up: the chart is the foot of the page.
+            page.evaluate("() => scrollBy(0, -40)")
+            page.wait_for_function("(before) => scrollY !== before", arg=before)
+            page.wait_for_timeout(100)
+            said.append(_tip_says(page, "#card-overview"))
+        shots.pick(page, "Card", "Super Shredder")
+        page.locator("#card-overview .share-yname", has_text="0 / 192").first.wait_for(
+            timeout=30_000)
+        point("#card-overview", 2025, 4)
+        shots.chip(page, "View", "Co-occurrence")
+        shots.pick(page, "Card", "Thoughtseize")
+        shots.pick(page, "Second card (optional)", "Orcish Bowmasters")
+        page.locator("#card-cooccurrence .share-who", has_text="Together").first.wait_for(
+            timeout=30_000)
+        point("#card-cooccurrence", 2026, 4, 2)
+        shots.tab(page, "Archetypes")
+        shots.pick(page, "Archetype", "Grixis")
+        _share_shown(page, _quoted_years(("Grixis",), width))
+        point("#archetype-page", 2026, 4)
+    finally:
+        page.close()
+
+    tall = ("64%", "801 / 1,246 decks · 2026 Q4")
+    rest = [("0%", "0 / 986 decks · 2025 Q4"), ("Together 19%", "234 / 1,246 decks · 2026 Q4"),
+            ("5%", "62 / 1,246 decks · 2026 Q4")]
+    if width == "phone":
+        assert said == [tall, ("No event", "2023 Q2"), None, tall, None, *rest]
+    else:
+        assert said == [tall, ("No event", "2023 Q2"), *rest]
+
+
 def _bounded_pair() -> tuple[str, str, int]:
     """Two archetypes of the real record whose running count draws a ▽, as the picker
     names them, and how many: the pair of the most played archetypes with the most
@@ -2702,7 +2898,8 @@ def test_a_drawn_card_page_opens_with_its_head_and_carries_a_list_on_each_view(p
     # graph (it was a node-link graph with a list of ten beside it, and the same
     # archetypes again in a table under the adoption chart). The co-occurrence view
     # is its head, the Played with card and the adoption card, and draws no graph
-    # either (#436): nothing on the Cards tab does.
+    # either (#436): nothing on the Cards tab does. A card's head has two tiles
+    # since #447, as the chart prints every year's share.
     shots.tab(page, "Cards")
     shots.pick(page, "Card", CARD)
     _card_titled(page, "Adoption over time").wait_for(timeout=20_000)
@@ -2717,14 +2914,14 @@ def test_a_drawn_card_page_opens_with_its_head_and_carries_a_list_on_each_view(p
     drawn_beside = page.evaluate(_VIEW_GRAPHS, "card-cooccurrence")
 
     assert overview["order"] == [*_HEAD, "Usage", "Adoption over time"]
-    assert overview["tiles"] == 4 and _display_face(overview)
+    assert overview["tiles"] == 2 and _display_face(overview)
     # Brainstorm is in all three decks: its two archetypes are the table's two rows.
     assert overview["rows"] == [2]
     assert drawn == {"graphs": 0, "named": False}
     # A heading sorts it on the page the app serves: the script is on this card.
     assert by_name == [["Archetype", "ascending", "↑"]]
     assert cooccurrence["order"] == [*_HEAD, "Played with", "Adoption over time"]
-    assert cooccurrence["tiles"] == 4 and cooccurrence["rows"] == [15]
+    assert cooccurrence["tiles"] == 2 and cooccurrence["rows"] == [15]
     assert drawn_beside == {"graphs": 0, "named": False}
 
 
@@ -3301,7 +3498,7 @@ def _assert_in_view_on_the_faq(page, entry: str, address: str) -> None:
 # "How this is measured" link in that card's head names, or null where it has none.
 _MEASURED = "() => { const open = " + _OPEN_TAB + """;
     return [...open.querySelectorAll(
-        '.js-plotly-plot, .field, .finishes, .specialisation, .count-chart, .usage,'
+        '.field, .finishes, .specialisation, .count-chart, .usage,'
         + ' .played, .share-chart')]
       .filter(chart => chart.getBoundingClientRect().height > 0).map(chart => {
         const card = chart.closest('.insight-card');

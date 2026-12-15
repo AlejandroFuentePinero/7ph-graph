@@ -22,9 +22,7 @@ from graph7ph.app import (
     _words,
     faq_entries,
     _LEADERBOARD_ROWS,
-    _LEGEND_BELOW_HEIGHT,
     _draw_with_progress,
-    _adoption_figure,
     _adoption_cards,
     _archetype_steps,
     _archetype_timeline_caption,
@@ -50,7 +48,6 @@ from graph7ph.trends import (
     MIN_CAREER_MAJORS,
     MIN_RECENT_MAJORS,
     RACE_RECENCY_MONTHS,
-    AdoptionCell,
     ArchetypeTimelinePoint,
     RaceCell,
     Series,
@@ -903,19 +900,6 @@ def _caption_lines(caption: str | None) -> list[str]:
     return re.findall(r"<div class='caption'>(.*?)</div>", caption or "")
 
 
-def test_adoption_colours_each_card_by_entity_from_the_shared_palette():
-    # AC (§5): the cards on one adoption axis (subject first, then compares) each take
-    # a direct hue from the shared set in fixed order, the subject blue.
-    def one(count):
-        return Series(cells=[AdoptionCell(year=2024, count=count, share=count / 1000,
-                                          year_total=1000)])
-    fig = _adoption_figure([("Sol Ring", one(30)), ("Mana Crypt", one(20))])
-    by_name = {t.name: t for t in fig.data}
-
-    assert by_name["Sol Ring"].marker.line.color == palette.CATEGORICAL[0]
-    assert by_name["Mana Crypt"].marker.line.color == palette.CATEGORICAL[1]
-
-
 def test_a_chart_title_is_a_page_heading_not_plotly_font_inside_the_image():
     # AC (§6): a chart's title leaves the Plotly figure and becomes a page heading in
     # the app's own type, so a result reads as a heading on the page rather than font
@@ -926,14 +910,6 @@ def test_a_chart_title_is_a_page_heading_not_plotly_font_inside_the_image():
     assert "t-result-title" in heading
     assert "Pilot performance: Ada L" in heading
 
-    figures = [
-        _adoption_figure([("Sol Ring", Series(cells=[
-            AdoptionCell(year=2024, count=30, share=0.03, year_total=1000),
-        ]))]),
-    ]
-    for fig in figures:
-        assert not fig.layout.title.text  # no Plotly-font title baked into the image
-
 
 def test_a_chart_heading_escapes_a_subject_that_carries_markup():
     # The subject in a heading is a free-text display label, so an angle bracket in a
@@ -942,109 +918,6 @@ def test_a_chart_heading_escapes_a_subject_that_carries_markup():
     heading = _chart_heading("Card adoption over time: A<b>")
     assert "A<b>" not in heading
     assert "A&lt;b&gt;" in heading
-
-
-def test_chart_gridlines_and_axes_ride_the_design_tokens_not_a_stray_grey():
-    # AC (issue #112, §2/§6): the committed dark theme retires the theme-neutral
-    # greys. Gridlines take the hairline border token, axis/tick text the muted
-    # token, and the `#9ca3af` the theme-neutral era set the font to is gone. Read
-    # off the figure the chart actually draws, so a regression to a hardcoded grey
-    # trips this.
-    fig = _adoption_figure([("Sol Ring", Series(cells=[
-        AdoptionCell(year=year, count=30, share=0.03, year_total=1000)
-        for year in (2024, 2025)
-    ]))])
-
-    assert fig.layout.xaxis.gridcolor == theme.TOKENS["border"]
-    assert fig.layout.yaxis.gridcolor == theme.TOKENS["border"]
-    assert fig.layout.xaxis.linecolor == theme.TOKENS["text-mute"]
-    assert fig.layout.font.color == theme.TOKENS["text-mute"]
-    # The whole figure, serialised, must not carry the retired theme-neutral grey.
-    assert "#9ca3af" not in fig.to_json()
-
-
-def test_chart_chrome_is_set_in_the_app_face_not_plotly_default():
-    # AC (#85, criterion 1): "a written design direction exists ... every surface
-    # follows it". A figure that never names a font renders its axis titles, ticks,
-    # legend and hovers in Plotly's own `"Open Sans", verdana, arial` -- a stack
-    # nothing else on the page uses, so the charts read as embedded images rather than
-    # as part of the page. Asserted on every figure the app draws, since the styling
-    # they share is the only place this can be set once.
-    figures = [
-        _adoption_figure([("Sol Ring", Series(cells=[
-            AdoptionCell(year=2024, count=30, share=0.03, year_total=1000),
-        ]))]),
-    ]
-    for fig in figures:
-        assert fig.layout.font.family == theme.FONT_STACK
-        assert "verdana" not in fig.to_json().lower()
-
-
-def test_every_charts_hover_box_is_set_in_the_app_face_and_tokens():
-    # AC (#325): the box over a hovered point takes the app's body face and its
-    # surface, border and text tokens. Left unstated the chart library fills it with
-    # the colour of the trace under it, outlines and letters it in whichever of dark
-    # grey and white contrasts with that, and sets it in Arial whatever the figure's
-    # own font is. The running page holds the drawn box for the chart Meta opens on
-    # (`tests/test_explorer_page.py`); this holds what both charts ask for.
-    figures = [
-        _adoption_figure([("Sol Ring", Series(cells=[
-            AdoptionCell(year=2024, count=30, share=0.03, year_total=1000),
-        ]))]),
-    ]
-    for fig in figures:
-        box = fig.layout.hoverlabel
-        assert box.font.family == theme.FONT_STACK
-        assert box.font.color == theme.TOKENS["text"]
-        assert box.bgcolor == theme.TOKENS["surface"]
-        assert box.bordercolor == theme.TOKENS["border"]
-
-
-def test_a_wrapping_legend_costs_the_plot_no_width():
-    # AC (#85, criterion 12): "graph and charts fill their space from phone width to a
-    # wide monitor". Plotly's default legend sits to the right *inside the figure's
-    # width*, so at a phone's 390px the meta chart's fourteen archetype names took
-    # roughly half of it and crushed the lines into a strip. A figure has one layout
-    # and no media queries reach inside it, so the legend has to sit where it costs no
-    # width at any size: laid out horizontally, anchored below the plot.
-    def _adoption(*names):
-        return _adoption_figure([
-            (name, Series(cells=[
-                AdoptionCell(year=2024, count=30, share=0.03, year_total=1000),
-            ]))
-            for name in names
-        ])
-
-    fig = _adoption("Sol Ring", "Mana Crypt")
-    assert fig.layout.legend.orientation == "h"
-    assert fig.layout.legend.y < 0  # below the plot, not overlapping it
-    assert fig.layout.legend.yanchor == "top"
-    # And the figure is given the height that legend needs. Told to put the legend
-    # below without the room for it, Plotly lays it out past the figure's own
-    # bottom edge and clips the tail of the list -- which on the meta chart is an
-    # archetype the reader then cannot raise, since the legend is the control.
-    assert fig.layout.height == _LEGEND_BELOW_HEIGHT
-
-    # A chart Plotly draws no legend for (one series) keeps its natural height rather
-    # than holding that room open under the plot for a legend that never arrives.
-    assert _adoption("Sol Ring").layout.height is None
-
-
-def test_observation_markers_carry_a_surface_ring_over_a_thin_dashed_join():
-    # AC (§6): the ADR-0013 read is kept: a thin dashed line that only joins the
-    # points, hollow observation markers, and the markers gain a 2px surface ring
-    # so two that overlap do not muddy into each other. The ring is the surface
-    # colour filling the marker; the series colour is its 2px outline.
-    trace = _adoption_figure([("Sol Ring", Series(cells=[
-        AdoptionCell(year=2024, count=30, share=0.03, year_total=1000),
-    ]))]).data[0]
-
-    assert trace.line.dash == "dash"  # joins points, asserts no trend (ADR 0013)
-    assert trace.line.width == 1  # thin
-    assert trace.marker.symbol == "circle"
-    assert trace.marker.color == theme.TOKENS["surface"]  # the surface ring
-    assert trace.marker.line.width == 2  # a 2px outline in the series colour
-    assert trace.marker.line.color == palette.CATEGORICAL[0]
 
 
 def test_the_app_builds_end_to_end_over_a_real_artifact(tmp_path, snapshot_dir):
@@ -1063,6 +936,13 @@ def test_the_app_builds_end_to_end_over_a_real_artifact(tmp_path, snapshot_dir):
 
     import gradio as gr
     assert isinstance(demo, gr.Blocks)
+    # Adoption over time was the app's last Plotly figure until #447: every chart is
+    # the page's own markup, so no block is a plot.
+    assert not [b for b in demo.blocks.values() if isinstance(b, gr.Plot)]
+    # Each share chart says a column's value in the one box (`theme.SHARE_JS`): an
+    # archetype's, and a card's on both views.
+    assert sum(getattr(b, "js_on_load", None) == theme.SHARE_JS
+               for b in demo.blocks.values()) == 3
 
 
 class _RecordingButton:
