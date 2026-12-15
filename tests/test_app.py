@@ -25,7 +25,6 @@ from graph7ph.app import (
     _LANDSCAPE_HEIGHT,
     _LEADERBOARD_ROWS,
     _LEGEND_BELOW_HEIGHT,
-    _PLOT_LABELS,
     _draw_with_progress,
     _adoption_figure,
     _adoption_cards,
@@ -34,8 +33,6 @@ from graph7ph.app import (
     _archetype_timeline_caption,
     _archetype_timeline_figure,
     _chart_heading,
-    _embed,
-    _graph_captions,
     _IMPUTED_LEGEND,
     _confidence_size,
     _landscape_caption,
@@ -58,8 +55,6 @@ from graph7ph.app import (
 from graph7ph.query import (
     DECK_EXAMPLE_WINDOWS,
     Coverage,
-    Node,
-    Subgraph,
     pilot_catalogue,
 )
 from graph7ph.trends import (
@@ -180,9 +175,10 @@ def test_faq_tab_is_last_with_linked_boxes_for_each_headline_metric(tmp_path, sn
     # The three graph views joined the list in #142's review pass: each prints a rate
     # whose denominator appeared on no surface at all. The archetype timeline was already
     # covered at that point; it is listed here because nothing else pinned its name.
+    # The co-occurrence graph is the "Played with" table since #436.
     for metric in ("Meta share", "Metagame landscape", "Finishes",
                    "Head-to-head", "Adoption over time",
-                   "Player leaderboard", "Finishes over time", "Usage", "Co-occurrence",
+                   "Player leaderboard", "Finishes over time", "Usage", "Played with",
                    "Specialisation"):
         assert metric in body, metric
 
@@ -411,19 +407,6 @@ def test_only_the_head_to_head_keeps_a_draw_and_it_opens_shut(tmp_path, snapshot
     assert button.interactive is False
 
 
-def test_every_underlying_query_still_has_a_plot_heading():
-    # The views collapse but the queries do not: one Draw now fans out to several
-    # plots, each titled by the plot it draws rather than by the view it sits in.
-    # Every graph query the two-view shape still reaches (co-occurrence)
-    # must keep a heading label, so the "all queries preserved" AC cannot silently
-    # drop one. A pilot's archetypes are no graph since #419 (the Specialisation
-    # card states them), two pilots' events none since #422, and a card's usage
-    # none since #432 (the Usage card states it).
-    assert set(_PLOT_LABELS) == {
-        "card_cooccurrence",
-    }
-
-
 def test_cooccurrence_adoption_plots_both_cards_or_the_subject_alone():
     # AC (#126): the co-occurrence adoption trend plots both cards when a second is
     # chosen and the subject alone otherwise; the subject always leads (first trace),
@@ -433,36 +416,6 @@ def test_cooccurrence_adoption_plots_both_cards_or_the_subject_alone():
     assert _adoption_cards("sol-ring", "sol-ring") == ["sol-ring"]
     # No subject, no lines: a compare card never draws on its own.
     assert _adoption_cards("", "mana-crypt") == []
-
-
-def test_a_graph_caption_counts_what_the_picture_holds_and_reduces_to_the_singular():
-    # "How much came back" is said in the reader's terms since #329, the events or
-    # the cards drawn, not as a count of nodes. One of them is singular.
-    def said(view, values, *nodes):
-        (caption,) = _graph_captions(view, values, Subgraph(nodes=list(nodes), edges=[]))
-        return re.sub(r"<[^>]+>", "", caption)
-
-    values = {"cooccur_drop_lands": False}
-    seed = Node("card:a", "A", "Card", group="seed:a")
-    assert said("card_cooccurrence", values, seed, Node("card:x", "X", "Card", group="cooccur")) == (
-        "The 1 card most often beside it on the same board.")
-    assert said("card_cooccurrence", values, seed, Node("card:x", "X", "Card", group="cooccur"),
-                Node("card:y", "Y", "Card", group="cooccur")) == (
-        "The 2 cards most often beside it on the same board.")
-
-
-def test_a_name_in_a_graph_caption_is_escaped():
-    # A second card's name is free text from the source, on a surface the app builds
-    # as markup.
-    values = {"card": "a", "cooccur_card2": "b", "cooccur_top_n": 5,
-              "cooccur_drop_lands": False}
-    (caption,) = _graph_captions("card_cooccurrence", values, Subgraph(nodes=[
-        Node("card:a", "A", "Card", group="seed:a"),
-        Node("card:b", "B<b>", "Card", group="seed:b"),
-    ], edges=[]))
-
-    assert "B<b>" not in caption
-    assert "No deck runs it with B&lt;b&gt;." in caption
 
 
 # Eight events with a field of 66, each a major once its field is on record, and the
@@ -945,34 +898,6 @@ def test_a_state_message_reads_in_the_app_type_not_an_inline_styled_div():
     assert "A&lt;b&gt;" in escaped
 
 
-def test_the_too_large_state_refuses_in_one_line_through_the_shared_treatment():
-    # AC (#114): the too-large-to-draw state (`_refine_alert`) speaks in one short line
-    # in the app's voice through the shared on-theme treatment, not the old multi-
-    # paragraph inline-styled div with a <ul> of suggestions. It states the count, the
-    # kind flooding the view, and what to do (narrow the filters), and shares the
-    # state class so it reads the same as every other state. What to do is to narrow
-    # the filters and nothing more: since #328 a changed filter redraws by itself on
-    # every view that has one, so there is no Draw to send the reader back to.
-    from graph7ph.explore import RenderPlan
-    from graph7ph.app import _refine_alert
-
-    plan = RenderPlan(
-        render=False, node_count=1234, threshold=250,
-        by_kind={"Card": 900, "Deck": 334},
-    )
-    msg = _refine_alert(plan)
-
-    assert "t-state" in msg          # the same on-theme treatment as the other states
-    assert "font-family" not in msg  # not the retired inline-styled div
-    assert "<ul>" not in msg and "<li>" not in msg  # one line, not a bulleted paragraph
-    assert "<p>" not in msg          # no multi-paragraph body
-    assert "1,234" in msg            # the count, with a thousands separator
-    assert "cards" in msg            # names the kind flooding the view
-    assert "250" in msg              # the draw limit
-    assert "Narrow the filters" in msg  # says what to do
-    assert "Draw" not in msg         # and names no button: most views have none now
-
-
 def test_the_subject_is_stated_once_and_escaped():
     # AC (#132, §14): the subject is stated once for the whole result, above the cards,
     # never echoed in each plot title. The kind prefix reads in reader language and the
@@ -1364,25 +1289,6 @@ def test_a_draw_says_it_is_running_and_comes_back_even_when_the_query_fails():
     # The button comes back through `then`, not `success`: a query that raises must not
     # strand it disabled with no way back. `then` runs either way; `success` would not.
     assert after[0] == "then"
-
-
-def test_every_graph_plot_shares_one_responsive_frame():
-    # §12 / AC (#85, criterion 12): "graph and charts fill their space from phone width
-    # to a wide monitor, with no fixed 700/760px letterbox". Every graph plot shares one
-    # frame, so a dense graph and a sparse one read as one canvas across the tabs rather
-    # than each scaling to its own node count -- and that frame is a share of the
-    # viewport between a floor and a ceiling. Since #330 the frame is the stylesheet's:
-    # the graph sits beside a panel of the same height, so the size is set once on the
-    # two together and the embedded document carries none of its own.
-    frame = _embed("<html></html>")
-    assert "height" not in frame and "style=" not in frame
-
-    # The frame the design settled on (#330), written out and not rebuilt from the
-    # stylesheet's own constants: 78% of the window, so the panel that answers a
-    # click is on screen with the graph, which a frame 90% of the window tall under
-    # its own title was not. Never under 525px, where a dense graph would be
-    # squeezed, nor over 840px.
-    assert "height: clamp(525px, 78vh, 840px)" in theme.build_css()
 
 
 def test_the_header_names_the_app_and_says_how_fresh_the_data_is():
@@ -3630,6 +3536,26 @@ def test_the_usage_answer_reads_the_table_and_the_box_and_names_no_graph():
     assert "under its own class" in answer and "need not add up" in answer
 
 
+def test_the_played_with_answer_reads_the_table_and_names_no_graph():
+    # Issue #436: what a card is played with is a table, where it was a graph with
+    # a percentage on every link. The answer says what a row's five numbers are, that
+    # a deck runs a card in either board, what the list is ordered by and what
+    # "Cards to show" keeps, and for a pair what "without the pair" holds.
+    question, answer = next((q, a) for eid, _, q, a in _FAQ_ENTRIES
+                            if eid == "faq-cooccurrence")
+
+    assert question == 'What do the numbers on the "Played with" card mean?'
+    assert "graph" not in answer and "hub" not in answer and "same board" not in answer
+    for heading in ('"Decks with it"', '"Decks without it"', '"Share"', '"Difference"',
+                    '"Cards to show"', '"Filter out lands"', '"Decks without the pair"'):
+        assert heading in answer, heading
+    assert "main board or its side board" in answer
+    assert "ordered by the difference, largest first" in answer
+    assert "the first 5, 15 or 25 of that order" in answer
+    assert "the decks running only one of the two included" in answer
+    assert _HOW_MEASURED["Played with"] == "faq-cooccurrence"
+
+
 # The figures file of the 2026-11-04 bundle, as the build sealed it, copied here
 # rather than read from disk so the prose can be graded without the bundle present
 # (issue #265). It is the bundle PR #263 wrote the FAQ against, which is what makes
@@ -3770,6 +3696,7 @@ def test_no_corpus_figure_is_typed_into_the_faq_templates():
         "900",  # the band of a thousand resamples
         str(_LEADERBOARD_ROWS),  # the standings' display cut
         "92",  # the privacy note's contact handle
+        "15",  # "Cards to show"'s three choices, with 5 and 25
         "300", "1.7", "4.2",  # the deck example's worked case, 5th of 300 against 1st of 24
         *(str(months) for months in DECK_EXAMPLE_WINDOWS),  # the deck example's windows
     }

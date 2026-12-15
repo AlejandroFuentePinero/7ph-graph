@@ -8,15 +8,13 @@ exploration and analytics.
 
 ## What it does
 
-Pick a card's co-occurrence view, set filters, and see the result as an
-interactive graph. Click a node for its details.
 A pilot's own page is their finishes over time and what they specialise in, as
 charts and a table, and two pilots' head-to-head is their finishes at the events
 both entered, as one chart, over a running count of who finished ahead. A card's own
 page is the archetypes running it, as a table beside its broad classes, and its adoption over time.
-
-A result too large to read is neither drawn nor truncated: the app reports its
-node-kind distribution and asks you to narrow the query.
+Its co-occurrence view is a table of the cards played with it, or with two cards
+together: each one's share of the decks with them against its share of every other
+deck.
 
 ## Quickstart
 

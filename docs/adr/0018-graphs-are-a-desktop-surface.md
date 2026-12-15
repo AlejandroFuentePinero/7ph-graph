@@ -32,3 +32,8 @@ The design doc has the measurements, under "The subject, and a node in focus (#3
 ## Amended 2026-12-14 (#432): a card's overview draws no graph
 
 A card's usage graph is no longer drawn. #401 picked a table of archetypes beside a box of broad classes in its place and #432 built it, as #419 had done for a pilot's archetype affinity. So neither overview draws a graph, and on a phone both are read in full. With the pilots' head-to-head a chart since #422, the graphs that remain are a card's co-occurrence and the hidden gems, and this decision stands for them as written, but for one clause. Neither labels an edge, so the third regression (an edge's quantity solved up to the size of a name) and the #331 note on a quantity at rest and in focus apply to no graph, and the renderer no longer draws a quantity on an edge.
+
+## Amended 2026-12-15 (#436): the Cards tab draws no graph
+
+A card's co-occurrence is no longer drawn as a graph. #402 picked a table of the cards played with it, each stated as two shares (of the decks with the card, and of every other deck), and #436 built it. With the hidden gems gone since #437, no view in the app draws a graph, so this decision guards nothing that is drawn today. It stands as the ruling a future graph would start from: a graph view targets desktop width, and no mechanism that serves phone fit may regress desktop interaction. The renderer, its hosted library and the panel beside a graph were removed with the last graph.
+

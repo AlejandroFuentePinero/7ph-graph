@@ -16,15 +16,7 @@ from starlette.testclient import TestClient
 from graph7ph.app import build_app, launch_kwargs
 from graph7ph.build import build_graph
 from graph7ph.models import load_snapshot
-from graph7ph.query import Node, Subgraph
-from graph7ph.render import render_subgraph
-from graph7ph.serve import (
-    APP_KWARGS,
-    LABEL_FACE_URL,
-    VIS_CSS_URL,
-    VIS_JS_URL,
-    _CompressPageAndConfig,
-)
+from graph7ph.serve import APP_KWARGS, _CompressPageAndConfig
 
 # Big enough that a failure to compress is unambiguous, and repetitive in the way
 # a card catalogue is: the same list twice, far enough apart that only Brotli's
@@ -153,70 +145,6 @@ def test_a_client_that_cannot_take_brotli_still_gets_the_page(client):
 
     assert response.status_code == 200
     assert "content-encoding" not in response.headers
-
-
-@pytest.mark.parametrize(
-    ("url", "media_type", "marker"),
-    [(VIS_JS_URL, "javascript", b"vis-network"), (VIS_CSS_URL, "css", b".vis-network")],
-)
-def test_the_graph_library_is_served_by_the_app(client, url, media_type, marker):
-    """The widget's library comes from us, so nothing has to be inlined into a
-    result and no third party has to be reachable for the graph to draw."""
-    response = client.get(url)
-
-    assert response.status_code == 200
-    assert media_type in response.headers["content-type"]
-    assert marker in response.content
-
-
-@pytest.mark.parametrize("url", [VIS_JS_URL, VIS_CSS_URL])
-def test_the_library_is_cached_instead_of_refetched_on_every_explore(client, url):
-    """The whole point of serving it separately: the second Explore click reuses
-    the browser's copy. Safe to promise for a year because the URL carries a
-    digest of the bytes, so a different library is a different URL."""
-    cache = client.get(url).headers["cache-control"]
-
-    assert "immutable" in cache
-    assert "max-age=31536000" in cache
-
-
-def test_the_library_a_rendered_graph_asks_for_is_one_the_app_serves(client):
-    """The two halves are wired through the same constants, so this reads the URLs
-    back out of a real widget: a tag rewritten into a path the app does not answer
-    would leave the graph blank, which no test on either half alone would catch."""
-    doc = render_subgraph(Subgraph(nodes=[Node("deck:d1", "Grixis", "Deck")], edges=[]))
-    # Every URL the widget asks this app for; pyvis's own leftovers are either
-    # document-relative or absolute, so these are the two library tags.
-    asked_for = re.findall(r'(?:src|href)="(/[^"]+)"', doc)
-
-    assert len(asked_for) == 2  # the library and its stylesheet
-    for url in asked_for:
-        assert client.get(url).status_code == 200
-
-
-def test_the_face_a_graph_labels_in_is_served_by_the_app_and_cached(client):
-    """The graph is a document of its own, so the face the page carries in its
-    stylesheet does not reach it, and its labels were drawn in Arial (issue #330).
-    The document asks the app for the face instead: one download, kept for a year
-    under a digest of its bytes, as the library is. Read back out of a real widget,
-    so the address it names is one the app answers."""
-    doc = render_subgraph(Subgraph(nodes=[Node("deck:d1", "Grixis", "Deck")], edges=[]))
-
-    assert re.findall(r"url\((/[^)]+)\)", doc) == [LABEL_FACE_URL]
-    response = client.get(LABEL_FACE_URL)
-    assert response.status_code == 200
-    assert response.content[:4] == b"wOF2"
-    assert "immutable" in response.headers["cache-control"]
-
-
-@pytest.mark.parametrize("url", [VIS_JS_URL, VIS_CSS_URL])
-def test_the_first_download_of_the_library_is_compressed(client, url):
-    """The one download a visitor does pay for is compressed, by Gradio's own
-    middleware outside this one: its rule already covers a ``.js`` or ``.css``
-    path, so these are never compressed twice."""
-    response = client.get(url, headers={"Accept-Encoding": "br"})
-
-    assert response.headers["content-encoding"] == "br"
 
 
 def test_the_event_stream_is_never_compressed():

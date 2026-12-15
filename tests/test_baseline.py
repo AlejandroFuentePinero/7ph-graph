@@ -14,7 +14,7 @@ from graph7ph.baseline import (
     check,
     code_digest,
     compare,
-    subgraph_blob,
+    result_blob,
 )
 from graph7ph.build import build_graph, graph_counts
 from graph7ph.db import artifact_path, open_for_reading, rows
@@ -22,10 +22,12 @@ from graph7ph.models import load_snapshot
 from graph7ph.query import (
     CardCooccurrence,
     CardUsage,
+    Cooccurrence,
     Edge,
     Node,
     PilotAffinity,
     PilotNeighbourhood,
+    Partner,
     Subgraph,
     _ordinal,
     card_catalogue,
@@ -57,7 +59,7 @@ def _baseline(cases, subgraphs):
         "counts": {},
         "catalogues": {},
         "queries": {
-            case.name: {"spec": repr(case.spec), **subgraph_blob(subgraphs[case.name])}
+            case.name: {"spec": repr(case.spec), **result_blob(subgraphs[case.name])}
             for case in cases
         },
     }
@@ -169,20 +171,40 @@ def test_the_counts_read_back_from_an_artifact_match_the_build_that_wrote_it(
 
 def test_a_captured_subgraph_survives_a_round_trip_through_json():
     # The baseline is written to disk and read back before it grades anything, so
-    # a value that changes type on the way through (a `pin` tuple becomes a JSON
-    # list) would fail every case for a reason that is not a regression.
-    cases = [Case("cooc", CardUsage("x"))]
+    # a value that changes type on the way through (a tuple becomes a JSON list, as
+    # a co-occurrence's subject and rows do) would fail every case for a reason that
+    # is not a regression.
+    cases = [Case("usage", CardUsage("x")), Case("cooc", CardCooccurrence("x", "y"))]
     subgraph = Subgraph(
         nodes=[
-            Node("card:x", "X", "Card", weight=3, group="cooccur", shape="circle",
-                 pin=(300.0, -80.0), decks=6, total_decks=50),
+            Node("card:x", "X", "Card", weight=3, group="cooccur", decks=6, total_decks=50),
         ],
         edges=[Edge("card:x", "card:y", "40%", visible=True, decks=2,
                     total_decks=5, events=1)],
     )
-    captured = _baseline(cases, {"cooc": subgraph})
+    rows_ = (Partner("z", "Z", "Instants", 2, 2, 1, 3),)
+    captured = _baseline(cases, {"usage": subgraph,
+                                 "cooc": Cooccurrence(("x", "y"), 2, 3, rows_)})
 
     assert compare(captured, json.loads(json.dumps(captured)), cases) == []
+
+
+def test_a_co_occurrence_is_graded_on_its_subject_and_on_each_row_in_order():
+    # Issue #436: the co-occurrence query answers with rows, not a subgraph. Its
+    # subject's two sizes are compared as numbers, and its rows in order, since the
+    # order is the answer's.
+    cases = [Case("cooc", CardCooccurrence("x"))]
+    rows_ = (Partner("y", "Y", "Instants", 2, 2, 1, 3), Partner("z", "Z", "Lands", 1, 2, 0, 3))
+    before = Cooccurrence(("x",), 2, 3, rows_)
+    captured = _baseline(cases, {"cooc": before})
+
+    assert compare(captured, json.loads(json.dumps(captured)), cases) == []
+    resized = Cooccurrence(("x",), 2, 4, rows_)
+    assert compare(captured, _baseline(cases, {"cooc": resized}), cases) == [
+        "cooc.decks_without: baseline 3, now 4"]
+    turned = Cooccurrence(("x",), 2, 3, rows_[::-1])
+    diffs = compare(captured, _baseline(cases, {"cooc": turned}), cases)
+    assert len(diffs) == 2 and all(d.startswith("cooc.partners[") for d in diffs)
 
 
 def _checked_in_baseline() -> dict:

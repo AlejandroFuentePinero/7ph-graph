@@ -80,31 +80,9 @@ HEADER_ONE_ROW_PX = 1240
 COLUMN_PX = 1280
 
 
-# The frame every graph is drawn in, and the panel beside it (#330). The frame's
-# height is a share of the window between a floor and a ceiling, and the panel takes
-# the same height and scrolls inside it, so the graph and the answer to a click on
-# it are on screen together. It was 90vh up to 950px with the graph alone in it: on
-# a 900px window the frame was 810px tall and the answer sat at its far edge, in
-# view only with the page scrolled exactly into place.
-#
-# A graph is fitted by its height far more often than by its width, so on a 1440 by
-# 900 window a frame this tall and about two thirds as wide draws it no smaller
-# than the full-width one did (measured over every view, #330). The graph's share
-# of the width is `GRAPH_SHARE` to the panel's one: at two to one the widest
-# drawing, a card's usage, came out 13px narrower than it had been.
-#
-# Not so on a taller window. The page's column is capped (`COLUMN_PX`), so a 1920
-# by 1080 window gives the graph no more width than a 1440 one, where the old frame
-# grew with the window's height to 950px: a pilot's graph is drawn about 5% smaller
-# there than it was, and a wide one more. The ceiling is as high as leaves the
-# frame on screen under its card's title at that size.
-GRAPH_HEIGHT = 840
-GRAPH_MIN_HEIGHT = 525
-GRAPH_VIEWPORT_SHARE = "78vh"
-GRAPH_SHARE = 2.2
-# Under this width the two stack: the list first, then the graph (ADR 0018), at the
-# frame's floor.
-GRAPH_STACK_PX = 760
+# Under this width a chart and the panel beside it stack: the chart, then the panel
+# under it (a pilot's Finishes card, #411).
+PANEL_STACK_PX = 760
 
 
 @lru_cache(maxsize=1)
@@ -411,9 +389,9 @@ def build_css() -> str:
 
 /* The category tag above each question: what the answer is about, so the boxes read as
    grouped rather than as eight unrelated notes. Set as a quiet pill in the caption role,
-   tinted by the entity it names, and the tint is the graph's own hue for that kind
-   (render.py's `_KIND_ORDER`: Pilot slot 2, Card slot 3, Archetype slot 4), so a tag and
-   the nodes it describes agree on colour. The hue carries the tint only, never the label
+   tinted by the entity it names, and the tint is that kind's own hue
+   (`palette.KIND_COLOURS`: Pilot slot 2, Card slot 3, Archetype slot 4), as the
+   Community page's figures draw it. The hue carries the tint only, never the label
    text, which stays on `--text` and so keeps its contrast without depending on a hue
    validated for chart marks rather than for 11px type. */
 .faq-tag {{
@@ -694,15 +672,15 @@ a[data-opens]:hover {{ text-decoration: underline; }}
 }}
 /* A heading sorts its column: a button, so it is reached and pressed from the
    keyboard, set as the heading it is. The sorted column's says which way. A card's
-   Usage table (#432, below) sorts the same way. */
-:is(.standings, .usage-table) th button {{
+   Usage table (#432) and its Played with table (#436, below) sort the same way. */
+:is(.standings, .usage-table, .played-table) th button {{
   margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit;
   letter-spacing: inherit; text-transform: inherit; text-align: inherit;
   white-space: nowrap; cursor: pointer;
 }}
-:is(.standings, .usage-table) th button:hover {{ color: var(--text); }}
-:is(.standings, .usage-table) th[aria-sort="ascending"] button::after {{ content: " ↑"; }}
-:is(.standings, .usage-table) th[aria-sort="descending"] button::after {{ content: " ↓"; }}
+:is(.standings, .usage-table, .played-table) th button:hover {{ color: var(--text); }}
+:is(.standings, .usage-table, .played-table) th[aria-sort="ascending"] button::after {{ content: " ↑"; }}
+:is(.standings, .usage-table, .played-table) th[aria-sort="descending"] button::after {{ content: " ↓"; }}
 /* What the last four columns are counted over, said once over them, with a rule
    under it as wide as the four. */
 .standings tr.over > * {{ border-bottom: 0; padding-bottom: 0; }}
@@ -829,25 +807,8 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   .data-table .sub {{ display: block; font-size: 12px; color: var(--text-mute); }}
 }}
 
-/* A graph beside the panel that answers it (#330, `parts.beside_graph`): the graph
-   about two thirds, the panel the rest, at one height. The panel holds the colour key,
-   the facts of the clicked node and the page's list, parted by hairlines, and scrolls
-   inside its own height so the graph never moves off screen under a long list. */
-.graph-split {{
-  display: grid; grid-template-columns: minmax(0, {GRAPH_SHARE}fr) minmax(300px, 1fr);
-  height: clamp({GRAPH_MIN_HEIGHT}px, {GRAPH_VIEWPORT_SHARE}, {GRAPH_HEIGHT}px);
-  margin-top: 0.6rem;
-}}
-.graph-split > iframe {{ display: block; width: 100%; height: 100%; border: 0; }}
-.graph-panel {{ min-width: 0; overflow-y: auto; border-left: 1px solid var(--border); }}
-.graph-panel > section {{
-  padding: 0.85rem 0.6rem 0.85rem 1rem; border-bottom: 1px solid var(--border);
-}}
-.graph-panel > section:first-child {{ padding-top: 0.2rem; }}
-.graph-panel > section:last-child {{ border-bottom: 0; }}
-/* The graph's own document shows and hides the facts and the prompt by this
-   attribute, which a `display` of the app's own would otherwise outrank. */
-.graph-panel [hidden] {{ display: none; }}
+/* A panel beside a chart (a pilot's Finishes card, #411): what it is set in. The
+   eyebrow over a part of it, the colour key, and the facts of what is selected. */
 .panel-eyebrow {{
   margin: 0 0 0.5rem; font-size: 11px; font-weight: 600; letter-spacing: 0.06em;
   text-transform: uppercase; color: var(--text-mute);
@@ -862,14 +823,9 @@ a[data-opens]:hover {{ text-decoration: underline; }}
 .key-dot {{
   flex: 0 0 auto; display: inline-block; width: 10px; height: 10px; border-radius: 50%;
 }}
-/* A clicked node's facts: its kind beside its colour, its name in the display face,
-   then label and value rows, the labels set as a table's header is, a weight
-   lighter since they sit beside their values and not over a column of them. */
-.panel-prompt {{ margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-mute); }}
-.node-kind {{
-  display: flex; align-items: center; gap: 0.4rem; font-size: 11px; font-weight: 600;
-  letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim);
-}}
+/* The facts of what is selected: its name in the display face, then label and value
+   rows, the labels set as a table's header is, a weight lighter since they sit beside
+   their values and not over a column of them. */
 .node-name {{
   margin: 0.15rem 0 0.6rem; font-family: {DISPLAY_STACK}; font-size: 20px;
   font-weight: 600; line-height: 1.2; color: var(--text); overflow-wrap: anywhere;
@@ -888,61 +844,6 @@ a[data-opens]:hover {{ text-decoration: underline; }}
 }}
 /* What a mark beside one of the facts means, under the facts that carry it. */
 .facts-note {{ margin-top: 0.6rem; font-size: 12px; line-height: 1.45; color: var(--text-mute); }}
-.node-link {{ margin-top: 0.7rem; font-size: 14px; }}
-.node-link a {{ color: var(--accent-bright); text-decoration: none; }}
-.node-link a:hover {{ text-decoration: underline; }}
-/* The neighbours named under a node's facts. Each is a way to that node, so the
-   row answers the pointer as a list row does. */
-.node-facts .panel-eyebrow {{ margin-top: 0.9rem; }}
-.linked {{ list-style: none; margin: 0; padding: 0; font-size: 13px; }}
-/* Named through the panel, so the size is the list's: Gradio sets an item of any
-   list in an HTML block at the body size. */
-.graph-panel .linked li {{
-  display: flex; align-items: baseline; gap: 0.45rem; margin: 0 -0.3rem;
-  padding: 0.22rem 0.3rem; border-radius: 4px; cursor: pointer; list-style: none;
-  font-size: 13px; line-height: 1.4;
-}}
-.graph-panel .linked li:hover {{ background: {_rgba(TOKENS["border"], 0.45)}; }}
-.linked-name {{ flex: 1 1 auto; min-width: 0; color: var(--text); overflow-wrap: anywhere; }}
-.linked-note {{
-  color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap;
-}}
-.linked-more {{ margin-top: 0.3rem; font-size: 12px; color: var(--text-mute); }}
-/* The list, in the one table, set a step tighter for a column a third as wide. A
-   row that names a node selects it on a click, and the selected node's row is
-   marked, in a tint and not in the accent itself, which stays the links'. */
-.graph-panel .caption {{ font-size: 13px; margin: -0.2rem 0 0.5rem; }}
-.graph-panel .data-table {{ font-size: 13px; }}
-.graph-panel .data-table th, .graph-panel .data-table td {{ padding: 0.35rem 0.35rem; }}
-.graph-panel .data-table th:first-child, .graph-panel .data-table td:first-child {{
-  padding-left: 0;
-}}
-.graph-panel .data-table tr[data-node] {{ cursor: pointer; }}
-.graph-panel .data-table tr[data-node]:hover td {{ background: {_rgba(TOKENS["border"], 0.45)}; }}
-.graph-panel .data-table tr.picked td {{ background: {_rgba(TOKENS["accent"], 0.15)}; }}
-/* Either tint lightens the ground, and the mute a quiet figure is set in is 4.57:1
-   on the card, 4.03:1 on the hover and 3.76:1 on the selection. In a tinted row it
-   steps up to the dim, which is 6.4:1 or better on both. */
-.graph-panel .data-table tr[data-node]:hover td.quiet,
-.graph-panel .data-table tr.picked td.quiet {{ color: var(--text-dim); }}
-/* Stacked on a narrow screen, where the graph is not the readable thing (ADR 0018):
-   the list first, then the key over the graph and the clicked node's facts under
-   it, as close to the graph as they were when they lived inside its frame. The
-   panel's box is dropped so its three parts take their places round the graph. */
-@media (max-width: {GRAPH_STACK_PX}px) {{
-  .graph-split {{ display: flex; flex-direction: column; height: auto; }}
-  .graph-panel {{ display: contents; }}
-  .graph-panel > section {{ padding-left: 0; padding-right: 0; }}
-  .graph-panel > .panel-list {{
-    order: 1; padding-top: 0.2rem; border-bottom: 1px solid var(--border);
-  }}
-  .graph-panel > .panel-key {{ order: 2; padding-top: 0.85rem; }}
-  .graph-split > iframe {{ order: 3; height: {GRAPH_MIN_HEIGHT}px; flex: none; }}
-  .graph-panel > .panel-answer {{
-    order: 4; border-top: 1px solid var(--border); border-bottom: 0; padding-bottom: 0;
-  }}
-}}
-
 /* A pilot's Finishes card (#411): a dot an event beside the panel that answers a
    dot, the chart taking the room and the panel a set column. The chart is placed by
    what its markup states, as the standings' track is: the chart's `--n` events, a
@@ -1146,8 +1047,8 @@ a[data-opens]:hover {{ text-decoration: underline; }}
 .count-who.first {{ top: 6px; }}
 .count-who.second {{ bottom: 6px; }}
 
-/* On a narrow screen the panel goes under the chart, as a graph's does. */
-@media (max-width: {GRAPH_STACK_PX}px) {{
+/* On a narrow screen the panel goes under the chart. */
+@media (max-width: {PANEL_STACK_PX}px) {{
   .finishes {{ grid-template-columns: minmax(0, 1fr); gap: 1rem 0; }}
   .fin-panel {{
     border-left: 0; padding-left: 0; border-top: 1px solid var(--border);
@@ -1280,6 +1181,47 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   .usage-table th.num {{ width: 3.9rem; letter-spacing: 0.02em; }}
   .usage-table th.num:nth-child(3) {{ width: 5.6rem; }}
   .usage-table th.num:nth-child(5) {{ width: 3.5rem; }}
+}}
+
+/* A card's Played with card (#436): a table of the cards the decks running it also
+   run. Each count's column is as wide as its two-line heading, each share's and the
+   difference's a step narrower, and the last column draws the row's two shares on
+   one track from 0 to 100%, under the scale its heading writes: the share with the
+   subject in the chart blue over the share without in the muted ink. Each count's
+   heading wears a swatch of its bar's colour. On a phone the counts and the bars go
+   (`.wide-only`), the count is a line under the name (`.sub`), and each share is
+   headed for its side ("With it", "Without it"). */
+.played .caption {{ margin-bottom: 0.2rem; }}
+.played-table {{ margin-top: 0.7rem; }}
+.played-table :is(th, td):first-child {{ padding-left: 0; }}
+.played-table th.num {{ width: 5.2rem; }}
+.played-table th.num.wide-only {{ width: 9.2rem; }}
+.played-table th.wide-only button {{ white-space: normal; }}
+.played-table .bar {{ width: 26%; padding-right: 0; vertical-align: middle; }}
+.played-table .scale {{
+  display: flex; justify-content: space-between; font-weight: 400; letter-spacing: 0;
+  font-variant-numeric: tabular-nums; color: inherit;
+}}
+.played-table .scale span {{ color: inherit; }}
+.both-bars {{
+  display: grid; gap: 2px; padding: 2px 0; border-radius: 2px; background: var(--surface-2);
+}}
+.both-bars i {{
+  display: block; height: 7px; width: calc(var(--w) * 100%); min-width: 2px;
+  border-radius: 2px; background: {FIGURE_BLUE};
+}}
+.both-bars i.without, .played-table .swatch.without {{ background: var(--text-mute); }}
+.played-table .swatch {{
+  display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 0.35rem;
+  background: {FIGURE_BLUE};
+}}
+.played-table .short {{ display: none; }}
+@media (max-width: 640px) {{
+  .played-table .long {{ display: none; }}
+  .played-table .short {{ display: inline; }}
+  .played-table th.num {{ width: 4.3rem; letter-spacing: 0; white-space: normal; }}
+  .played-table th.num:nth-child(6) {{ width: 5.4rem; }}
+  .played-table th button {{ text-align: right; white-space: normal; }}
 }}
 
 /* The results stack wraps a view's insight cards and is toggled as a whole: hidden

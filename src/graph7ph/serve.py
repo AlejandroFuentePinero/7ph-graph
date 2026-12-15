@@ -29,24 +29,16 @@ in the same pass, because the template has none (issue #341).
 The event stream deliberately stays out. It is a chunked ``text/event-stream``,
 and compressing it risks buffering the incremental updates it exists to deliver,
 which is the very failure this was meant to make less likely.
-
-The other heavy download is the vis.js library the graph widget draws with. It
-rides that same uncompressible stream, so the only lever is to stop sending it:
-it is served here as an ordinary asset instead, once, and cached (issue #97).
 """
 
-import hashlib
 import re
-from pathlib import Path
 
-import pyvis
 from gradio.brotli_middleware import BrotliMiddleware
 from starlette.datastructures import MutableHeaders
 from starlette.middleware import Middleware
-from starlette.responses import FileResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from graph7ph.theme import FONT_DIR, FONTS, ground_style, preview_tags, title_tag
+from graph7ph.theme import ground_style, preview_tags, title_tag
 
 # The page shell and the config. Every other endpoint is either small or already
 # covered by Gradio's own middleware.
@@ -61,62 +53,6 @@ class _CompressPageAndConfig(BrotliMiddleware):
         # this middleware and Gradio's own never both claim a response: this one
         # takes the two endpoints, Gradio's keeps the static assets it handles.
         return scope.get("path", "") in _COMPRESSIBLE_PATHS
-
-
-# pyvis ships the library it would otherwise inline, so hosting it ourselves adds
-# no vendored copy and no third party to be reachable at runtime. The version is
-# the one pyvis 0.3.2 inlines (pinned in uv.lock); a bump that renamed
-# this directory would fail loudly here at import rather than serve a 404.
-_VIS = Path(pyvis.__file__).parent / "lib" / "vis-9.1.2"
-
-# A visitor may hold a cached copy for a year, which is only safe because the URL
-# carries a digest of the bytes: a different library is a different URL, so there
-# is no stale copy to invalidate.
-_CACHE_FOREVER = {"Cache-Control": "public, max-age=31536000, immutable"}
-
-# Under ``/static`` since #97, when the Space rendered on the server and the routing
-# layer in front of the app passed on only the paths opening with one of Gradio's
-# own routes. Nothing renders on the server now (ADR 0029), so the prefix is no
-# longer needed. It stays because moving it would buy nothing: the path below it is
-# ours alone, so nothing of Gradio's own ``/static`` tree is shadowed.
-_ASSET_ROOT = "/static/graph7ph"
-
-_ASSETS: dict[str, Path] = {}
-"""The files we serve ourselves, by the URL each is served at."""
-
-
-def _serve_asset(path: Path) -> str:
-    """Add a file to what we serve, answering with the URL it is served at: a
-    digest of its bytes, so a different file cannot reuse a cached copy of this
-    one."""
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
-    url = f"{_ASSET_ROOT}/{digest}/{path.name}"
-    _ASSETS[url] = path
-    return url
-
-
-VIS_JS_URL = _serve_asset(_VIS / "vis-network.min.js")
-VIS_CSS_URL = _serve_asset(_VIS / "vis-network.css")
-
-# The face a graph's labels are drawn in (issue #330). The graph is a document of
-# its own, which the face embedded in the page's stylesheet does not reach, and
-# embedding it again in every graph drawn would put 47 KB on the stream that cannot
-# be compressed or cached. So the graph asks for it here, once.
-LABEL_FACE_URL = _serve_asset(FONT_DIR / FONTS["body"]["file"])
-
-
-class _ServeAssets:
-    """Answer the asset URLs from disk, and pass everything else to Gradio."""
-
-    def __init__(self, app: ASGIApp) -> None:
-        self.app = app
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        path = _ASSETS.get(scope["path"]) if scope["type"] == "http" else None
-        if path is None:
-            await self.app(scope, receive, send)
-            return
-        await FileResponse(path, headers=_CACHE_FOREVER)(scope, receive, send)
 
 
 # A preview tag as Gradio's page template writes them: a ``<meta>`` whose property
@@ -216,16 +152,11 @@ class _WriteOwnShell:
 # Quality 4 is Gradio's own choice for the same middleware: most of the ratio for
 # a fraction of the CPU, which is what a free CPU-only Space has to spend.
 #
-# The assets are not compressed here: Gradio installs its own Brotli middleware
-# outside this one and its rule already covers a ``.js`` or ``.css`` path, so a
-# first download arrives compressed without a second pass over the same bytes.
-#
 # The title and preview card are written inside the compression, so what is
 # compressed is the page as corrected.
 APP_KWARGS = {
     "middleware": [
         Middleware(_CompressPageAndConfig, quality=4),
-        Middleware(_ServeAssets),
         Middleware(_WriteOwnShell),
     ]
 }

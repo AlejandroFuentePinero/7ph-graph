@@ -1,16 +1,16 @@
 """The query spine: a library of parameterized queries over the built graph.
 
-Each query function turns its parameters into Cypher and returns a Subgraph the
-renderer can draw. The derived relationships ADR 0002 keeps out of the stored
+Each query function turns its parameters into Cypher and returns its answer: a
+Subgraph of nodes and edges, or for a card's co-occurrence its rows
+(:class:`Cooccurrence`). The derived relationships ADR 0002 keeps out of the stored
 model (card usage and co-occurrence, pilot affinity) live here as
 query functions instead. A ``QuerySpec`` names one query
 and its parameters, and ``run_query`` is the single seam that maps a spec to its
 function, so v1's controls and v2's RAG agent drive the same layer.
 
 Node ids are namespaced by kind (``pilot:``/``deck:``/``card:``/``arch:``/
-``macro:``/``event:``/``placement:``, plus ``both:`` for the two-card
-co-occurrence intersection hub) so nodes of different kinds can never collide on
-a shared string.
+``macro:``/``event:``/``placement:``) so nodes of different kinds can never collide
+on a shared string.
 """
 
 from dataclasses import dataclass
@@ -25,9 +25,7 @@ from graph7ph import numfmt
 from graph7ph.db import rows
 from graph7ph.trends import _cut_only_events, _event_dates, _months_before
 
-Kind = Literal[
-    "Pilot", "Deck", "Card", "Archetype", "Macro", "Event", "Placement", "Intersection"
-]
+Kind = Literal["Pilot", "Deck", "Card", "Archetype", "Macro", "Event", "Placement"]
 
 
 @dataclass(frozen=True)
@@ -39,23 +37,13 @@ class Node:
     # broad class at (:func:`pilot_affinity_subgraph`). No drawing reads it since
     # issue #419.
     weight: int | None = None
-    # An optional grouping the renderer colours by instead of kind, used to tint
-    # a head-to-head by player. ``None`` falls back to the kind colour.
+    # An optional grouping: which player of a head-to-head a node belongs to.
     group: str | None = None
-    # An optional vis.js node shape override. ``None`` is the default dot (label
-    # beside it); ``"circle"`` draws the label inside the node.
-    shape: str | None = None
-    # An optional fixed ``(x, y)`` position. ``None`` lets the physics layout place
-    # the node; set, it pins the node there (physics off) for a deterministic
-    # layout, used to separate the two co-occurrence seeds and centre their
-    # shared cards.
-    pin: tuple[float, float] | None = None
     # The analytic values behind the node, kept as numbers rather than folded
-    # into the label: how many decks it counts (an intersection's
-    # size, a card's play-rate), and the base that count is a share of where it is
-    # one. The renderer ignores them; a label is for display, these are for a consumer
-    # that wants the value, so v2's tool layer need not re-derive what was computed
-    # here (issue #12).
+    # into the label: how many decks it counts (a card's play-rate), and the base
+    # that count is a share of where it is one. A label is for display, these are
+    # for a consumer that wants the value, so v2's tool layer need not re-derive
+    # what was computed here (issue #12).
     decks: int | None = None
     total_decks: int | None = None
 
@@ -65,8 +53,9 @@ class Edge:
     source: str
     target: str
     label: str
-    # By default the label is a hover tooltip; ``True`` draws it on the edge, used
-    # where the edge carries the readable name (the node itself shows a number).
+    # Whether the label was drawn on the edge rather than on a hover. No graph is
+    # drawn since #436; the baseline records the mark on every edge, so it stays
+    # until a ticket moves the baseline.
     visible: bool = False
     # The analytic values behind the edge, kept as numbers rather than folded
     # into the label: how many decks it counts (shared by two cards, or running
@@ -111,13 +100,12 @@ class CardUsage:
 @dataclass(frozen=True)
 class CardCooccurrence:
     canon: str
-    # An optional second seed card; empty or unset leaves the single card's
-    # neighbourhood, set turns it into a two-card shared-package view.
+    # An optional second card; empty or unset leaves the one card, set makes the
+    # subject the decks running both.
     canon2: str | None = None
-    # How many partners to keep per seed: the top ``top_n`` cards by co-occurrence
-    # rate, so a popular seed refines to its strongest packages instead of flooding.
+    # How many cards to keep: the first ``top_n`` in the order listed.
     top_n: int = 15
-    # Exclude land cards, which co-occur with nearly everything and read as noise.
+    # Leave the lands out, before the first ``top_n`` are kept.
     drop_lands: bool = False
 
 
@@ -400,43 +388,6 @@ def _no_lands(alias: str, drop_lands: bool) -> str:
     return f" AND {alias}.type <> '{_LAND_TYPE}'" if drop_lands else ""
 
 
-def _cooccurrence_partners(
-    conn: ladybug.Connection, canon: str, top_n: int, drop_lands: bool = False
-) -> list[tuple[str, str, int]]:
-    """A card's top ``top_n`` same-board co-occurrence partners, strongest first:
-    ``[(canon, name, shared), ...]``.
-
-    ``shared`` is the count of decks where the partner sits in the same board as
-    the seed. Only same-board pairings count: a card in the main and another in
-    the side of the same deck are not a functional pairing. The seed's deck count
-    is constant across partners, so ranking by ``shared`` ranks by co-occurrence
-    rate; the cut is pushed into Cypher rather than sorting every partner in
-    Python. ``drop_lands`` excludes land partners.
-    """
-    res = conn.execute(
-        f"""MATCH (card:Card {{canon: $canon}})<-[a:CONTAINS]-(d:Deck)-[b:CONTAINS]->(other:Card)
-           WHERE other.canon <> card.canon AND a.board = b.board{_no_lands("other", drop_lands)}
-           WITH other, count(DISTINCT d) AS shared
-           RETURN other.canon, other.name, shared
-           ORDER BY shared DESC, other.name, other.canon
-           LIMIT $topN""",
-        {"canon": canon, "topN": top_n},
-    )
-    return [(o_canon, o_name, shared) for o_canon, o_name, shared in rows(res)]
-
-
-def _card_and_deck_count(
-    conn: ladybug.Connection, canon: str
-) -> tuple[str, int] | None:
-    """``(name, deck_count)`` for a card, or ``None`` when no such card exists."""
-    return next(rows(conn.execute(
-        """MATCH (card:Card {canon: $canon})
-           OPTIONAL MATCH (card)<-[:CONTAINS]-(d:Deck)
-           RETURN card.name, count(DISTINCT d)""",
-        {"canon": canon},
-    )), None)
-
-
 def _pct_label(shared: int, total: int) -> str:
     """A co-occurrence rate as a label, written as every share is (issue #399)."""
     return numfmt.share(shared / total if total else 0)
@@ -464,164 +415,111 @@ def _plays_edge(source: str, target: str, events: int) -> Edge:
     return Edge(source, target, f"PLAYS:{events}", events=events)
 
 
-# The two-seed layout, in vis.js units. The two seeds and the intersection hub
-# anchor on the left (the seeds stacked, the hub between them and the cards); the
-# shared cards line up in a column on the right, ordered by double rate. Pinning
-# everything and hanging each card off the single hub keeps the graph readable
-# where a physics cloud overlaps into a ball. ``_SEED_X``/``_SEED_DY`` place the
-# seeds, ``_HUB_X`` the hub, ``_CARD_X`` the column, ``_COL_GAP`` the row height.
-_SEED_X, _SEED_DY = 800.0, 150.0
-_HUB_X = 350.0
-_CARD_X = 300.0
-_COL_GAP = 80.0
+@dataclass(frozen=True)
+class Partner:
+    """A card beside the subject of a co-occurrence (issue #436): the decks of the
+    subject running it, of how many, and every other deck on record running it, of
+    how many. A deck runs a card when it holds it in either board."""
+
+    canon: str
+    name: str
+    type: str
+    decks_with: int
+    of_with: int
+    decks_without: int
+    of_without: int
+
+    @property
+    def share_with(self) -> float:
+        return self.decks_with / self.of_with
+
+    @property
+    def share_without(self) -> float:
+        return self.decks_without / self.of_without if self.of_without else 0.0
+
+    @property
+    def difference(self) -> Decimal:
+        """The first share less the second as the two are written, in points: what
+        the list is ordered by, so the column reads in order where the unrounded gap
+        would not."""
+        return numfmt.percent(self.share_with) - numfmt.percent(self.share_without)
+
+    @property
+    def difference_label(self) -> str:
+        """The difference as :func:`numfmt.share_change` writes it."""
+        return numfmt.share_change(self.share_with, self.share_without)
 
 
-def _shared_deck_cooccurrence(
-    conn: ladybug.Connection, canon_a: str, canon_b: str, top_n: int, drop_lands: bool = False
-) -> tuple[int, list[tuple[str, str, int]]]:
-    """The double co-occurrence: decks that run both seeds, and the ``top_n`` cards
-    those decks most often also run.
+@dataclass(frozen=True)
+class Cooccurrence:
+    """What the decks running a card, or two, also run (issue #436).
 
-    Returns ``(both_decks, [(canon, name, shared), ...])`` where ``both_decks`` is
-    the count of decks running both seeds (the denominator) and ``shared`` is the
-    count of those decks that also run the card, strongest first. A deck runs a
-    card when it appears in either board, so this is deck-level membership rather
-    than the same-board pairing the single-seed view uses. ``drop_lands`` excludes
-    lands (before the cut, so the cut keeps ``top_n`` non-lands), which co-occur
-    with nearly everything and mostly read as noise.
-    """
-    both = next(rows(conn.execute(
-        """MATCH (a:Card {canon: $a})<-[:CONTAINS]-(d:Deck)-[:CONTAINS]->(b:Card {canon: $b})
-           RETURN count(DISTINCT d)""",
-        {"a": canon_a, "b": canon_b},
-    )))[0]
-    if not both:
-        return 0, []
-    res = conn.execute(
-        f"""MATCH (a:Card {{canon: $a}})<-[:CONTAINS]-(d:Deck)-[:CONTAINS]->(b:Card {{canon: $b}})
-            MATCH (d)-[:CONTAINS]->(p:Card)
-            WHERE p.canon <> $a AND p.canon <> $b{_no_lands("p", drop_lands)}
-            WITH p, count(DISTINCT d) AS shared
-            RETURN p.canon, p.name, shared
-            ORDER BY shared DESC, p.name, p.canon
-            LIMIT $topN""",
-        {"a": canon_a, "b": canon_b, "topN": top_n},
-    )
-    return both, [(c, n, s) for c, n, s in rows(res)]
+    ``cards`` is the subject, one canon or two. ``decks_with`` is the decks running
+    it (both cards, for two) and ``decks_without`` every other deck on record. Each
+    of ``partners`` is a card at least one of the subject's decks runs, the subject's
+    own cards left out."""
+
+    cards: tuple[str, ...]
+    decks_with: int
+    decks_without: int
+    partners: tuple[Partner, ...]
 
 
-def card_cooccurrence_subgraph(
+def card_cooccurrence(
     conn: ladybug.Connection,
     canon: str,
     canon2: str | None = None,
     top_n: int = 15,
     drop_lands: bool = False,
-) -> Subgraph:
-    """One card's top co-occurrence partners, or two cards' shared cards.
+) -> Cooccurrence:
+    """The cards the decks running ``canon`` also run, or the decks running both
+    ``canon`` and ``canon2``, against every other deck on record (issue #436).
 
-    Surfaces card packages (user story 15). With one seed the hub is the card and
-    each edge is labelled with the co-occurrence rate, the percent of the seed's
-    own decks where the partner sits in the *same board* as the seed. The two
-    terms are scoped differently on purpose: the numerator counts same-board
-    pairings (``_cooccurrence_partners``) while the denominator counts the seed's
-    decks across both boards (``_card_and_deck_count``), so a deck running both
-    cards in opposite boards still counts in the denominator but not in the
-    numerator, and the rate reads below deck-level membership. That is the
-    deliberate scoping ``_cooccurrence_partners`` argues for (a card in the main
-    and another in the side are not a functional pairing) rather than a mismatch
-    to repair: 2899 of the 6000 edges drawn over the 400 seeds the audit swept
-    differ from the deck-level reading, 425 of them by 25 percentage points or
-    more, and moving the numerator to deck level was measured at those same 2899
-    relabelled edges plus a different top-15 node set for 391 of 400 seeds. The
-    number therefore stands and this sentence is what moved. The top ``top_n``
-    partners by that rate are kept, so a popular seed refines to its strongest
-    packages rather than flooding the view with every card it ever shared a deck
-    with.
+    For each card: how many of the subject's decks run it, and how many of the other
+    decks do. A deck runs a card when it holds it in either board, for one card as
+    for two (the owner's ruling of 2026-12-15), so both shares are deck-level
+    figures and read against each other. A card none of the subject's decks runs is
+    not listed.
 
-    With a second seed the view answers "what do these two cards share": it keeps
-    the top ``top_n`` cards by the *double* co-occurrence rate, the percent of the
-    decks running both seeds that also run the card. An intersection hub node
-    ("Both", labelled with that shared-deck count) anchors the graph: each seed
-    links to the hub with the fraction of its decks in the intersection, and every
-    shared card hangs off the hub with one edge (its double rate). That single hub
-    keeps the edges informative instead of a redundant fan to both seeds, lines
-    the shared cards up in a readable column, and generalises to the three-plus
-    card intersections a future agent will drive. Each seed carries its own colour
-    group and all shared cards share one, so they read apart at a glance.
+    Listed by the difference of the two shares as written (:attr:`Partner.
+    difference`), largest first, then the more decks with the subject, then
+    the name: the cards a subject's decks run far more than the rest of the record
+    lead, and the staples every deck runs fall away. ``drop_lands`` leaves the lands
+    out, and then the first ``top_n`` are kept.
 
-    ``drop_lands`` excludes land cards from the results (both views): lands run in
-    nearly every deck, so they co-occur with everything and mostly read as noise;
-    dropping them surfaces the ``top_n`` non-land packages instead.
+    The same card twice, or a second card not on record, is the one card. A first
+    card not on record, or a subject no deck runs, has no partners.
     """
-    seed_a = _card_and_deck_count(conn, canon)
-    if seed_a is None:
-        return Subgraph(nodes=[], edges=[])
-    name_a, decks_a = seed_a
+    cards, params = (canon,), {"a": canon}
+    subject = "MATCH (:Card {canon: $a})<-[:CONTAINS]-(d:Deck)"
+    if canon2 and canon2 != canon and _on_record(conn, canon2):
+        cards, params = (canon, canon2), {"a": canon, "b": canon2}
+        subject += "-[:CONTAINS]->(:Card {canon: $b})"
+    total = next(rows(conn.execute("MATCH (d:Deck) RETURN count(d)")))[0]
+    with_it = next(rows(conn.execute(f"{subject} RETURN count(DISTINCT d)", params)))[0]
+    if not with_it:
+        return Cooccurrence(cards, 0, total, ())
+    found = conn.execute(
+        f"""{subject}
+            MATCH (d)-[:CONTAINS]->(o:Card)
+            WHERE NOT o.canon IN $cards{_no_lands("o", drop_lands)}
+            WITH o, count(DISTINCT d) AS shared
+            MATCH (o)<-[:CONTAINS]-(e:Deck)
+            RETURN o.canon, o.name, o.type, shared, count(DISTINCT e)""",
+        {**params, "cards": list(cards)},
+    )
+    partners = sorted(
+        (Partner(o_canon, name, card_type, shared, with_it, decks - shared, total - with_it)
+         for o_canon, name, card_type, shared, decks in rows(found)),
+        key=lambda p: (-p.difference, -p.decks_with, p.name, p.canon))
+    return Cooccurrence(cards, with_it, total - with_it, tuple(partners[:top_n]))
 
-    # A second seed only when a distinct, existing card is chosen; the same card
-    # twice, or a missing one, collapses to the single-seed view.
-    seed_b = _card_and_deck_count(conn, canon2) if canon2 and canon2 != canon else None
 
-    cid_a = f"card:{canon}"
-    if seed_b is None:
-        nodes = {cid_a: Node(cid_a, name_a, "Card", group=f"seed:{canon}")}
-        edges: list[Edge] = []
-        for o_canon, o_name, shared in _cooccurrence_partners(conn, canon, top_n, drop_lands):
-            oid = f"card:{o_canon}"
-            nodes[oid] = Node(oid, o_name, "Card", group="cooccur")
-            edges.append(_rate_edge(cid_a, oid, shared, decks_a))
-        return Subgraph(nodes=list(nodes.values()), edges=edges)
-
-    name_b, decks_b = seed_b
-    cid_b = f"card:{canon2}"
-    both, shared = _shared_deck_cooccurrence(conn, canon, canon2, top_n, drop_lands)
-
-    # When the two cards never share a deck there is nothing to anchor: show them
-    # as two disconnected seeds rather than an empty "Both · 0 decks" hub.
-    if not both:
-        return Subgraph(
-            nodes=[
-                Node(cid_a, name_a, "Card", group=f"seed:{canon}"),
-                Node(cid_b, name_b, "Card", group=f"seed:{canon2}"),
-            ],
-            edges=[],
-        )
-
-    # The intersection hub is the "decks running both seeds" node that justifies a
-    # graph: each seed links to it (the fraction of that seed's decks that fall in
-    # the intersection) and every shared card hangs off it with one edge (its
-    # double rate), so edges carry information instead of a redundant double fan.
-    # The deck count on the hub is the denominator every hub-to-card edge is read
-    # against, true of 9780 of 9780 measured hub edges. The two seed edges are the
-    # exception: each is read against that seed's own deck count, which differs
-    # from the hub count on 1299 of 1312 measured seed edges and is rendered on no
-    # surface, so a reader applying the hub's number to a seed edge reads it wrong.
-    # Deliberately a synthetic count node, not a real macro/archetype: the decks
-    # running a given pair span many macros with no dominant one (e.g. Blood Moon +
-    # Price of Progress split aggro 48% / tempo 26% / control 12% / ...), so a real
-    # higher-level anchor misrepresents the mix. This was tried and reverted.
-    hub_id = f"both:{canon}|{canon2}"
-    nodes = {
-        cid_a: Node(cid_a, name_a, "Card", group=f"seed:{canon}", pin=(-_SEED_X, _SEED_DY)),
-        cid_b: Node(cid_b, name_b, "Card", group=f"seed:{canon2}", pin=(-_SEED_X, -_SEED_DY)),
-        hub_id: Node(
-            hub_id, f"Both · {both} decks", "Intersection",
-            shape="circle", pin=(-_HUB_X, 0.0), decks=both,
-        ),
-    }
-    edges = [
-        _rate_edge(cid_a, hub_id, both, decks_a),
-        _rate_edge(cid_b, hub_id, both, decks_b),
-    ]
-    # Shared cards in a centred column (strongest at the top) so they line up and
-    # stay readable, each with a single edge from the hub.
-    for i, (o_canon, o_name, cnt) in enumerate(shared):
-        oid = f"card:{o_canon}"
-        y = (i - (len(shared) - 1) / 2) * _COL_GAP
-        nodes[oid] = Node(oid, o_name, "Card", group="cooccur", pin=(_CARD_X, y))
-        edges.append(_rate_edge(hub_id, oid, cnt, both))
-
-    return Subgraph(nodes=list(nodes.values()), edges=edges)
+def _on_record(conn: ladybug.Connection, canon: str) -> bool:
+    """Whether ``canon`` is a card on record: a second card that is not is no pair,
+    and the view is the first card's alone."""
+    return bool(next(rows(conn.execute(
+        "MATCH (c:Card {canon: $canon}) RETURN count(c)", {"canon": canon})))[0])
 
 
 def pilot_affinity_subgraph(conn: ladybug.Connection, pilot: str) -> Subgraph:
@@ -1001,8 +899,9 @@ def deck_points(conn: ladybug.Connection) -> dict[str, int]:
     return points
 
 
-def run_query(conn: ladybug.Connection, spec: QuerySpec) -> Subgraph:
-    """Map a query spec to its query function and return the resulting subgraph.
+def run_query(conn: ladybug.Connection, spec: QuerySpec) -> Subgraph | Cooccurrence:
+    """Map a query spec to its query function and return its answer: a subgraph,
+    or for a card's co-occurrence its rows (:class:`Cooccurrence`).
 
     The single entry point over the query-function library: the v1 controls and
     the future v2 RAG agent both drive the graph through here. A new query means
@@ -1015,7 +914,7 @@ def run_query(conn: ladybug.Connection, spec: QuerySpec) -> Subgraph:
         case CardUsage(canon, board):
             return card_usage_subgraph(conn, canon, board)
         case CardCooccurrence(canon, canon2, top_n, drop_lands):
-            return card_cooccurrence_subgraph(conn, canon, canon2, top_n, drop_lands)
+            return card_cooccurrence(conn, canon, canon2, top_n, drop_lands)
         case PilotAffinity(pilot):
             return pilot_affinity_subgraph(conn, pilot)
         case _:

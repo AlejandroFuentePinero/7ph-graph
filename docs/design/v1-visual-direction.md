@@ -441,7 +441,8 @@ shared palette, the app's body face. See "The Community page" below._
 - **Grouped views** (head-to-head, co-occurrence): tint by group using slots
   1–3, the trio that stays distinct under adjacency. _Amended 2026-12-14 (#422):
   co-occurrence is the one grouped view drawn. The head-to-head's two pilots keep
-  slots 1 and 2 as their hues on its chart and its head._
+  slots 1 and 2 as their hues on its chart and its head._ _Amended 2026-12-15
+  (#436): no view draws a graph, so none is grouped._
 - **Edges**: hairline on `--text-dim`; tinted to the group in grouped views,
   neutral otherwise. Labelled quantities stay on the edge. _Amended 2026-12-14
   (#432): no graph labels an edge any more. A card's usage was the one that did,
@@ -530,7 +531,7 @@ controls (#328)"._
 | Tab | Views (one Draw per view; a view renders all its plots) |
 |---|---|
 | **Pilots** | **Pilot overview**: neighbourhood (solo) + archetype affinity + performance over time (one pilot); **Head-to-head**: neighbourhood pair + head-to-head timeline (two pilots, second required) |
-| **Cards** | **Card overview**: usage + adoption over time (one card + board); **Co-occurrence**: co-occurrence graph + adoption over time (card + second card + top-N + drop-lands, board-agnostic) |
+| **Cards** | **Card overview**: usage + adoption over time (one card + board); **Co-occurrence**: a "Played with" table + adoption over time, and for a pair its co-occurrence by year (card + second card + top-N + drop-lands, board-agnostic; a co-occurrence graph until #436) |
 | **Meta** | meta share over time |
 | **Archetypes** | the metagame landscape: meta share against finish for one year (entered by year) |
 | **Hidden gems** | rare cards crowding their own archetype's best decks (no controls) |
@@ -1037,14 +1038,19 @@ head's caption (§12) and "subject once" (§14).
   the co-occurrence itself, once from each side: of the decks running one card, the
   share that also run the other (28.08% of Brainstorm's, 51.79% of Emperor of
   Bones's, each over its count pair). The graph held those two only on a hover, on
-  each card's line to the hub. The first pair of tiles moves when either card is
+  each card's line to the hub. _Amended 2026-12-15 (#436): no graph is drawn, and
+  each of those two tiles says one more thing under its count pair: how much of the
+  rest of the record runs the other card ("336 / 483 run both. 50% of the other
+  decks run Lightning Bolt."), the share of the decks not running this card that run
+  the other. A card every deck runs has no rest to read, and its tile keeps the
+  count pair alone._ The first pair of tiles moves when either card is
   played more or less; the second is what the two cards have to do with each other.
   With one card the head stays that card's.
 - **And a line on the chart.** _Added the same day._ The adoption chart on that view
   draws the decks running both as a third line, "Together", after the two cards'
   own. Its last point is the head's first tile, so that figure has its picture and
-  its trend. A deck runs both on either board, as the two-card graph's hub counts
-  it. One query feeds the line and the tiles (`trends.pair_adoption_over_time`).
+  its trend. A deck runs both on either board, as the two-card graph's hub counted
+  it and the Played with card counts it since #436. One query feeds the line and the tiles (`trends.pair_adoption_over_time`).
 - **And the co-occurrence by year.** _Added 2026-11-18 (issue #351)._ The "Together"
   line falls when either card is played less, whatever the two have to do with each
   other, and the co-occurrence itself was stated for the whole record only. A table
@@ -1095,7 +1101,10 @@ head's caption (§12) and "subject once" (§14).
   graph and no longer a card under the plots._ _Amended 2026-12-14 (#432): Card
   overview's list is the Usage card's table, a row an archetype with its broad
   class in a column, and the table under the plots is gone ("A card's Usage card",
-  below)._
+  below)._ _Amended 2026-12-15 (#436): Co-occurrence draws no graph. Its list is
+  the "Played with" card, a table of the cards the subject's decks run, each with
+  its share of them and its share of every other deck, ordered by the difference of
+  the two as written ("A card's Played with card", below)._
 - **One table.** Hairline rows and nothing else: no frame, no band, no fill. Numbers
   right-aligned in tabular figures. A column that qualifies the one beside it is set
   back. A group of rows is headed by a line of its own, with any figures of its own
@@ -1146,6 +1155,9 @@ head's caption (§12) and "subject once" (§14).
   name that opens a page is one too. See "A name opens its page (#333)"._
 
 ## The graph beside its panel (#330)
+
+_Since #436 no view draws a graph: this section, and the next on the subject and a
+node in focus, describe what was there._
 
 Decided 2026-11-16, after the maintainer looked at three layouts on the running app
 (today's page, a side panel, a card floating over a full-width graph) and chose the
@@ -2326,3 +2338,52 @@ was there, and none of it is drawn now._
 - **Contrast.** No audit was rerun: the removal restyles nothing and draws nothing
   new. It takes away a pairing the acceptance record held below AA, the gem
   table's muted odds on a banded row at 4.23:1.
+
+## A card's Played with card (#436)
+
+Picked 2026-12-15 from the #402 prototypes and built on #436. Measured on the running
+app over the record of December 2026 at 390, 1440 and 1920px, before (main at
+`299a4c0`) and after, for Thoughtseize, Kaldra Compleat, the pair Snapcaster Mage and
+Lightning Bolt, and a pair that shares no deck (Abiding Grace and ________ Goblin).
+
+- **A table where the graph was.** The Co-occurrence view's first card is "Played
+  with": a row a card, with the decks of the subject running it and their share, every
+  other deck on record running it and their share, and the first share less the second.
+  A deck runs a card in either board (the owner's ruling, 2026-12-15), so the two
+  shares read against each other. The graph drew one share per card, of the subject's
+  decks only, so a staple every deck runs led the picture.
+- **Opens by the difference as written.** Largest first, then more decks with the
+  subject, then the name. A heading sorts the kept rows in the page, a second press
+  turns them round, and a share sorts on itself unrounded. "Cards to show" keeps the
+  first 5, 15 or 25 of the opening order, and "Filter out lands" takes the lands out
+  before that cut. Where the cut lands in a tie is measured in ADR 0014.
+- **One sentence reads the first row out.** "Stoneforge Mystic is in 94% of the 33
+  decks with Kaldra Compleat, and in 5% of the 6,772 decks without it.", the first
+  share lit. It names what each share is a share of, and does not follow a sort.
+- **Two bars on one track.** The share with the subject in the chart blue over the
+  share without in the muted ink, from 0 to 100% under a scale in the heading; each
+  count's heading wears a swatch of its bar's colour.
+- **On a phone** the counts and the bars go, the shares are headed "With it" and
+  "Without it" ("With the pair", "Without the pair"), and the count is a line under the
+  name ("31 / 33 decks"). "Without it" sets on two lines in its column.
+- **A pair's head says one thing more.** Each "Of X's decks" tile adds how much of the
+  rest of the record runs the other card: "336 / 483 run both. 50% of the other decks
+  run Lightning Bolt." A pair that shares no deck keeps the card's title and says "No
+  deck runs both."
+- **What it does to the page.** Every view is shorter. At 390px Thoughtseize is 2,865px
+  from 2,977, Kaldra 2,649 from 2,977, the pair 3,059 from 3,481 and the pair sharing
+  no deck 2,265 from 2,960. At 1440px the one-card views are 1,781px from 1,966, the
+  pair 2,273 from 2,425 and the pair sharing no deck 1,738 from 2,425; at 1920px the
+  same, from 2,104 and 2,563. No page error and no sideways scroll at any of the three
+  widths for the four.
+- **Weight.** The document as transferred is 251,432 bytes, from 252,221 (789 bytes
+  less), the same on three loads each. Uncompressed it is 1,321,342 bytes, from
+  1,322,460. The page no longer loads the graph library or its label face.
+- **Contrast.** The four states at three widths, branch against main: none below AA
+  on either (1,737 text nodes measured, from 1,422), and no pair of ink on ground that
+  main does not have.
+- **What is lost.** The last graph. No view draws one, so the renderer, its hosted
+  library and face, the panel beside a graph, the too-large refusal and its forced
+  acceptance shot went with it. Every earlier section that describes a graph, its panel
+  or its focus describes what was there.
+

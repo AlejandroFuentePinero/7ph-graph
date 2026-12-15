@@ -10,20 +10,19 @@ by hand:
 
 ```sh
 uv run --with playwright python scripts/acceptance_shots.py
-uv run --with playwright python scripts/acceptance_shots.py --forced
 open docs/design/acceptance/v1/gallery.html   # every state, every width, one page
 ```
 
 **The shots themselves are not in the repo**, only this index and the generated
 contrast report: 63 screenshots and the raw per-node measurements are megabytes of
-regenerable output, and the two commands above rebuild them in about fifteen
-minutes. `gallery.html` is the review page, each state's shot at every width side by
+regenerable output, and the command above rebuilds them in about fifteen
+minutes (two commands until #436, the second for the forced state below). `gallery.html` is the review page, each state's shot at every width side by
 side, in matrix order, which is how the sign-off pass is meant to be read.
 
 The script drives the real app on a real browser (Chromium), photographs each state
-full-page, and while it is there walks every rendered text node — the page, the
-Plotly SVG chrome, and the pyvis graph document inside its iframe — measuring each
-one against the background it is actually painted on. Phone width is device
+full-page, and while it is there walks every rendered text node (the page and the
+Plotly SVG chrome; the pyvis graph document inside its iframe too, until #436 took
+the last graph off the page), measuring each one against the background it is actually painted on. Phone width is device
 emulation at 390 CSS pixels, so the page reflows as it does in a hand; the
 maintainer's own screenshot tool cannot do that (#118), which is why this is
 automated rather than captured by hand.
@@ -43,7 +42,7 @@ contrast pass and the findings further down are from the two-width run of #118.
 | `archetypes-refused` | A pair placed together at fewer than two events, chosen from the build (#408): the refusal, in the finishes card alone |
 | `cards-nothing-picked` | Cards before a pick: the controls over three cards to try (empty ground, until #328) |
 | `cards-overview` | A card's Usage card, a table of the archetypes running it beside a box of its broad classes, and its adoption trend (a usage graph, its list and a table of archetypes under the plots, until #432) |
-| `cards-cooccurrence` | A pair's co-occurrence graph and both adoption lines |
+| `cards-cooccurrence` | A pair's head, its Played with table, both adoption lines and its co-occurrence by year (a co-occurrence graph with a list beside it, until #436) |
 | `pilots-nothing-picked` | Pilots before a pick |
 | `pilots-running` | Mid-query: the progress feedback while a pick draws (a Draw, until #328) |
 | `pilots-overview` | A pilot's player card, finishes and specialisation (a neighbourhood, affinity and performance until #411; no player card until #412; the affinity graph until #419) |
@@ -53,7 +52,6 @@ contrast pass and the findings further down are from the two-width run of #118.
 | `pilots-never-met` | A pair who never met: the refusal |
 | `leaderboard` | The player leaderboard: the standings (added by #324, reordered by #336; the chart under them was removed by #396) |
 | `faq` | The FAQ tab |
-| `forced-too-large` | Too large to draw, with the draw limit lowered to 20 nodes (taken on a card's co-occurrence with 25 cards beside it, 26 nodes, since #432: a card's overview, where it was taken before, draws no graph) |
 
 The provenance and credit surface is a page footer, so it sits at the foot of every
 shot rather than having one of its own.
@@ -65,7 +63,9 @@ any query draws is 172 nodes against a 250-node limit (_since #432 it is 28 node
 a pair's co-occurrence with 25 cards beside it: a card's usage graph and the
 pilots' graphs are no longer drawn_). It is a real code path with
 a real message, so `--forced` lowers that floor and captures it; the shot is named
-`forced-` to say that the threshold, not the corpus, produced it.
+`forced-` to say that the threshold, not the corpus, produced it. _Since #436 no
+view draws a graph, so there is no draw limit to lower: the refusal, `--forced` and
+the `forced-too-large` shot went with the co-occurrence graph._
 
 ## The contrast pass
 
@@ -116,7 +116,7 @@ evidence work. Where a later ticket has since fixed one, it says so.
 3. **The graph frame is a fixed 760px at every width** (`GRAPH_HEIGHT`, `app.py`).
    At 390px that is a tall box with a small cluster in the middle whose labels are
    unreadable, and on `cards-cooccurrence` the labels are not drawn at all. #85's own
-   criterion is "no fixed 700/760px letterbox".
+   criterion is "no fixed 700/760px letterbox". _Since #436 no graph is drawn._
 4. **Four of the seven tabs sat behind Gradio's "..." overflow at phone width**
    (Hidden gems, Pilots, Player leaderboard, FAQ). Gradio's own behaviour, visible in
    every phone shot taken before #172. Fixed there: the bar scrolls horizontally, so
@@ -130,4 +130,5 @@ evidence work. Where a later ticket has since fixed one, it says so.
 6. **`SliceTooSmall` names the archetype's tag, not its display name** — "academy
    has 62 ranked decks", where the dropdown says "Academy" (`query.py`). Only
    reachable behind `--forced` today, since the dropdown offers no slice that small,
-   so it is latent rather than live.
+   so it is latent rather than live. _#184 retired `SliceTooSmall`, and #436 the
+   `--forced` run._

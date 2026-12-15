@@ -29,7 +29,6 @@ dependencies = [
     # requirements are written from resolves the same set the Space does (issue #298).
     "gradio[oauth,mcp]>=6,<7",
     "plotly>=5,<7",
-    "pyvis>=0.3.2,<0.4",
     "pydantic>=2.9,<3",
     "requests>=2.32,<3",
     # The snapshot mirror's Hub client (issue #267). gradio pulls it in as well, but
@@ -54,9 +53,10 @@ build-backend = "hatchling.build"
 packages = ["src/graph7ph"]
 
 [dependency-groups]
-# playwright drives `tests/test_graph_desktop.py`, which measures what the graph
-# document actually paints at desktop width and holds the three regressions ADR
-# 0018 names. It is in the ordinary dev group rather than left to a `--with`
+# playwright drives the browser tests (`tests/test_explorer_page.py` and the
+# others that load a page), which measure what the page actually paints; until
+# #436 removed the last graph it also held the three regressions ADR 0018 names.
+# It is in the ordinary dev group rather than left to a `--with`
 # invocation because a gate nobody runs is not a gate: without it the suite skipped
 # in CI and on every checkout, so #178's acceptance and those regressions went
 # ungraded (issue #197). The browser itself is a separate download, which CI

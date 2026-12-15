@@ -24,7 +24,7 @@ from graph7ph.repairs import REPAIRS_PATH
 PACKAGE_DIR = Path(__file__).parent
 
 # The modules whose content ends up baked into the artifact. Deliberately not the
-# whole package: render, explore, app, baseline and fetch are read live at gate
+# whole package: app, baseline and fetch are read live at gate
 # time or are not part of a build at all, so digesting them would demand a
 # rebuild for changes the gate already grades correctly. The trends layer is
 # read live by the app too, but the build also runs it to derive the figures
