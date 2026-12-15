@@ -102,9 +102,11 @@ MIN_ARCHETYPE_EVENTS = 2
 # drawn top 25's minimum is 5 events in 2024 and 1 in 2023, but 2023 holds 8 events in
 # total, so a floor of 5 would leave about 9 dots, which is not a landscape either.
 # What guards a thin dot is therefore the evidence carried beside it rather than a cut:
-# every cell ships its distinct event count, the marker size draws it (a one-event dot
-# is the smallest ring on the chart), the hover states it, and the caption states the
-# whole year's events and decks, so 2023 announces its 8 events on the surface.
+# every cell ships its distinct event count and the caption states the whole year's
+# events and decks, so 2023 announces its 8 events on the surface. The surface was a
+# scatter until issue #441, which is why this reads in dots and a drawn top 25; it is a
+# table now, a row an archetype, where the event count is a column and the width of the
+# range drawn beside the mean.
 MIN_LANDSCAPE_ARCHETYPES = 3
 
 
@@ -403,8 +405,8 @@ class LandscapeCell:
     **The two axes count different decks, and always have.** ``n`` and ``share`` are
     every deck of the archetype; ``scored``, ``events`` and the mean are the decks whose
     finish is worth reading. That is why ``scored`` is carried rather than left to be
-    inferred from ``n``: the hover states both, so a reader is never shown a mean over
-    29 decks beside a count of 34 with nothing saying which is which.
+    inferred from ``n``: a surface can state both, so a reader need never be shown a
+    mean over 29 decks beside a count of 34 with nothing saying which is which.
 
     ``mean_low`` and ``mean_high`` bound ``mean_norm``, the 90% interval on it over the
     year's own within-archetype spread (:func:`_interval`), raw as the mean is, so
@@ -847,9 +849,9 @@ def archetype_landscape(conn: ladybug.Connection, year: int) -> Series:
     scored ones, widened by one condition rather than a new contract.
 
     Only the archetypes the year actually held get a cell. The meta-share matrix is
-    rectangular so a line can drop to a real zero across a year; a scatter has no line
-    to break, and an archetype with no decks has no share to plot and no finish to
-    plot it against, so it is absent rather than a dot at the origin.
+    rectangular so a line can drop to a real zero across a year; one year has no line
+    to break, and an archetype with no decks has no share and no finish to state, so
+    it is absent rather than a cell of nothing.
     """
     total, year_events = _year_shape(conn, year)
     names = dict(rows(conn.execute("MATCH (a:Archetype) RETURN a.tag, a.name")))

@@ -20,11 +20,11 @@ Skipped rather than failed where playwright or its browser is missing, the same 
 import gradio as gr
 import pytest
 
-from graph7ph.app import Pages, _masthead, _share_list, launch_kwargs
+from graph7ph.app import Pages, _field_card, _masthead, launch_kwargs
 from graph7ph.parts import Column, table
 from graph7ph.query import Coverage
 from graph7ph.theme import TOKENS
-from graph7ph.trends import Series, SeriesCell
+from graph7ph.trends import LandscapeCell, Series, SeriesCell
 
 sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
 
@@ -43,18 +43,34 @@ TABLE = table(
 )
 
 
-# Metagame's list of the most played (#334), over a record worked up to be as wide as
+# Metagame's table of a year's field (#441), over a record worked up to be as wide as
 # a row gets: two years, so the change column is drawn, names long enough to wrap,
 # every name a link, and shares and changes at their full five and six characters.
-# The suite's small snapshot lists two short names over one year.
+# The suite's small snapshot has no finish to table and two short names. These are
+# four archetypes over two years with names long enough to wrap on a phone, each
+# with its 2026 mean finish from the top and the two ends of its 90% interval.
 _SHARES = {
     "Gluten Free Storm": ((2025, 238), (2026, 351)),
     "Selesnya Lands": ((2025, 16), (2026, 372)),
     "Tabernacle Stax Prison": ((2025, 262), (2026, 61)),
     "Esper Midrange": ((2025, 0), (2026, 40)),
 }
+_FINISHES = {
+    "Gluten Free Storm": (0.44, 69, 0.38, 0.50),
+    "Selesnya Lands": (0.49, 54, 0.43, 0.56),
+    "Tabernacle Stax Prison": (0.61, 27, 0.52, 0.71),
+    "Esper Midrange": (0.55, 12, 0.40, 0.69),
+}
 _DECKS = {2025: 2096, 2026: 3368}
-SHARE_LIST = _share_list(
+FIELD = _field_card(
+    Series(cells=[
+        LandscapeCell(tag=name, archetype=name, year=2026, n=dict(years)[2026],
+                      share=dict(years)[2026] / _DECKS[2026], year_total=_DECKS[2026],
+                      year_events=95, mean_norm=_FINISHES[name][0],
+                      events=_FINISHES[name][1], scored=dict(years)[2026],
+                      mean_low=_FINISHES[name][2], mean_high=_FINISHES[name][3])
+        for name, years in _SHARES.items()
+    ]),
     Series(cells=[
         SeriesCell(tag=name, archetype=name, year=year, n=n, share=n / _DECKS[year],
                    year_total=_DECKS[year])
@@ -97,8 +113,8 @@ def page():
                 gr.HTML(TABLE, padding=False)
             with gr.Group(elem_classes="insight-card"):
                 gr.HTML(TABLE, padding=True)
-            with gr.Group(elem_classes="insight-card"):
-                gr.HTML(SHARE_LIST, padding=False)
+            with gr.Group(elem_classes=["insight-card", "field-card"]):
+                gr.HTML(FIELD, padding=False)
         for name in TABS[1:]:
             with gr.Tab(name):
                 gr.Markdown(name)
@@ -265,24 +281,25 @@ def test_every_tab_stays_on_the_strip_at_phone_width(page):
         phone.close()
 
 
-def test_the_list_of_the_most_played_fits_a_phone(page):
-    # Issue #334: at 390px nothing in the list is cut off. The chart it replaced ran
-    # its legend out of its figure there (#314). A row at its widest: a name that
-    # wraps, a share and a change at full length, the share the change started from
-    # under it, and the two years the header names, which ran into each other at
-    # four digits and so are written without their century on a narrow screen.
+def test_metagames_table_fits_a_phone(page):
+    # Issues #334 and #441: at 390px nothing in the table is cut off. The chart it
+    # replaced ran its legend out of its figure there (#314). A row at its widest: a
+    # name that wraps, a share and a change at full length, and a mean with its
+    # mark. Five columns are left: the decks go under the share and the range, in
+    # words, under the mean, and a name wraps between its words, never inside one.
     phone = page.context.browser.new_page(viewport=PHONE)
     try:
         phone.goto(page.url, wait_until="networkidle")
-        phone.wait_for_selector(".share-list tbody tr")
+        phone.wait_for_selector(".field tbody tr")
         read = phone.evaluate(
-            """() => { const list = document.querySelector('.share-list');
+            """() => { const list = document.querySelector('.field');
                  const card = list.closest('.insight-card');
                  const style = getComputedStyle(card), frame = card.getBoundingClientRect();
                  const inside = {left: frame.left + parseFloat(style.paddingLeft),
                                  right: frame.right - parseFloat(style.paddingRight)};
                  const box = el => el.getBoundingClientRect();
-                 // What is drawn: every element of the list that takes room, and the
+                 const shown = el => box(el).width > 0;
+                 // What is drawn: every element of the table that takes room, and the
                  // text of every cell, which can run past the cell that holds it.
                  const boxes = [...list.querySelectorAll('*')].map(box);
                  for (const cell of list.querySelectorAll('th, td')) {
@@ -291,29 +308,41 @@ def test_the_list_of_the_most_played_fits_a_phone(page):
                  }
                  // A column left out on a narrow screen takes no room and has no place.
                  const drawn = boxes.filter(b => b.width > 0 && b.height > 0);
-                 const years = [...list.querySelector('thead .share-years').children];
+                 // The lines a word of a name is set on: more than one is a break
+                 // inside the word.
+                 const broken = [...list.querySelectorAll('tbody a[data-opens]')].flatMap(
+                   name => [...name.textContent.matchAll(/\\S+/g)].filter(word => {
+                     const range = document.createRange();
+                     range.setStart(name.firstChild, word.index);
+                     range.setEnd(name.firstChild, word.index + word[0].length);
+                     return range.getClientRects().length > 1; }).map(word => word[0]));
                  return {
                    past: Math.max(...drawn.map(b => Math.max(b.right - inside.right,
                                                              inside.left - b.left))),
                    sideways: document.documentElement.scrollWidth
                      - document.documentElement.clientWidth,
-                   headers: [...list.querySelectorAll('thead th')].map(th => th.innerText),
-                   years: years.map(year => year.innerText),
-                   apart: box(years[1]).left - box(years[0]).right,
-                   from: [...list.querySelectorAll('.share-from')].map(el => el.innerText),
-                   name_lines: [...list.querySelectorAll('tbody td:nth-child(2) a')].map(
+                   headers: [...list.querySelectorAll('thead th')].filter(shown)
+                     .map(th => th.textContent.replace(/\\s+/g, ' ').trim()),
+                   under: [...list.querySelectorAll('tbody tr')].map(
+                     row => [...row.querySelectorAll('.sub')].filter(shown)
+                       .map(sub => sub.textContent)),
+                   name_lines: [...list.querySelectorAll('tbody a[data-opens]')].map(
                      name => name.getClientRects().length),
+                   broken,
                  }; }"""
         )
     finally:
         phone.close()
 
     assert read["past"] <= 0.5 and read["sideways"] <= 0
-    assert "CHANGE FROM 2025" in [header.upper() for header in read["headers"]]
-    assert read["years"] == ["25", "26"] and read["apart"] > 0
-    # Most played in 2026 first (372, 351, 61 and 40 decks), each beside its share of
-    # 2025's 2,096: 16, 238, 262 and none, which are 0.76%, 11.35% and 12.5%, written
-    # 0.76%, 11% and 13% (issue #399).
-    assert read["from"] == ["from 0.76%", "from 11%", "from 13%", "from 0%"]
-    # The fixture does what it is for: at least one name is on two lines.
-    assert max(read["name_lines"]) >= 2
+    assert read["headers"] == ["#", "Archetype", "Share of decks", "Change from 2025",
+                               "Mean finish 1 = first"]
+    # Most played in 2026 first (372, 351, 61 and 40 decks), each over the range
+    # of its mean finish.
+    assert read["under"] == [["372 decks", "0.44 to 0.57"], ["351 decks", "0.50 to 0.62"],
+                             ["61 decks", "0.29 to 0.48"], ["40 decks", "0.31 to 0.60"]]
+    # The fixture does what it is for: at least one name is on two lines, and none
+    # is broken inside a word.
+    assert max(read["name_lines"]) >= 2 and read["broken"] == []
+
+

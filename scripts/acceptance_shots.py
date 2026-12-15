@@ -220,7 +220,21 @@ def recipes() -> list[Shot]:
 
     def meta_default(page):
         tab(page, "Metagame")
-        wait(page, 3500)
+        page.locator(".field tbody tr").locator("visible=true").first.wait_for()
+        wait(page, 600)
+
+    def meta_first_year(page):
+        # The first year on record, read off the chips: it has no year before it,
+        # so the table has no change column and lights the first bar of each trend.
+        tab(page, "Metagame")
+        years = page.locator("fieldset").filter(
+            has=page.locator('span[data-testid="block-info"]:text-is("Year")')
+        ).locator("visible=true").first.locator("label")
+        first = years.last.inner_text().strip()
+        chip(page, "Year", first)
+        page.locator(".field-card .t-result-title", has_text=first).locator(
+            "visible=true").wait_for()
+        wait(page, 600)
 
     def archetypes_nothing_picked(page):
         tab(page, "Archetypes")
@@ -321,7 +335,8 @@ def recipes() -> list[Shot]:
 
     return [
         Shot("community", "Community, cold start: the figures, the three charts and the doorways", community),
-        Shot("meta-default", "Metagame, on open: the most played and the landscape, drawn", meta_default),
+        Shot("meta-default", "Metagame, on open: the table of the latest year's field", meta_default),
+        Shot("meta-first-year", "Metagame, the first year on record picked: no change column", meta_first_year),
         Shot("archetypes-nothing-picked", "Archetypes, nothing picked: the picker", archetypes_nothing_picked),
         Shot("archetypes-timeline", "Archetypes, one archetype's page: tiles, share and finishes over time", archetypes_timeline),
         Shot("archetypes-head-to-head", "Archetypes, two archetypes compared on both charts", archetypes_head_to_head),

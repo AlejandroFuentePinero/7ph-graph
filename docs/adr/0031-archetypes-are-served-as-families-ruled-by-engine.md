@@ -109,6 +109,9 @@ Bauble in Lands and Fiery Impulse in Blue Moon, 0.93 expected by luck.
 - Families crowd the 2025 landscape on a phone, so the page now tries a name above and
   below its dot when neither side is free. On a phone that brought about 2 more names
   into each year, and the floor of a quarter holds without moving.
+  _No longer applies since #441 (2026-12-15): the landscape is a table of the
+  picked year, every row carries its name, and the script that placed names beside
+  dots is gone._
 - The #380 comparison checks every family against its members. It flags two items it
   cannot sort, both checked by hand and posted on #382: Initiative's gem catalogue
   change, which comes from the ceiling and not a family, and Esper's finish point for

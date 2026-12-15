@@ -133,15 +133,11 @@ class Column:
     cells are set.
 
     ``numeric`` sets the header and every cell right-aligned in tabular figures.
-    ``quiet`` sets the column back, for a figure that qualifies the one beside it.
-    ``wide_only`` leaves the column out on a narrow screen. ``title`` is a longer
-    reading of the header, shown on hover.
+    ``title`` is a longer reading of the header, shown on hover.
     """
 
     header: str
     numeric: bool = False
-    quiet: bool = False
-    wide_only: bool = False
     title: str | None = None
 
 
@@ -159,9 +155,7 @@ def table(columns: Sequence[Column], rows: Sequence[Sequence[str]]) -> str:
     :class:`Markup`.
     """
     def classes(column: Column) -> str:
-        names = [name for name, on in (("num", column.numeric), ("quiet", column.quiet),
-                                       ("wide-only", column.wide_only)) if on]
-        return f" class='{' '.join(names)}'" if names else ""
+        return " class='num'" if column.numeric else ""
 
     def header(column: Column) -> str:
         title = f" title='{html.escape(column.title, quote=True)}'" if column.title else ""

@@ -234,6 +234,12 @@ as they are written, so the three numbers a reader sees add up (31.82% and +2.3%
 is what makes it read as the gap between two shares and not as a rate of growth. Not
 "pts": in this format a point is what a card costs._
 
+_Amended 2026-12-15 (#441): in a table the change is a column of its own with no
+"from" beside it, one number a column (the owner's ruling of 2026-12-14, #395). The
+column's heading names the year it is against ("Change from 2025"), and on
+Metagame's table the share it started from is that year's bar of the trend in the
+same row. See "Metagame as one table (#441)"._
+
 **The imputed mark** (#166, added 2026-07-28). Every value the project decided
 rather than the source supplying it carries the rule that decided it in the graph
 (`Event.fieldImputed`, `Deck.normImputed`, `Deck.placementImputed`), and until #166
@@ -416,6 +422,8 @@ node scripts/validate_palette.js "#3987e5,#d95926,#199e70,#c98500,#d55181,#00830
   2026-11-17 (#335): it never left the figure. Under a timeline it is a plain neutral
   strip with no words ("The finish timelines" below); the landscape keeps the tinted,
   labelled one. Since 2026-11-17 (#366) the landscape's is that strip too._
+  _Since 2026-12-15 (#441) the landscape is a table and has no range control: the
+  strip is the finish timelines' alone. See "Metagame as one table (#441)"._
 - Single-series charts (pilot performance) carry no legend box — the title names
   the one line.
 
@@ -541,6 +549,9 @@ _Amended 2026-11-16 (#332): the Meta row is the **Metagame** tab and holds the
 landscape under the share chart, and Archetypes is one archetype's page. See "The
 field and the archetype (#332)"._
 
+_Amended 2026-12-15 (#441): the **Metagame** row is one table, share and finish for
+the year picked, a row an archetype. See "Metagame as one table (#441)"._
+
 _Amended 2026-12-15 (#437): the **Hidden gems** row is gone. The feature was removed
 whole (ADR 0032). See "Hidden gems removed (#437)"._
 
@@ -621,7 +632,8 @@ carries no plot. The gems view itself is unchanged by the move (its query, arche
 entry, and the `SliceTooSmall` refusal per ADR 0012 are intact); only its placement
 changed. _Amended 2026-11-16 (#332): still seven tabs, now **Metagame (1: meta share
 and the landscape), Archetypes (1: one archetype's page)** in place of Meta and the
-landscape's Archetypes._ _Amended 2026-12-15 (#437): hidden gems has no placement, the
+landscape's Archetypes._ _Amended 2026-12-15 (#441): **Metagame (1: the table of
+a year's field)**, one card where it held two. See "Metagame as one table (#441)"._ _Amended 2026-12-15 (#437): hidden gems has no placement, the
 feature is removed. See "Hidden gems removed (#437)"._
 
 _Decided 2026-07-29 (#172): the tab strip **scrolls sideways** on a narrow screen,
@@ -763,7 +775,9 @@ click is carried by the surface, not by a label.
   `--border`, `border-radius: 12px`, padding. It is visually separate from the
   result cards by fill and by space. _Amended 2026-11-16 (#332): Metagame has two.
   The landscape's year is in a panel of its own directly over the landscape, since
-  it governs nothing above it. See "The field and the archetype (#332)"._ _Amended 2026-11-15 (#327): at 640px and under
+  it governs nothing above it. See "The field and the archetype (#332)"._ _Amended
+  2026-12-15 (#441): Metagame has one again. The year is the tab's only control and
+  sits over the one card, all of which it governs. See "Metagame as one table (#441)"._ _Amended 2026-11-15 (#327): at 640px and under
   the padding is `0.75rem`, the inset the cards take there, so the panel's contents
   and the cards' stay on one edge._ _Amended 2026-11-15 (#328): the panel is one row
   of controls, and tighter for it: padding `0.6rem 1rem 0.8rem`, and at 640px and
@@ -805,7 +819,11 @@ and its on-surface methodology blocks.
 - **Subject once.** The chosen subject is stated a single time for the whole
   result (a subject line above the cards), never echoed in each card title. An
   insight is titled by its **plot type only**: `Neighbourhood`, not
-  `Neighbourhood: Brennan C`. _Amended 2026-11-16 (#329): a pilot's or a card's page
+  `Neighbourhood: Brennan C`. _Amended 2026-12-15 (#441): Metagame's one card is
+  titled by its year, "The field in 2026". The year is the control over it and not a
+  subject picked on the tab, and with the table the whole of the page its title is
+  where a reader, or a screenshot, learns which year the rows are. See "Metagame as one table (#441)"._
+  _Amended 2026-11-16 (#329): a pilot's or a card's page
   states its subject as the page head, the name in the display face over a descriptor
   and four tiles, where it was the one-line subject line. The pilot head-to-head
   keeps the subject line, since it names a pair. See "The pages (#329)"._
@@ -840,6 +858,10 @@ and its on-surface methodology blocks.
   _Amended 2026-12-14 (#419): the Specialisation card carries two lines too. The
   first is the answer ("37 of 61 events on Storm."). The second, set back under it,
   counts how wide the record is ("8 archetypes in 5 broad classes.")._
+  _Amended 2026-12-15 (#441): Metagame's card carries two captions. The first is
+  the reading, with both of its counts. The second, set back under it, is the
+  sample: the cut the rows passed, how many archetypes the year held, and the
+  year's events and decks, which the scatter's one caption ran together. See "Metagame as one table (#441)"._
 - **A control's scope is stated once** (#156), on whichever side reads more
   naturally, never from both. The Archetypes year says "Landscape only"; the
   timeline's caption says "every year in the data". Neither repeats the other.
@@ -850,6 +872,8 @@ and its on-surface methodology blocks.
   sits directly over the landscape, under the share charts, and its place says what
   it governs. The timeline's caption still says "every year in the data", now
   against the tiles over it, which are the latest year's._
+  _Amended 2026-12-15 (#441): the year is Metagame's one control and governs the
+  whole tab, a table of the year picked, so there is no scope to state or to imply._
 - **Plain English, short and direct** (#156). Every string reads at a glance:
   ordinary words, one idea per sentence, no jargon the surface has not already
   earned. The detail lives in the FAQ, expanded just enough to answer the question
@@ -1341,10 +1365,14 @@ the header's one-row width (§11), and the year's scope (§14).
   share over time, then the metagame landscape. **Archetypes** is one archetype's
   page, working like Cards and Pilots. Each tab now holds both questions, how much
   and how well, at its own level.
+  _Since 2026-12-15 (#441) Metagame answers both in one table of the year picked,
+  where it was a list of the latest year's shares over a scatter. See "Metagame as one table (#441)"._
 - **The year sits beside the landscape.** It governs the landscape alone, so it is
   in a panel of its own directly over the landscape's card, under the share charts,
   labelled "Year". In the tab's top panel it would have read as governing the share
   chart too.
+  _Since 2026-12-15 (#441) the year is in the tab's top panel and does govern
+  everything under it: the table is the picked year's, shares included. See "Metagame as one table (#441)"._
 - **An archetype's page.** Pick one and the page opens with its name, a descriptor
   (the years it has a deck in) and four tiles, then a card each for its share over
   time and its finishes over time. At 1440 the name is at 240px and the tiles at
@@ -1363,6 +1391,10 @@ the header's one-row width (§11), and the year's scope (§14).
   finish rests on (63 for Grixis), which leave out events where none of its decks
   was placed; he asked for the events it was registered at. The scored decks behind
   the finish are still in the landscape's hover._
+  _Since 2026-12-15 (#441) the tiles are the archetype's row of Metagame's table
+  for the latest year, in numbers: the rank, the share and its decks, the mean and
+  its range. There is no dot and no hover. The events the finish rests on are the
+  row's "Events" column, and the scored decks behind it are printed nowhere._
 - **The mean carries its interval.** The finish tile's note is the 90% range the
   landscape draws as that dot's bar ("90% range 0.50 to 0.62, 1 = first"), since no
   mean is stated without one (ADR 0013, amended for this tile). In 2026, 110 of the
@@ -1376,6 +1408,9 @@ the header's one-row width (§11), and the year's scope (§14).
   the mean weighted by the decks each rests on) equal the landscape's cell for all
   137 offered archetypes in all four years, and a test holds the tiles to the
   timeline, to the landscape's hover strings and to the ends of its bars.
+  _Since 2026-12-15 (#441) the note is the range the table draws beside the mean,
+  and the same test holds the tiles to the timeline and to the archetype's row of
+  the latest year's table: its rank, share, decks, mean and both ends of its range._
 - **A second archetype compares, and the page stays the first one's.** The
   descriptor says who it is compared with, the share chart draws both lines, and
   the finishes chart draws the events both attended with its tally and its coin
@@ -1415,6 +1450,8 @@ the header's one-row width (§11), and the year's scope (§14).
   data."), and the caret's legend is a caption of its own. Metagame's two cards
   keep the earlier roles until their own tickets (#334, #337). _The share card took
   the caption rule on 2026-11-17 (#334)._
+  _Since 2026-12-15 (#441) Metagame is one card under the caption rule, and the
+  field-standing role (`.t-fieldstat`), which the landscape alone used, is removed._
 - **The picker is unchanged.** It offers the archetypes that can draw a finishes
   line, with the event count in the label, as the timeline's picker did. The six
   archetypes scored at fewer than two events have no page; their share is on
@@ -1656,6 +1693,10 @@ branch._
 
 ## The landscape's names (#337)
 
+_Superseded 2026-12-15 (#441): the landscape is a table of the picked year and every
+row carries its name, so no name is placed, left out or brought back by a control.
+The page script described here is removed. See "Metagame as one table (#441)"._
+
 Decided 2026-11-17. The landscape printed a name beside each of its 25 dots, and in
 the crowd between 1.5 and 2.3% of share the names landed on each other. Measured on
 the running app over the real record at 390, 1440 and 1920px, for all four years,
@@ -1803,6 +1844,10 @@ major's did. Both are his rulings. The two bullets they change are marked below.
 
 ## Meta share as a list (#334)
 
+_Amended 2026-12-15 (#441): the list is one half of a table now. Its rows, its rank
+and its 1% line stand, read for the year picked and not the latest alone, with the
+finish beside the share. See "Metagame as one table (#441)"._
+
 Decided 2026-11-17. Metagame's lead card answered "who is played" with 17 archetypes
 drawn as dashed lines over four yearly points, under a "Top 25 / 50 / 75%" control
 and beside a "focus on specific archetypes" search. To learn who was most played a
@@ -1834,7 +1879,8 @@ of the same date.
 - **A change is written beside the share it started from** (§4): "−3.9% from
   11.35%". It is not coloured by its sign. A share that rose is not a good thing
   and one that fell is not a bad one, and colour in this app names an entity or
-  marks a link.
+  marks a link. _Since 2026-12-15 (#441) the change is a column with no "from"
+  under it, one number a column. It is still not coloured by its sign._
 - **Blue is the latest year.** The bar and the last column are in the blue the
   charts draw with, and the earlier years' columns are set back, so the eye ties
   the bar to the column it repeats.
@@ -2387,3 +2433,75 @@ Lightning Bolt, and a pair that shares no deck (Abiding Grace and ________ Gobli
   acceptance shot went with it. Every earlier section that describes a graph, its panel
   or its focus describes what was there.
 
+## Metagame as one table (#441)
+
+Decided 2026-12-15. Metagame drew a year's field twice: a list of the latest year's
+shares, then under the year control a scatter of share against mean finish for the year
+picked. A reader who wanted to know how the most played archetype did found its dot
+among 25, and the list above did not move with the year. The maintainer picked the
+replacement from a rendered prototype on the real record (tag
+`archive/prototype-404-metagame-landscape`, variant A), and this is that table built
+fresh. Measured on the running app over the record of December 2026 at 390, 1280, 1440
+and 1920px, before (main at `0b19419`) and after, for 2026 and 2023. The reasoning is
+ADR 0013's amendment of the same date.
+
+- **One card, under the year.** The tab is its lede, the year, and "The field in 2026".
+  The year governs all of it. No chart is drawn on the tab.
+- **A row an archetype, one number a column.** Rank, name, share of decks as a bar and
+  a number, decks, the change from the year before the picked one, the share trend (a
+  bar a year on record, the picked year's lit), the mean finish, its 90% range drawn,
+  the events the finish was read from, and a deck example. The rows are the archetypes
+  with at least 1% of the picked year's decks: 31, 28, 24 and 28 for 2023 to 2026.
+- **A finish is said in three states.** Above the middle of the field where the whole
+  range is above 0.5, below where the whole range is below it, and neither otherwise.
+  An end exactly on the middle has not cleared it. The two clear states take a mark
+  before the figure (▲, ▼) and a hue, `palette.CATEGORICAL[2]` and `[7]`, so the state
+  is not said in colour alone. In 2026, 3 rows are above and 1 is below.
+- **The range is on one track in every year.** From last at its left to first at its
+  right, with a line at the middle: a bar between the two ends of the range and a dot
+  at the mean. A wide bar is few events. The track is the same width in every row and
+  every year, so two years compare by eye.
+- **Two captions.** The reading, with both counts: "16 of the 28 most played archetypes
+  finished above the middle of the field, 3 by more than their 90% range." ("none" at
+  zero). Then the sample, set back: the cut, how many archetypes the year held, and
+  the season, with "so far" on the latest year alone.
+- **A heading sorts.** As the standings do: a press sorts, a second turns it round,
+  and the sorted heading carries the arrow. The mean sorts unrounded and a change as
+  written. The two drawn columns do not sort. It opens most played first.
+- **Every heading is one line, and the table is held to its card.** 1,174px in a card
+  whose inside is 1,176px, at 1280, 1440 and 1920px, for both years. The owner on the
+  ten columns: "a bit close together but i imagine when we make the page wider it will
+  fix it" (#415).
+- **A name never breaks inside a word.** With the default wrapping "Cradlehoof",
+  "Reanimator", "Brightglass", "Boros Moonshine" and "Stoneblade" broke mid-word at one
+  width or another. Names wrap between words only, at every width, which costs the
+  range's track about 4.5px (177px from 182).
+- **On a phone** five columns are left (four in the first year on record): rank, name,
+  share, change and mean. The decks go under the share ("262 decks") and the range, in
+  words, under the mean ("0.50 to 0.62"). The deck example is on the archetype's page,
+  one tap away through its name.
+- **The first year on record has no change column**, and its trend lights its own bar.
+  A year with fewer than three archetypes with a finish says so in one line where the
+  table would be ("2025 has no archetype with a finish to list."), as the scatter did.
+- **What it does to the page.** For 2026 the tab is 1,763px at 1440 and 1920, from
+  2,471, and 2,421px at 390, from 3,160. For 2023 it is 1,855px and 2,583px, from the
+  same. No page error and no sideways scroll at any of the three widths for either
+  year.
+- **Weight.** The document as transferred is 250,671 bytes, from 253,234 (2,563 bytes
+  less), the same on three loads each. Uncompressed it is 1,334,431 bytes, from
+  1,331,939: the table's markup is larger than the list's, and the scatter's figure and
+  the script that placed its names are gone.
+- **Contrast.** The two years at three widths, branch against main: none below AA on
+  either (1,497 text nodes measured, from 1,732). Two pairs of ink on ground are new,
+  the two state hues on the card's surface: the green at 5.13 to 1 and the red at 5.41
+  to 1, each text at 13 or 14px against a floor of 4.5.
+- **What went with the scatter.** Its figure, its caption, its display cut of 25, its
+  height, the page script that chose which names to print, the field-standing caption
+  role, and the marker and error-bar helpers only it used. `archetype_landscape` and
+  its cell are unchanged, so no build input moved and the graph was not rebuilt for it.
+- **What is lost.** Share against finish as a picture: a reader no longer sees at a
+  glance that the popular archetypes sit near the middle. The scored decks behind a
+  mean, which the hover printed, are printed nowhere. An archetype under 1% of the
+  year's decks has no row, where the scatter drew the 25 most played whatever their
+  share: in 2025 that is one archetype fewer, and in the other years more are listed
+  than were drawn.

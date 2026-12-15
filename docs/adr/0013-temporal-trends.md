@@ -1,5 +1,7 @@
 # Temporal trends: a Series return type, a decoupled trend tab, and four agent tools
 
+> Amended by issue #441: the landscape is drawn as a table of the picked year, and its display cut is the list's 1% rule ([amendment](#amended-2026-12-15-441-the-landscape-is-a-table-and-its-display-cut-is-the-lists-1-rule)).
+
 > Amended by issue #422: the head-to-head is no longer drawn as a timeline, and it states a count between the two pilots ([amendment](#amended-2026-12-14-422-the-head-to-head-is-a-finishes-chart-for-two-and-states-a-count)).
 
 > Amended by issue #145: a fifth tool, `archetype_landscape`, joins the four ([amendment](#amendment-a-fifth-tool-archetype_landscape-and-a-floor-on-the-field-rather-than-the-value-issue-145)).
@@ -415,3 +417,17 @@ The head-to-head is no longer a timeline of two lines. #397 picked a card in its
 **It is the middle box's count, drawn one event at a time.** Over the shared events oldest first, the line starts at level and moves once an event: up one where the first pilot finished ahead, down one where the second did, flat where the finishes are level or either pilot has no finish. So it ends at the box's two counts less each other. The events are evenly spaced and ordered by registration, as on the Finishes card, and the two cards share their year marks.
 
 **It takes no floor and no interval.** It states no rate, only where a count stood after each event, and every step is one real pair of placements on the card above it. No smoothed or trend line is drawn, on this ADR's measurement that such movement cannot be told from shuffled data. The prototype is kept as the tag `archive/prototype-398-running-count`.
+
+## Amended 2026-12-15 (#441): the landscape is a table, and its display cut is the list's 1% rule
+
+The Metagame tab drew a year's field twice: a list of the latest year's shares (#334) and, under the year control, a scatter of share against mean finish for the picked year (#145). It is one card now, "The field in" the picked year, a table with a row an archetype: rank, share of decks with its bar, decks, the change from the year before the picked one, the share in every year on record, the mean finish, its 90% range drawn on a track from last to first, the events the finish was read from, and a deck example. The scatter is gone, and with it everything the amendments above say about how it was drawn: the marker sized by events (#145, #151), the labels beside the rings and the range control on share (#175), the names placed on the page (#337), and the neutral strip under it (#366). The strip stays on the finish timelines.
+
+`archetype_landscape`, `LandscapeCell` and `MIN_LANDSCAPE_ARCHETYPES` are unchanged. The table is another drawing of the same cells, so the agent surface is the six functions it was.
+
+**The display cut is the list's rule, applied to the picked year.** The #145 amendment drew the 25 most played of the selected year. The table lists every archetype with at least `MIN_LISTED_SHARE` (1%) of the picked year's decks, most decks first and level ones by tag, the rule `most_played` already applied to the latest year for the list. For the latest year the rows are `most_played`'s, in its order, which a test holds. The tool still returns every archetype the year held, and the surface applies the cut. On the 2026-12 record that is 31, 28, 24 and 28 rows for 2023 to 2026, of 47, 77, 86 and 95 archetypes played.
+
+**The caption's two counts, as they now read.** The #175 amendment's two counts stay, said of rows and ranges: "16 of the 28 most played archetypes finished above the middle of the field, 3 by more than their 90% range." The second count reads "none" at zero. A second caption states the cut and the year: "The archetypes with at least 1% of the year's decks, of 95 played. 2026 so far: 95 events, 3,576 decks.", with "so far" on the latest year alone. On the 2026-12 record the first caption reads 16 of 31 and 1 for 2023, 15 of 28 and 1 for 2024, 14 of 24 and 1 for 2025, and 16 of 28 and 3 for 2026.
+
+**A finish is in one of three states, read from its range.** The scatter left a reader to judge a bar against the 0.5 line. A row states it: above the middle where the whole range is above 0.5, below where the whole range is below it, and neither otherwise. An end exactly on 0.5 has not cleared it, and a mean with no range is neither. The two clear states take a mark (▲, ▼) and a hue each, so the state does not rest on colour alone. The rule that no mean is stated without its interval holds: the range is a column beside the mean, and under it on a narrow screen.
+
+**The FAQ's claim about the cut was measured again.** With the cut at 25, the drawn archetypes finished better than the ones left out in every year. With the cut at 1% they still do: over the scored decks of events that published a field, with 1 as first, the listed archetypes' decks average 0.515 / 0.525 / 0.522 / 0.525 for 2023 to 2026 against 0.443 / 0.424 / 0.453 / 0.458 for the decks of those left out, and the whole field averages 0.509. A live test holds the claim to the record in hand.
