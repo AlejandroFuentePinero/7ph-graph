@@ -15,6 +15,7 @@ on a shared string.
 
 from dataclasses import dataclass
 from decimal import Decimal
+from fractions import Fraction
 from datetime import datetime
 from typing import Literal
 
@@ -22,6 +23,7 @@ import ladybug
 
 from graph7ph import numfmt
 from graph7ph.db import rows
+from graph7ph.trends import _cut_only_events, _event_dates, _months_before
 
 Kind = Literal["Pilot", "Deck", "Card", "Archetype", "Macro", "Event", "Placement"]
 
@@ -670,6 +672,85 @@ def _registered(conn: ladybug.Connection, events: set[str]) -> dict[str, datetim
            RETURN e.event, min(f.createdAt)""",
         {"events": sorted(events)},
     )))
+
+
+# The windows a deck example is looked for in (issue #430), in calendar months back
+# from the newest event on record, nearest first; past the last, everything on record.
+DECK_EXAMPLE_WINDOWS = (3, 6, 12)
+
+
+@dataclass(frozen=True)
+class DeckExample:
+    """The deck an archetype's row links as its example (issue #430): its id, which
+    is its Moxfield id, and its event's registration date (ADR 0013), the age the
+    link states."""
+
+    deck_id: str
+    date: datetime
+
+
+def deck_examples(
+    conn: ladybug.Connection, canon: str | None = None, board: str | None = None
+) -> dict[str, DeckExample]:
+    """Each archetype's best performing recent deck, by archetype tag (issue #430).
+
+    What a row of the Meta share table and an archetype's page link as its "Deck
+    example" (no card), and a row of a card's Usage table (the card, on the board
+    picked). One rule, ruled with the owner on 2026-12-15:
+
+    - **The best** is the deck with the least of its field at or above it, place
+      over field size: 5th of 311 (1.6%) beats 1st of 24 (4.2%). A good result at a
+      major wins on that alone, so majors take no rule of their own.
+    - **Only from an event that published its field.** A top-8 bracket is left out
+      (:func:`graph7ph.trends._cut_only_events`, ADR 0022): its field is often the
+      build's floor rather than a count, and the field is half the score.
+    - **Recent first:** the last 3 months, then 6, then 12, then everything
+      (:data:`DECK_EXAMPLE_WINDOWS`), in calendar months back from the newest event
+      on record, an event dated by its first deck registration (ADR 0013).
+    - **Ties** go to the newer event, then the lower deck id.
+
+    A deck counts under its primary archetype only (ADR 0023), which the graph
+    holds as its family (ADR 0031). ``canon`` keeps the decks running that card
+    and ``board`` scopes it as the usage query does: ``None`` (or empty) either board,
+    ``"Main"`` or ``"Side"`` that board alone. An archetype with no deck to offer
+    is left out. Nothing is stored: a new bundle moves every pick with it.
+    """
+    decks = list(rows(conn.execute(
+        """MATCH (a:Archetype)<-[:HAS_ARCHETYPE {isPrimary: true}]-(d:Deck)
+                 -[:PLAYED_AT]->(e:Event)
+           WHERE d.placement IS NOT NULL AND e.fieldSize IS NOT NULL
+                 AND NOT e.event IN $skip
+           RETURN a.tag, d.deckId, d.placement, e.fieldSize, e.event""",
+        {"skip": _cut_only_events(conn)},
+    )))
+    if canon is not None:
+        # Read apart and kept here: the engine takes the join above with the card
+        # and its board in it at about one and a half times the cost (measured on
+        # the 2026-12 record, 57 against 39 ms a card).
+        running = {deck_id for deck_id, on in rows(conn.execute(
+            "MATCH (:Card {canon: $canon})<-[cont:CONTAINS]-(d:Deck) "
+            "RETURN d.deckId, cont.board", {"canon": canon},
+        )) if not board or on == board}
+        decks = [deck for deck in decks if deck[1] in running]
+    if not decks:
+        return {}
+    dates = _event_dates(conn)
+    newest = max(dates.values())
+    # How far back each deck's event reaches: the first window holding it.
+    reach = [_months_before(newest, months) for months in DECK_EXAMPLE_WINDOWS]
+
+    def window(event: str) -> int:
+        return next((i for i, start in enumerate(reach) if dates[event] >= start),
+                    len(reach))
+
+    # Each archetype's best so far, by its rank and with the event it was played at.
+    best: dict[str, tuple[tuple[int, Fraction, float, str], str]] = {}
+    for tag, deck_id, place, field, event in decks:
+        rank = (window(event), Fraction(place, field), -dates[event].timestamp(), deck_id)
+        if tag not in best or rank < best[tag][0]:
+            best[tag] = (rank, event)
+    return {tag: DeckExample(rank[-1], dates[event])
+            for tag, (rank, event) in best.items()}
 
 
 def pilot_catalogue(conn: ladybug.Connection) -> list[tuple[str, str]]:
