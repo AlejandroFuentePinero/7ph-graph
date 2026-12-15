@@ -37,7 +37,7 @@ import plotly.graph_objects as pgo
 # Importing it fully at module load closes that window before launch, so the Trends
 # charts cannot lose the race on a cold start.
 
-from graph7ph import community, numfmt, palette, parts, theme
+from graph7ph import community, numfmt, palette, parts, prototype_404, theme  # PROTOTYPE #404
 from graph7ph.db import open_database
 from graph7ph.explore import RenderPlan, assess, dominant_kind
 from graph7ph.figures import figures_path
@@ -4481,6 +4481,7 @@ def build_app(artifact: Path) -> gr.Blocks:
             gr.update(visible=False),                               # heading
             gr.update(visible=False),                               # plot
             gr.update(value=DRAWING_LABEL, visible=True),           # note
+            gr.update(),                                            # PROTOTYPE #404
         )
 
     def draw_landscape(year):
@@ -4489,6 +4490,9 @@ def build_app(artifact: Path) -> gr.Blocks:
             gr.update(value=heading, visible=heading is not None),
             gr.update(value=fig, visible=fig is not None),
             gr.update(value=note, visible=note is not None),
+            gr.update(value=prototype_404.cards(  # PROTOTYPE #404
+                ladybug.Connection(db), int(year), trend_series, pages, best_decks,
+                latest_landscape_year)),
         )
 
     # The Archetypes picker's catalogue, offering every archetype that can draw a
@@ -5014,7 +5018,8 @@ def build_app(artifact: Path) -> gr.Blocks:
             # Who is played, as a list (#334). It was a chart of dashed lines under a
             # cut control and a focus picker; a list is read without either, so the
             # tab's one control is the landscape's year.
-            with gr.Group(elem_classes="insight-card"):
+            # PROTOTYPE #404: marked, so the table variant can fold it.
+            with gr.Group(elem_classes="insight-card p404g p404-today p404-b p404-c"):
                 gr.HTML(value=_share_list(trend_series, pages, best_decks), padding=False)
 
             # The year governs the landscape alone, so it sits beside it (#332): in a
@@ -5024,6 +5029,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                 landscape_year = gr.Radio(
                     choices=[(str(y), y) for y in corpus_years],
                     value=latest_landscape_year, label="Year",
+                    elem_classes="p404-year",  # PROTOTYPE #404
                 )
             # A graph with no archetype at all has no year to open on, so the card shows
             # the same shape of refusal a thin year does rather than failing to build.
@@ -5031,7 +5037,10 @@ def build_app(artifact: Path) -> gr.Blocks:
                 _landscape_view(latest_landscape_year) if latest_landscape_year
                 else (None, None, "No archetypes to place on a landscape yet.")
             )
-            with gr.Group(elem_classes="insight-card", elem_id="landscape-result"):
+            # PROTOTYPE #404: today's scatter, on show under "today" alone, and
+            # after it the variants' own cards.
+            with gr.Group(elem_classes="insight-card p404g p404-today",
+                          elem_id="landscape-result"):
                 landscape_heading = gr.HTML(
                     value=_ls_heading, visible=_ls_heading is not None, padding=False,
                 )
@@ -5044,12 +5053,18 @@ def build_app(artifact: Path) -> gr.Blocks:
             # Chained with `.then`, which unlike `.success` runs whether the query
             # returned or raised, so a refusal cannot leave the card stuck reading
             # "Drawing…".
-            landscape_outputs = [landscape_heading, landscape_plot, landscape_note]
+            landscape_p404 = gr.HTML(  # PROTOTYPE #404
+                value=(prototype_404.cards(
+                    catalogue, latest_landscape_year, trend_series, pages, best_decks,
+                    latest_landscape_year) if latest_landscape_year else ""),
+                padding=False, js_on_load=theme.STANDINGS_JS, elem_id="p404-result")
+            landscape_outputs = [landscape_heading, landscape_plot, landscape_note,
+                                 landscape_p404]  # PROTOTYPE #404
             landscape_year.change(
                 landscape_drawing, outputs=landscape_outputs,
             ).then(
                 draw_landscape, inputs=landscape_year, outputs=landscape_outputs,
-            ).then(fn=None, js=theme.into_view_js("landscape-result"))
+            ).then(fn=None, js=theme.into_view_js("landscape-result", "p404-result"))
 
         # Archetypes is one archetype's page (#332), working like Cards and Pilots:
         # pick one and its head, its share over time and its finishes over time draw,
