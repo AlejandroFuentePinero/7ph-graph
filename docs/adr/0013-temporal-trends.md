@@ -1,5 +1,7 @@
 # Temporal trends: a Series return type, a decoupled trend tab, and four agent tools
 
+> Amended by issue #447: a card's adoption and a pair's are drawn a quarter at a time, as an archetype's share is ([amendment](#amended-2026-12-16-447-a-cards-adoption-is-drawn-a-quarter-at-a-time)).
+
 > Amended by issue #445: an archetype's share is drawn a quarter at a time, by the registration proxy the timelines already date with ([amendment](#amended-2026-12-15-445-an-archetypes-share-is-drawn-a-quarter-at-a-time)).
 
 > Amended by issue #441: the landscape is drawn as a table of the picked year, and its display cut is the list's 1% rule ([amendment](#amended-2026-12-15-441-the-landscape-is-a-table-and-its-display-cut-is-the-lists-1-rule)).
@@ -449,3 +451,18 @@ The first card on an archetype's page, "Share over time", was a line of one poin
 **A thin quarter is drawn hollow and sets no part of the scale.** A quarter of fewer than `MIN_QUARTER_DECKS` (50) decks is drawn in outline: two are on the record, 2023 Q1 (7 decks, one event) and 2024 Q3 (14, one event), and a hollow column is drawn for 16 of the 96 archetypes offered. It is not a floor, since the quarter's share is drawn and printed. It is kept out of the scale, which is the smallest of a fixed ladder of round shares at or over the tallest full quarter: set by every quarter, a hollow column was the tallest on the chart for 14 of the 96 (one deck of the seven in 2023 Q1 is 14%), and at least half as tall again as the tallest full quarter for 11. A hollow column past the top is cut open at the top of the plot and still prints its share.
 
 The head's tile "Share in" the latest year goes, alone and for a pair: the card prints every year's share and decks. A pair draws two columns a quarter in the hues the running count under it uses for the same two archetypes.
+
+## Amended 2026-12-16 (#447): a card's adoption is drawn a quarter at a time
+
+"Adoption over time", on both views of the Cards tab, was a line of one point a year. It is #445's chart now, a column a quarter, built from the pick on #407 (the prototype is the tag `archive/prototype-407-card-adoption`, variant A). Thoughtseize is 59% of 2026's decks, and its four quarters run 55%, 54%, 57% and 64%. Super Shredder, first seen in 2026, was one point and is four quarters: 2%, 12%, 15% and 19%.
+
+**#445's amendment is carried from the meta share to a card's adoption and a pair's.** A quarter and its year are #445's: an event counts in the quarter of its first registration and in its `IN_YEAR` year. Two queries read a card's decks a quarter under the board picked and a pair's (`trends.card_adoption_by_quarter`, `trends.pair_adoption_by_quarter`). Over all 5,610 cards on the 2026-12 record, and under each board, a year's quarters sum to its cell of `card_adoption_over_time`, decks and totals both (measured once over every card; a test holds it for a sample through both tools, and for every card by holding each deck to one event and each event to one year). `card_adoption_over_time`, `pair_adoption_over_time` and what an agent reads are unchanged.
+
+**The board narrows the count and never the base**, as it did a year: Thoughtseize on the side board in 2026 is 205 / 3,576.
+
+**The rule for a share is held.** No cell is withheld, an absence is a zero (a stub on the baseline), a quarter with no event draws nothing and says "No event", and no direction is inferred. The base N is printed for the year under its four quarters ("59%, 2,102 / 3,576 decks"), and carried for a quarter by what its column says under the pointer ("801 / 1,246 decks · 2026 Q4") and by the hollow mark. A quarter of fewer than `MIN_QUARTER_DECKS` decks is drawn hollow and sets no part of the scale: 560 of the 5,610 cards draw a hollow column, 362 have one cut at the top of the plot, and 3 have no deck in any full quarter, so their scale is set by the hollow ones.
+
+**The card-adoption cut still takes direct colour**, now with three series for a pair: each card, then "Together", the decks running both, in the palette's first three hues. Three columns a quarter leave no room for a figure over each, so a pair's columns carry none, and say their value under the pointer.
+
+The head's tiles "Adoption in" the latest year and "Change from" the year before go, and a pair's "Together in" and its change: the chart prints every year's share and decks. With them goes the app's last Plotly figure, and the thin dashed join and hollow markers this ADR fixed for a line of years have no chart left to govern: a column is an observation and nothing joins it.
+

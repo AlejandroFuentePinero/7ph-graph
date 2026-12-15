@@ -1302,11 +1302,14 @@ def meta_share_over_time(conn: ladybug.Connection) -> Series:
 
 @dataclass(frozen=True)
 class QuarterCell:
-    """One archetype's decks in one quarter, and every deck that quarter (#445).
+    """One series' decks in one quarter, and every deck that quarter (#445, #447).
 
-    ``n`` counts the decks by their primary archetype, as :class:`SeriesCell` does,
-    and ``total`` every deck at the quarter's events, so ``n / total`` is the
-    quarter's share and a year's quarters sum to its :class:`SeriesCell`. A cell of
+    A series is an archetype, whose ``n`` counts the decks by their primary
+    archetype as :class:`SeriesCell` does, or a card or a pair of cards, whose ``n``
+    counts the decks running it as :class:`AdoptionCell` does. ``tag`` names it: the
+    archetype's tag, the card's canon, or a pair's two canons joined by " + ".
+    ``total`` is every deck at the quarter's events, so ``n / total`` is the
+    quarter's share and a year's quarters sum to the year's cell. A cell of
     ``n == 0`` is a real zero.
     """
 
@@ -1315,6 +1318,74 @@ class QuarterCell:
     quarter: int
     n: int
     total: int
+
+
+def _quarters(
+    conn: ladybug.Connection,
+) -> tuple[dict[str, tuple[int, int]], dict[tuple[int, int], int]]:
+    """Each event's ``(year, quarter)``, and every deck of each quarter that holds an
+    event: the frame every quarterly series shares (:func:`meta_share_by_quarter`
+    says how an event's year and quarter are read)."""
+    dates = _event_dates(conn)
+    quarter_of = {
+        event: (year, (dates[event].month - 1) // 3 + 1)
+        for event, year in rows(conn.execute(
+            "MATCH (e:Event)-[:IN_YEAR]->(y:Year) RETURN e.event, y.year"))
+    }
+    totals: dict[tuple[int, int], int] = {}
+    for event, decks in rows(conn.execute(
+        "MATCH (d:Deck)-[:PLAYED_AT]->(e:Event) RETURN e.event, count(DISTINCT d)"
+    )):
+        key = quarter_of[event]
+        totals[key] = totals.get(key, 0) + decks
+    return quarter_of, totals
+
+
+def _quarterly(conn: ladybug.Connection, tag: str, per_event) -> list[QuarterCell]:
+    """A series' decks a quarter from its decks an event, ``(event, decks)`` rows: a
+    cell for every quarter that holds an event, oldest first, a quarter it has no
+    deck in a real zero."""
+    quarter_of, totals = _quarters(conn)
+    counts: dict[tuple[int, int], int] = {}
+    for event, n in per_event:
+        key = quarter_of[event]
+        counts[key] = counts.get(key, 0) + n
+    return [QuarterCell(tag, year, quarter, counts.get((year, quarter), 0), total)
+            for (year, quarter), total in sorted(totals.items())]
+
+
+def card_adoption_by_quarter(
+    conn: ladybug.Connection, canon: str, board: str | None = None
+) -> list[QuarterCell]:
+    """One card's decks a quarter, and every deck that quarter (issue #447): the
+    quarterly form of :func:`card_adoption_over_time`, which a card's Adoption over
+    time draws as a column a quarter.
+
+    A quarter and its year are :func:`meta_share_by_quarter`'s, so a year's quarters
+    sum to that year's cell of :func:`card_adoption_over_time`, under each board.
+    ``board`` scopes the count as it scopes the year's, never the base. Not an agent
+    tool: the yearly series is what the agent reads.
+    """
+    where = "WHERE cont.board = $board" if board else ""
+    params = {"canon": canon, "board": board} if board else {"canon": canon}
+    return _quarterly(conn, canon, rows(conn.execute(
+        f"""MATCH (:Card {{canon: $canon}})<-[cont:CONTAINS]-(d:Deck)-[:PLAYED_AT]->(e:Event)
+           {where}
+           RETURN e.event, count(DISTINCT d)""",
+        params,
+    )))
+
+
+def pair_adoption_by_quarter(conn: ladybug.Connection, a: str, b: str) -> list[QuarterCell]:
+    """The decks running both of two cards a quarter, on either board, and every deck
+    that quarter (issue #447): the quarterly form of :func:`pair_adoption_over_time`,
+    whose year cells its quarters sum to."""
+    return _quarterly(conn, f"{a} + {b}", rows(conn.execute(
+        """MATCH (:Card {canon: $a})<-[:CONTAINS]-(d:Deck)-[:CONTAINS]->(:Card {canon: $b})
+           MATCH (d)-[:PLAYED_AT]->(e:Event)
+           RETURN e.event, count(DISTINCT d)""",
+        {"a": a, "b": b},
+    )))
 
 
 def meta_share_by_quarter(conn: ladybug.Connection) -> dict[str, list[QuarterCell]]:
@@ -1334,18 +1405,7 @@ def meta_share_by_quarter(conn: ladybug.Connection) -> dict[str, list[QuarterCel
     was registered in has no cell at all, which is not a zero. Not an agent tool:
     ``meta_share_over_time`` is the share the agent reads.
     """
-    dates = _event_dates(conn)
-    quarter_of = {
-        event: (year, (dates[event].month - 1) // 3 + 1)
-        for event, year in rows(conn.execute(
-            "MATCH (e:Event)-[:IN_YEAR]->(y:Year) RETURN e.event, y.year"))
-    }
-    totals: dict[tuple[int, int], int] = {}
-    for event, decks in rows(conn.execute(
-        "MATCH (d:Deck)-[:PLAYED_AT]->(e:Event) RETURN e.event, count(DISTINCT d)"
-    )):
-        key = quarter_of[event]
-        totals[key] = totals.get(key, 0) + decks
+    quarter_of, totals = _quarters(conn)
     counts: dict[tuple[str, tuple[int, int]], int] = {}
     for tag, event, n in rows(conn.execute(
         """MATCH (d:Deck)-[:HAS_ARCHETYPE {isPrimary: true}]->(a:Archetype),

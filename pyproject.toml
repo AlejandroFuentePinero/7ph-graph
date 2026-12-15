@@ -28,18 +28,11 @@ dependencies = [
     # The extras are the ones the Space installs gradio with, so the lock the Space's
     # requirements are written from resolves the same set the Space does (issue #298).
     "gradio[oauth,mcp]>=6,<7",
-    "plotly>=5,<7",
     "pydantic>=2.9,<3",
     "requests>=2.32,<3",
     # The snapshot mirror's Hub client (issue #267). gradio pulls it in as well, but
-    # the pipeline step that depends on it is this project's to declare, by the same
-    # rule as pandas below.
+    # the pipeline step that depends on it is this project's to declare.
     "huggingface-hub>=1,<2",
-    # Imported by `graph7ph.app` at module load, not called anywhere: it warms the
-    # module before a request thread can meet it half-initialised (see the note at
-    # that import). gradio pulls it in as well, but a guard this app relies on is
-    # this app's dependency to declare (issue #197).
-    "pandas>=2,<3",
 ]
 
 [project.scripts]
