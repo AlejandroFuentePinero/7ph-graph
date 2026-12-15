@@ -35,7 +35,7 @@ import plotly.graph_objects as pgo
 # Importing it fully at module load closes that window before launch, so the Trends
 # charts cannot lose the race on a cold start.
 
-from graph7ph import community, numfmt, palette, parts, theme
+from graph7ph import community, numfmt, palette, parts, prototype_410, theme  # PROTOTYPE #410
 from graph7ph.db import open_database
 from graph7ph.figures import figures_path
 from graph7ph.query import (
@@ -721,7 +721,7 @@ def _finishes_chart(played: list[PilotDeck], pages: Pages, majors: frozenset[str
     counts = dict(_archetypes_played(played))
     ranked = list(counts)
     hue = _archetype_hues(ranked)
-    neutral = theme.TOKENS["text-mute"]
+    neutral = "var(--text-mute)"  # PROTOTYPE #410
     # Where the Specialisation card is under this one (issue #419), each dot says
     # which of its rows it answers to, and the key counts nothing: the table does.
     carded = _has_specialisation(played)
@@ -886,7 +886,7 @@ def _classes_drawn(ranked: Sequence[tuple[str, int]], n: int, steps: Sequence[st
     how many they are (the owner's note of 2026-12-14). One class has no pie: it
     would be a disc.
     """
-    neutral = theme.TOKENS["text-mute"]
+    neutral = "var(--text-mute)"  # PROTOTYPE #410
     named, rest = ranked[:len(steps)], ranked[len(steps):]
     fills = [*steps, *[neutral] * len(rest)]
     bars = "".join(
@@ -949,7 +949,7 @@ def _specialisation_card(
         answer + f"<div class='spec-breadth'>{html.escape(breadth)}</div>"))
 
     hue = _archetype_hues([name for name, _ in played])
-    neutral = theme.TOKENS["text-mute"]
+    neutral = "var(--text-mute)"  # PROTOTYPE #410
 
     def row(at: int, name: str, events: int) -> str:
         with_it: dict[str, int] = {}
@@ -1968,10 +1968,11 @@ def _masthead_html(cov: Coverage, built_iso: str | None) -> str:
     """
     return (
         "<div class='brand'>"
-        f"<span class='brand-mark' aria-hidden='true'>{theme.mark_svg()}</span>"
+        f"<span class='brand-mark' aria-hidden='true'>{theme.mark_svg(inline=True)}</span>"  # PROTOTYPE #410
         f"<h1 class='brand-name'>{theme.TAB_TITLE}</h1>"
         "</div>"
-        f"<div class='freshness tabular'>{_freshness(cov, built_iso)}</div>"
+        f"<div class='freshness tabular'><span>{_freshness(cov, built_iso)}</span>"
+        f"{prototype_410.switch_html()}</div>"  # PROTOTYPE #410
     )
 
 
@@ -2973,7 +2974,8 @@ def _trend_figure(series: Series, tags: list[str]) -> pgo.Figure:
     fig = pgo.Figure()
     # Drawn in the caller's order, keeping only tags that have cells.
     drawn = [t for t in tags if t in by_tag]
-    hues = palette.assign(drawn)
+    hues = {tag: palette.hex_of(hue)  # PROTOTYPE #410
+            for tag, hue in palette.assign(drawn).items()}
     for tag in drawn:
         cells = by_tag[tag]
         archetype = cells[0].archetype
@@ -3241,7 +3243,7 @@ def _adoption_figure(cards: list[tuple[str, Series]]) -> pgo.Figure:
     # `assign`'s past-eight None.
     colours = palette.assign([name for name, _ in cards])
     for card_name, series in cards:
-        colour = colours[card_name]
+        colour = palette.hex_of(colours[card_name])  # PROTOTYPE #410
         cells = sorted(series.cells, key=lambda c: c.year)
         fig.add_trace(pgo.Scatter(
             x=[str(c.year) for c in cells],

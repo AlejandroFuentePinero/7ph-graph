@@ -126,6 +126,8 @@ def contrast_ratio(fg: str, bg: str) -> float:
 def ink_on(fill: str) -> str:
     """The ink a name set on ``fill`` reads better in: the page's dark ground or
     white (issue #419, a segment of the Specialisation strip)."""
+    if fill.startswith("var(--"):  # PROTOTYPE #410: a palette's own answer
+        return f"var(--ink-on-{fill[6:-1]})"
     return max((TOKENS["bg"], "#ffffff"), key=lambda ink: contrast_ratio(ink, fill))
 
 
@@ -161,16 +163,23 @@ def _faq_tag_tints() -> str:
 
 def _rgba(hex_colour: str, alpha: float) -> str:
     """A hex colour as an ``rgba()`` string at the given alpha."""
-    r, g, b = (int(hex_colour[i:i + 2], 16) for i in (1, 3, 5))
-    return f"rgba({r}, {g}, {b}, {alpha})"
+    # PROTOTYPE #410: the mix is left to the browser, over whichever palette is on.
+    return f"color-mix(in srgb, {_as_variable(hex_colour)} {alpha * 100:g}%, transparent)"
+
+
+def _as_variable(colour: str) -> str:
+    """PROTOTYPE #410: a token's hex as the variable that holds it."""
+    if colour.startswith("var("):
+        return colour
+    return f"var(--{next(name for name, hex_ in TOKENS.items() if hex_ == colour)})"
 
 
 def _tint(hex_colour: str, alpha: float, ground: str) -> str:
     """``hex_colour`` at ``alpha`` over ``ground``, as the one solid colour that
     draws: for a tinted cell that must hide what passes under it."""
-    over, under = ([int(colour[i:i + 2], 16) for i in (1, 3, 5)]
-                   for colour in (hex_colour, ground))
-    return "#" + "".join(f"{round(g + (c - g) * alpha):02x}" for c, g in zip(over, under))
+    # PROTOTYPE #410: mixed in the browser, as `_rgba` is.
+    return (f"color-mix(in srgb, {_as_variable(hex_colour)} {alpha * 100:g}%, "
+            f"{_as_variable(ground)})")
 
 
 def build_css() -> str:
@@ -1758,7 +1767,14 @@ footer {{ display: none !important; }}
 }}
 
 }}
-"""
+""" + _prototype_410_css()
+
+
+def _prototype_410_css() -> str:
+    """PROTOTYPE #410: the palettes, after everything they override."""
+    from graph7ph import prototype_410
+
+    return prototype_410.css()
 
 
 def dark_theme():
@@ -1895,9 +1911,12 @@ TAB_TITLE = "7PH Graph"
 _NODES = [(16, 7.5), (23.5, 21), (8.5, 21)]
 
 
-def mark_svg() -> str:
+def mark_svg(inline: bool = False) -> str:
     """The graph mark as SVG source: the favicon, and the mark in the page's header."""
     accent = TOKENS["accent-bright"]
+    ground = TOKENS["bg"]
+    if inline:  # PROTOTYPE #410: the header's mark follows the palette
+        accent, ground = "var(--accent-bright)", "var(--bg)"
     # Edges first, so the nodes cap their ends rather than the strokes crossing them.
     edges = "".join(
         f"<line x1='{x1}' y1='{y1}' x2='{x2}' y2='{y2}' stroke='{accent}' "
@@ -1909,7 +1928,7 @@ def mark_svg() -> str:
     )
     return (
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'>"
-        f"<rect width='32' height='32' rx='7' fill='{TOKENS['bg']}'/>"
+        f"<rect width='32' height='32' rx='7' fill='{ground}'/>"
         f"{edges}{nodes}</svg>"
     )
 
@@ -1974,8 +1993,11 @@ def ground_style() -> str:
     selector that outranks the template's, so its rule paints the ground it was
     asked for.
     """
+    from graph7ph import prototype_410  # PROTOTYPE #410
+
     return (
         f"<style>:root:root {{ --bg: {TOKENS['bg']}; --text: {TOKENS['text']}; }}</style>"
+        + prototype_410.head()
     )
 
 

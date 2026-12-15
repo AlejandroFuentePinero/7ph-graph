@@ -108,3 +108,24 @@ def assign(entities: Iterable[str]) -> dict[str, str | None]:
 # no graph (#436); the order is kept so every hue stays the one it was. Deck leads,
 # so it lands on slot 1 (blue), the one worked example §5 names.
 KIND_COLOURS = assign(("Deck", "Pilot", "Card", "Archetype", "Macro", "Event"))
+
+
+# PROTOTYPE #410, to the end of the file. Every colour this module hands out is a
+# stylesheet variable, so that a page drawn on the server follows the palette picked
+# in the browser. The hexes above are kept as the dark palette's values
+# (`prototype_410._values`) and for the three Plotly charts, which cannot read a
+# variable (`hex_of`).
+HEX_CATEGORICAL, HEX_CLASS_STEPS, HEX_CARD_CLASS_STEPS = CATEGORICAL, CLASS_STEPS, CARD_CLASS_STEPS
+CATEGORICAL = tuple(f"var(--hue-{n})" for n in range(1, len(HEX_CATEGORICAL) + 1))
+CLASS_STEPS = tuple(f"var(--class-{n})" for n in range(1, len(HEX_CLASS_STEPS) + 1))
+CARD_CLASS_STEPS = tuple(f"var(--cclass-{n})" for n in range(1, len(HEX_CARD_CLASS_STEPS) + 1))
+KIND_COLOURS = assign(("Deck", "Pilot", "Card", "Archetype", "Macro", "Event"))
+
+
+def first_played(years: int) -> list[str]:  # noqa: F811
+    return [f"var(--fp-{years}-{at})" for at in range(years)]
+
+
+def hex_of(colour: str) -> str:
+    """The dark theme's hex for one of the hue variables above."""
+    return HEX_CATEGORICAL[CATEGORICAL.index(colour)]
