@@ -76,8 +76,10 @@ from graph7ph.trends import (
     MIN_ARCHETYPE_EVENTS,
     MIN_CAREER_MAJORS,
     MIN_LISTED_SHARE,
+    MIN_QUARTER_DECKS,
     MIN_RECENT_MAJORS,
     PlayerLeaderboard,
+    QuarterCell,
     RACE_RECENCY_MONTHS,
     RaceCell,
     Series,
@@ -87,6 +89,7 @@ from graph7ph.trends import (
     comparable_points,
     latest_deck_year,
     major_events,
+    meta_share_by_quarter,
     majors_held,
     most_played,
     run_series,
@@ -1378,6 +1381,110 @@ def _archetype_count_card(name_a: str, name_b: str | None, series: Series | None
             over=bounds))
 
 
+# The round shares Share over time's scale can top out at (issue #445): the smallest
+# at or over its tallest full quarter.
+_SHARE_STEPS = (0.005, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.1, 0.12, 0.15, 0.2,
+                0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1)
+
+
+def _share_top(runs: list[list[QuarterCell]]) -> float:
+    """Share over time's scale: the smallest of :data:`_SHARE_STEPS` at or over the
+    tallest quarter of :data:`trends.MIN_QUARTER_DECKS` decks or more, of either
+    side for a pair. A hollow quarter sets none of it, since one deck of the seven
+    in 2023 Q1 is 14%; where no full quarter holds a deck, the hollow ones do."""
+    shares = [(cell.n / cell.total, cell.total >= MIN_QUARTER_DECKS)
+              for run in runs for cell in run]
+    tallest = (max((share for share, full in shares if full), default=0)
+               or max((share for share, _ in shares), default=0))
+    return next(step for step in _SHARE_STEPS if step >= tallest)
+
+
+def _share_card(sides: list[tuple[str, str]], shares: Series,
+                quarters: Mapping[str, list[QuarterCell]]) -> str:
+    """The first card of an archetype's page (issue #445): its share of the decks a
+    quarter, a column each, for every year on record, oldest first.
+
+    ``sides`` is the archetype as ``(tag, name)``, or two for a pair, which draws two
+    columns a slot in :data:`_PAIR_HUES`, the first for the page's archetype: the
+    hues the running count under it draws the same two in, named in the key. Under
+    a pair's year each side's share and decks, then the year's. ``quarters`` is each tag's
+    quarters (:func:`trends.meta_share_by_quarter`), and ``shares`` the meta-share
+    matrix, whose cells give each year's figure under its four slots: the share and
+    its decks, with "so far" on the newest year. The quarters sum to them.
+
+    A slot no event was registered in draws nothing and says so. A quarter the
+    archetype has no deck in is a real zero, a stub on the baseline. A quarter of
+    fewer than :data:`trends.MIN_QUARTER_DECKS` decks is drawn hollow, with a key
+    line only where one is, and sets no part of the scale (:func:`_share_top`): one
+    past the top is cut open at the top of the plot and still prints its share.
+    Each column's hover text carries the quarter's decks. The frame is the running
+    count's under it (:func:`_count_chart`): the y title, three lines of scale and a
+    dashed rule where each later year starts.
+    """
+    years = [sorted((cell for cell in shares.cells if cell.tag == tag),
+                    key=lambda cell: cell.year) for tag, _ in sides]
+    runs = [quarters[tag] for tag, _ in sides]
+    by_quarter = [{(cell.year, cell.quarter): cell for cell in run} for run in runs]
+    top = _share_top(runs)
+    latest = latest_deck_year(shares)
+    paired = len(sides) > 1
+    plotted, named, hollow = "", "", False
+    for cells in zip(*years):
+        year = cells[0].year
+        slots = ""
+        for quarter in range(1, 5):
+            if (year, quarter) not in by_quarter[0]:
+                slots += (f"<div class='share-q none' title='{year} Q{quarter}: no event'>"
+                          f"<span class='share-gone'>No event</span><span class='share-qn'>Q{quarter}"
+                          "</span></div>")
+                continue
+            thin = by_quarter[0][year, quarter].total < MIN_QUARTER_DECKS
+            columns = ""
+            for (_, name), run, hue in zip(sides, by_quarter, _PAIR_HUES):
+                cell = run[year, quarter]
+                share = cell.n / cell.total
+                hollow = hollow or (thin and cell.n > 0)
+                said = html.escape(f"{year} Q{quarter}: {name} {numfmt.share(share)}, "
+                                   f"{numfmt.count_of(cell.n, cell.total, 'decks')}",
+                                   quote=True)
+                classes = ("share-col" + ("" if cell.n else " zero")
+                           + (" cut" if share > top else ""))
+                columns += (f"<span class='{classes}' style='--share:{min(share, top):.5f};"
+                            f"--hue:{hue}' "
+                            f"title='{said}'><em>{numfmt.share(share) if cell.n else ''}"
+                            "</em></span>")
+            slots += (f"<div class='share-q{' thin' if thin else ''}'>{columns}"
+                      f"<span class='share-qn'>Q{quarter}</span></div>")
+        plotted += f"<div class='share-year'>{slots}</div>"
+        sofar = "<span class='share-sofar'> so far</span>" if year == latest else ""
+        cell = cells[0]
+        if paired:
+            said = "".join(
+                f"<span class='share-side'>{_swatch(hue)}{numfmt.share(side.share)}"
+                f"<span class='share-n'> {side.n:,}</span></span>"
+                for side, hue in zip(cells, _PAIR_HUES))
+            said += f"<span class='share-of'>of {cell.year_total:,}"
+        else:
+            said = (f"<span class='share-side'>{numfmt.share(cell.share)}</span>"
+                    f"<span class='share-of'>{cell.n:,} / {cell.year_total:,}")
+        named += (f"<div class='share-yname'><b>{year}{sofar}</b>{said}"
+                  "<span class='share-unit'>&nbsp;decks</span></span></div>")
+    key = "".join(f"<span class='share-who'>{_swatch(hue)}{html.escape(name)}</span>"
+                  for (_, name), hue in zip(sides, _PAIR_HUES)) if paired else ""
+    key += (f"<span class='share-who'><span class='key-hollow'></span>A quarter of fewer than "
+            f"{MIN_QUARTER_DECKS} decks</span>" if hollow else "")
+    ticks = "".join(f"<i class='share-tick' style='top:{at}'>{value * 100:g}%</i>"
+                    for at, value in (("0", top), ("50%", top / 2), ("100%", 0)))
+    return (
+        _chart_heading("Share over time")
+        + (f"<div class='share-key'>{key}</div>" if key else "")
+        + f"<div class='share-chart{' paired' if paired else ''}' style='--top:{top:g}'>"
+        "<div class='fin-ytitle'>Share of decks, a column a quarter</div>"
+        f"<div class='share-plot'><div class='share-data'>{ticks}"
+        f"<div class='share-years'>{plotted}</div></div></div>"
+        f"<div class='share-ynames'>{named}</div></div>")
+
+
 def _adoption_tiles(adoption: Series, this_year: str) -> list[parts.Tile]:
     """The two tiles an adoption series states: the share in the record's latest
     year, labelled ``this_year`` with that year, and its change from the year before.
@@ -1519,16 +1626,16 @@ def _pair_years_card(together: Series, cards: list[tuple[str, Series]]) -> str:
 def _archetype_tiles(
     tag: str, shares: Series, landscape: Series | None, played_at: int, year_events: int,
 ) -> list[parts.Tile]:
-    """An archetype's four tiles: its row of Metagame's table for the record's
+    """An archetype's three tiles: its row of Metagame's table for the record's
     latest year (issues #332, #441).
 
-    Its share of that year's decks, where that ranks it among the archetypes played,
-    its mean finish, and the events it was played at. ``shares`` is the
-    meta-share matrix, so the share is the last point of the chart under the head.
-    ``landscape`` is that year's landscape, and the finish is the archetype's cell of
-    it: the mean with the 90% range the table draws beside it, since no mean is
-    stated without one (ADR 0013). ``None`` where the year is too thin to table. A
-    test holds them to the table's row and to the archetype's timeline.
+    Where its share of that year's decks ranks it among the archetypes played, its mean
+    finish, and the events it was played at. ``shares`` is the meta-share matrix. The
+    share itself was a fourth tile until #445: Share over time prints every year's share
+    and decks under its quarters. ``landscape`` is that year's landscape, and the finish
+    is the archetype's cell of it: the mean with the 90% range the table draws beside
+    it, since no mean is stated without one (ADR 0013). ``None`` where the year is too
+    thin to table. A test holds them to the table's row and to the archetype's timeline.
 
     ``played_at`` is the events a deck of it was at that year, placed or not, and
     ``year_events`` every event of the year (:func:`trends.archetype_events_played`),
@@ -1564,8 +1671,6 @@ def _archetype_tiles(
     else:
         finish = parts.Tile(f"Mean finish in {year}", "n/a", f"No scored deck in {year}")
     return [
-        parts.Tile(f"Share in {year}", numfmt.share(own.share),
-                   numfmt.count_of(own.n, own.year_total, "decks")),
         rank,
         finish,
         parts.Tile(f"Events played in {year}",
@@ -1626,7 +1731,7 @@ def _archetype_pair_tiles(
     sides: list[tuple[str, str]], shares: Series, landscape: Series | None,
     played: dict[str, int],
 ) -> list[parts.Tile]:
-    """Two archetypes' three tiles: the comparison, each side's value kept (#340).
+    """Two archetypes' two tiles: the comparison, each side's value kept (#340).
 
     ``sides`` is the two archetypes as ``(tag, name)``, in the order the head names
     them, and every value reads in that order. Both values are stated and never
@@ -1635,25 +1740,22 @@ def _archetype_pair_tiles(
     rests on is on the archetype's own page and in the charts under the head, by
     the maintainer's ruling at his look at the whole app (2026-11-18).
 
-    The share of the record's latest year's decks, read off the meta-share matrix
-    ``shares``. The mean finish that year, the landscape's cell as on the
-    archetype's own page, stated without the 90% interval that page gives it (an
-    exception to ADR 0013, amended the same day). The events each was played at
-    that year, ``played`` by tag (:func:`trends.archetype_events_played`), which
-    count every event a deck of it was at, placed or not.
+    The mean finish in the record's latest year (which the meta-share matrix ``shares``
+    names), the landscape's cell as on the archetype's own page, stated without the 90%
+    interval that page gives it (an exception to ADR 0013, amended the same day). The
+    events each was played at that year, ``played`` by tag
+    (:func:`trends.archetype_events_played`), which count every event a deck of it was
+    at, placed or not.
 
-    A fourth tile named the one that finished better more often over every year
-    until #442: the running count under the head states it, in its headline.
+    A tile named the one that finished better more often over every year until
+    #442: the running count under the head states it, in its headline. A tile
+    stated both shares until #445: Share over time prints them under each year.
     """
     year = latest_deck_year(shares)
-    own = [next(cell for cell in shares.cells if cell.tag == tag and cell.year == year)
-           for tag, _ in sides]
     placed = [next((cell for cell in landscape.cells if cell.tag == tag), None)
               if landscape else None for tag, _ in sides]
     scored = [cell if cell and cell.mean_norm is not None else None for cell in placed]
     return [
-        parts.Tile(f"Share in {year}",
-                   " vs ".join(numfmt.share(cell.share) for cell in own)),
         parts.Tile(
             f"Mean finish in {year}",
             " vs ".join(numfmt.score(1 - cell.mean_norm, sense=False) if cell else "n/a"
@@ -2217,7 +2319,9 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "footer read that one number. The newest year is still filling, so its figures "
         "move as events are added. The timelines are the exception: they take each "
         "event on its own registration date rather than in a year, to place it (one "
-        "archetype's) or to put the events in order (a pair's).",
+        "archetype's) or to put the events in order (a pair's). So does an "
+        "archetype's Share over time, which counts each event in the quarter of "
+        "that date, inside the year it counts in everywhere else.",
     ),
     (
         "faq-meta",
@@ -2237,7 +2341,18 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "on record, all drawn on one scale, so a column in one row can be compared "
         "with a column in another, and the lit one is the year picked. An archetype "
         "below the line is not listed, and its share "
-        "over the years is on its own page, on the Archetypes tab.",
+        "over the years is on its own page, on the Archetypes tab.\n\n"
+        "On an archetype's page, Share over time draws its share a quarter at a "
+        "time, a column each, with each year's share and decks printed under its "
+        "four quarters. An event counts in the quarter its first list was "
+        "registered in, and in the year it counts in everywhere else, so a year's "
+        "quarters add up to the year. A quarter of fewer than "
+        f"{MIN_QUARTER_DECKS} decks is drawn hollow, in outline: a deck or two "
+        "moves its share a long way, so a hollow column sets no part of the scale. "
+        "One taller than the scale is cut open at the top and still says its "
+        'share. A quarter with no event at all says "No event", which is not a '
+        "zero: a quarter with events and none of the archetype's decks is a flat "
+        "stub on the baseline.",
     ),
     (
         "faq-deck-example",
@@ -2939,63 +3054,6 @@ def _style_trend_chart(fig: pgo.Figure, y_title: str) -> None:
     )
 
 
-def _trend_figure(series: Series, tags: list[str]) -> pgo.Figure:
-    """A line chart of the chosen archetypes' meta share over time.
-
-    One trace per archetype, with the data foregrounded: the points are the
-    observations, so they are drawn large and hollow with a thick rim, while the
-    connecting line is thin and dashed, a reminder that it only joins points and
-    asserts no trend between them (ADR 0013). Every year draws a point: meta share
-    carries no floor, so a thin year states its real share and a year the archetype
-    was absent drops to a real zero, with no holes for the eye to read as zeros of
-    its own. Each point's hover carries its year, share, and deck count N, the
-    sample size the reader reasons with.
-
-    Each line is drawn once, at full strength, under a plain legend: an archetype's
-    own page draws the one or two lines its reader picked (issue #332). The field of
-    thirty faded lines this also drew, on Metagame, is a list now (issue #334).
-
-    ``tags`` is drawn in the order given, and hued in it: the palette's first for the
-    page's archetype and its second for the one it is compared with, which is how
-    the running count under it draws the same two.
-
-    Traces are keyed by tag, not by display name, because two tags can share a name
-    (as ``SeriesCell`` says) and the rectangular matrix gives each of them a cell in
-    every year: keyed by name they would merge into one trace holding two y values
-    per year and draw as a sawtooth between two archetypes.
-    """
-    wanted = set(tags)
-    by_tag: dict[str, list] = {}
-    for cell in sorted(series.cells, key=lambda c: c.year):
-        if cell.tag in wanted:
-            by_tag.setdefault(cell.tag, []).append(cell)
-
-    fig = pgo.Figure()
-    # Drawn in the caller's order, keeping only tags that have cells.
-    drawn = [t for t in tags if t in by_tag]
-    hues = palette.assign(drawn)
-    for tag in drawn:
-        cells = by_tag[tag]
-        archetype = cells[0].archetype
-        fig.add_trace(pgo.Scatter(
-            x=[str(c.year) for c in cells],
-            y=[c.share for c in cells],
-            customdata=[[numfmt.share(c.share), numfmt.count_of(c.n, c.year_total, "decks")]
-                        for c in cells],
-            name=archetype,
-            mode="lines+markers",
-            line=dict(width=1, dash="dash", color=hues[tag]),
-            marker=_observation_marker(hues[tag]),
-            hovertemplate=(
-                f"%{{x}} · {archetype} · %{{customdata[0]}} · "
-                "%{customdata[1]}<extra></extra>"
-            ),
-        ))
-    _style_trend_chart(fig, "Share of meta")
-    _legend_below_plot(fig, "Archetype")
-    return fig
-
-
 def _deck_example(pick: DeckExample | None, said: str = "") -> str:
     """A "Deck example" cell (issue #430): a link to the deck on Moxfield, reading
     its event's month and year ("Nov 2026 \u2197"), which is how old it is, after
@@ -3612,6 +3670,10 @@ def build_app(artifact: Path) -> gr.Blocks:
     # every archetype and every year (ADR 0013); what is listed or drawn is the app's.
     trend_series = run_series(catalogue, MetaShareOverTime())
 
+    # Every archetype's decks a quarter, read once beside the matrix they sum to: an
+    # archetype's Share over time draws them, a column a quarter (#445).
+    quarter_shares = meta_share_by_quarter(catalogue)
+
     # The latest year the record holds a deck in, read from the data so it follows the
     # graph forward rather than being pinned.
     latest_year = latest_deck_year(trend_series)
@@ -3729,12 +3791,12 @@ def build_app(artifact: Path) -> gr.Blocks:
     def draw_archetype_page(a: str | None, b: str | None):
         # One pick draws the whole page (#332): the head with its tiles, the
         # archetype's share over time and its running count (#442). Returns the head,
-        # the results stack, the share card's heading and plot, and the running count
-        # card. With nothing picked the head and the stack hide, and the panel above
-        # is the whole surface, as on Cards and Pilots.
+        # the results stack, the share card and the running count card. With nothing
+        # picked the head and the stack hide, and the panel above is the whole
+        # surface, as on Cards and Pilots.
         hide = gr.update(visible=False)
         if not a:
-            return (hide, hide, *[gr.update()] * 3)
+            return (hide, hide, *[gr.update()] * 2)
         # A second archetype equal to the first is that archetype alone, as the
         # adoption chart's second card is, rather than one line drawn twice.
         second = b if b and b != a else None
@@ -3753,7 +3815,7 @@ def build_app(artifact: Path) -> gr.Blocks:
             # alone: the head and the share chart need no shared event.
             finishes, events_met = None, e.found
         count_card = _archetype_count_card(name, name_b, finishes, events_met)
-        drawn = [a, second] if second else [a]
+        sides = [(a, name), (second, name_b)] if second else [(a, name)]
         if second:
             # Two archetypes: the page is the comparison, so its head is too (#340),
             # as two cards' is. One archetype's head is its own, as it was.
@@ -3762,8 +3824,8 @@ def build_app(artifact: Path) -> gr.Blocks:
                              f"{_with_example(name_b, best_decks.get(second))}"),
                 f"Two archetypes, compared in {latest_year} and over the events both "
                 "were placed at.",
-                _archetype_pair_tiles([(a, name), (second, name_b)], trend_series,
-                                      latest_landscape, events_played))
+                _archetype_pair_tiles(sides, trend_series, latest_landscape,
+                                      events_played))
         else:
             head = parts.page_head(_with_example(name, best_decks.get(a)),
                                    _archetype_descriptor(a, trend_series),
@@ -3772,11 +3834,10 @@ def build_app(artifact: Path) -> gr.Blocks:
         return (
             gr.update(value=head, visible=True),
             gr.update(visible=True),
-            gr.update(value=_chart_heading("Share over time")),
-            # The meta-share chart of this page's archetypes, in the palette's first
-            # two hues in pick order: the ones the running count under it draws the
-            # same archetypes in.
-            gr.update(value=_trend_figure(trend_series, drawn)),
+            # The share of this page's archetypes a quarter, a pair in the palette's
+            # first two hues in pick order: the ones the running count under it draws
+            # the same archetypes in.
+            gr.update(value=_share_card(sides, trend_series, quarter_shares)),
             gr.update(value=count_card),
         )
 
@@ -4236,8 +4297,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                 archetype_head = gr.HTML(visible=False, padding=False)
                 with gr.Group(visible=False, elem_classes="results-stack") as archetype_results:
                     with gr.Group(elem_classes="insight-card"):
-                        share_heading = gr.HTML(padding=False)
-                        share_plot = gr.Plot()
+                        share_card = gr.HTML(padding=False)
                     with gr.Group(elem_classes="insight-card"):
                         archetype_count = gr.HTML(padding=False)
 
@@ -4262,7 +4322,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                     .then(
                         draw_archetype_page, inputs=[timeline_a, timeline_b],
                         outputs=[archetype_head, archetype_results,
-                                 share_heading, share_plot, archetype_count],
+                                 share_card, archetype_count],
                     )
                     .then(lambda: gr.update(visible=False), outputs=archetypes_running)
                     .then(fn=None, js=theme.into_view_js("archetype-page"))

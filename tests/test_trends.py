@@ -41,6 +41,7 @@ from graph7ph.trends import (
     latest_deck_year,
     majors_held,
     most_played,
+    meta_share_by_quarter,
     meta_share_over_time,
     pilot_performance_over_time,
     pilots_with_history,
@@ -83,6 +84,7 @@ def _write_snapshot(
     root: Path,
     decks: list[tuple[str, str, int, str]],
     unprimaried: set[str] = frozenset(),
+    dates: dict[str, str] | None = None,
 ) -> Path:
     """Write a minimal snapshot of ``(deck_id, event, year, archetype)`` decks.
 
@@ -112,7 +114,7 @@ def _write_snapshot(
             "eventSize": _FIELD_SIZE,
             "placement": 1,
             "placementNorm": 0.1,
-            "createdAt": f"{year}-06-01T00:00:00+00:00",
+            "createdAt": f"{(dates or {}).get(deck_id, f'{year}-06-01')}T00:00:00+00:00",
             "colour": "colour:U",
             "macro": "macro:combo",
             "engineTags": [tag],
@@ -296,6 +298,56 @@ def test_archetypes_on_as_many_decks_are_listed_in_tag_order():
 
 def test_an_empty_series_has_no_most_played():
     assert most_played(Series(cells=[])) == []
+
+
+def test_a_quarter_is_its_events_first_registration_in_the_events_year(
+    tmp_path, built_graph
+):
+    # Issue #445: Share over time counts a share a quarter. An event's year is the
+    # one the meta share counts it in, and its quarter the quarter of its first
+    # registration, so an event whose lists ran from 30 March to 2 April is all
+    # Q1. By hand: 2024 Q3 holds one event of one Grixis deck. 2025 Q1 holds two
+    # events, 2 Grixis and a Storm on 10 February and a Grixis and 2 Storm from 30
+    # March: 3 of 6 each. 2025 Q4 is 2 Storm. No other quarter holds an event, so
+    # none has a cell, and 2025 Q2 has none though a list was registered in it.
+    decks = (
+        [("g1", "Feb25", 2025, "grixis"), ("g2", "Feb25", 2025, "grixis"),
+         ("s1", "Feb25", 2025, "storm")]
+        + [("g3", "Easter25", 2025, "grixis"), ("s2", "Easter25", 2025, "storm"),
+           ("s3", "Easter25", 2025, "storm")]
+        + [("s4", "Nov25", 2025, "storm"), ("s5", "Nov25", 2025, "storm")]
+        + [("g4", "Jul24", 2024, "grixis")]
+    )
+    dates = {"g1": "2025-02-10", "g2": "2025-02-10", "s1": "2025-02-10",
+             "g3": "2025-03-30", "s2": "2025-04-02", "s3": "2025-04-02",
+             "s4": "2025-11-05", "s5": "2025-11-05", "g4": "2024-07-01"}
+    conn = built_graph(tmp_path, _write_snapshot(tmp_path, decks, dates=dates))
+
+    by_tag = meta_share_by_quarter(conn)
+
+    assert [(c.tag, c.year, c.quarter, c.n, c.total)
+            for tag in ("grixis", "storm") for c in by_tag[tag]] == [
+        ("grixis", 2024, 3, 1, 1), ("grixis", 2025, 1, 3, 6),
+        ("grixis", 2025, 4, 0, 2),
+        ("storm", 2024, 3, 0, 1), ("storm", 2025, 1, 3, 6),
+        ("storm", 2025, 4, 2, 2),
+    ]
+
+
+def test_every_archetypes_quarters_sum_to_its_year_on_the_real_record(live_graph):
+    # Issue #445: each year's quarters sum to that year's cell of the meta-share
+    # matrix, the archetype's decks and every deck both, for every archetype on
+    # record (a superset of those the picker offers). The year's figure printed
+    # under its quarters is the matrix's, so a quarter counted in the wrong year
+    # would set the columns against the figure under them.
+    summed: dict[tuple[str, int], list[int]] = {}
+    for cell in (c for cells in meta_share_by_quarter(live_graph).values() for c in cells):
+        both = summed.setdefault((cell.tag, cell.year), [0, 0])
+        both[0] += cell.n
+        both[1] += cell.total
+    matrix = meta_share_over_time(live_graph).cells
+
+    assert summed == {(c.tag, c.year): [c.n, c.year_total] for c in matrix}
 
 
 def test_run_series_routes_meta_share_through_its_own_seam(tmp_path, built_graph):

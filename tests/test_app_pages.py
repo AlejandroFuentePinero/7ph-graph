@@ -38,8 +38,8 @@ from graph7ph.app import (
     _running_count,
     _running_count_card,
     _shared_events,
+    _share_card,
     _specialisation_card,
-    _trend_figure,
     _usage_card,
     build_app,
 )
@@ -67,6 +67,7 @@ from graph7ph.trends import (
     AdoptionCell,
     ArchetypeTimelinePoint,
     LandscapeCell,
+    QuarterCell,
     RaceCell,
     Series,
     SeriesCell,
@@ -78,6 +79,7 @@ from graph7ph.trends import (
     latest_deck_year,
     major_events,
     majors_held,
+    meta_share_by_quarter,
     meta_share_over_time,
     most_played,
     pair_adoption_over_time,
@@ -2352,9 +2354,10 @@ _SHARES = (
 )
 
 
-def test_an_archetypes_tiles_are_its_latest_years_share_rank_finish_and_events():
-    # Worked by hand. In 2024, the record's latest year, Grixis is 12 of 200 decks,
-    # which is 6%. Storm has more (30) and Lands as many (12), so Grixis is 2nd of the
+def test_an_archetypes_tiles_are_its_latest_years_rank_finish_and_events():
+    # Worked by hand. In 2024, the record's latest year, Grixis is 12 of 200 decks.
+    # Its share is no tile since #445: Share over time prints every year's under its
+    # quarters. Storm has more (30) and Lands as many (12), so Grixis is 2nd of the
     # four archetypes played, level with one other. Its four scored decks, at two
     # events, average 0.3 from the top: a finish of 0.70. The landscape puts that
     # mean's 90% interval at 0.2 to 0.45, which flipped is 0.55 to 0.80, and no mean
@@ -2368,14 +2371,13 @@ def test_an_archetypes_tiles_are_its_latest_years_share_rank_finish_and_events()
     )
 
     assert _facts(_archetype_tiles("grixis", _shares(*_SHARES), landscape, 3, 9)) == [
-        ("Share in 2024", "6%", "12 / 200 decks"),
         ("Rank in 2024", "2nd", "of 4 archetypes by share, level with 1 other"),
         ("Mean finish in 2024", "0.70", "90% range 0.55 to 0.80, 1 = first"),
         ("Events played in 2024", "3 (33%)", "of 9 events"),
     ]
-    # Played that year and scored nowhere: a share, a rank and the events it was at,
-    # and no finish.
-    assert _facts(_archetype_tiles("zoo", _shares(*_SHARES), landscape, 1, 9))[1:] == [
+    # Played that year and scored nowhere: a rank and the events it was at, and no
+    # finish.
+    assert _facts(_archetype_tiles("zoo", _shares(*_SHARES), landscape, 1, 9)) == [
         ("Rank in 2024", "4th", "of 4 archetypes by share"),
         ("Mean finish in 2024", "n/a", "No scored deck in 2024"),
         ("Events played in 2024", "1 (11%)", "of 9 events"),
@@ -2384,11 +2386,10 @@ def test_an_archetypes_tiles_are_its_latest_years_share_rank_finish_and_events()
 
 def test_an_archetype_that_sat_the_latest_year_out_says_so_in_every_tile():
     # 6 of the 137 archetypes the picker offers have no deck in the record's latest
-    # year, so the landscape holds no cell for them. The share is a real zero, and
-    # there is no rank or finish to state.
+    # year, so the landscape holds no cell for them. There is no rank or finish to
+    # state.
     landscape = _landscape(2024, 200, ("grixis", 12, 0.3, 4, 2, 0.2, 0.45))
     sat_out = [
-        ("Share in 2024", "0%", "0 / 200 decks"),
         ("Rank in 2024", "n/a", "No deck in 2024"),
         ("Mean finish in 2024", "n/a", "No scored deck in 2024"),
         ("Events played in 2024", "0 (0%)", "of 9 events"),
@@ -2439,14 +2440,14 @@ _PAIR_LANDSCAPE = (
 
 
 def test_two_archetypes_tiles_keep_both_sides_of_each_figure_and_count_the_meetings():
-    # Worked by hand (issue #340). In 2024, the record's latest year, Grixis is 12
-    # of 200 decks (6%) and Storm 30 (15%). Grixis's four scored decks at two events
-    # average 0.3 from the top, a finish of 0.70 with a 90% interval of 0.55 to
+    # Worked by hand (issue #340). In 2024, the record's latest year, Grixis's four
+    # scored decks at two events average 0.3 from the top, a finish of 0.70 with a 90% interval of 0.55 to
     # 0.80; Storm's twenty at six events average 0.5, a finish of 0.50 between 0.40
     # and 0.60. Grixis was played at three events and Storm at seven. Every value
     # reads Grixis first, the order the two were given in, and says only what it is
     # (the maintainer's ruling, 2026-11-18): no deck counts, no intervals. Who
-    # finished better is the running count's headline since #442, not a tile.
+    # finished better is the running count's headline since #442, not a tile, and
+    # the two shares are printed by Share over time since #445.
     landscape = _landscape(2024, 200, *_PAIR_LANDSCAPE)
     played = {"grixis": 3, "storm": 7}
 
@@ -2454,20 +2455,19 @@ def test_two_archetypes_tiles_keep_both_sides_of_each_figure_and_count_the_meeti
                                   _shares(*_SHARES), landscape, played)
 
     assert _facts(tiles) == [
-        ("Share in 2024", "6% vs 15%", None),
         ("Mean finish in 2024", "0.70 vs 0.50", "First place = 1"),
         ("Events played in 2024", "3 vs 7", None),
     ]
     # The other way round is the same comparison read from the other side.
     swapped = _archetype_pair_tiles(
         [("storm", "Storm"), ("grixis", "Grixis")], _shares(*_SHARES), landscape, played)
-    assert [tile.value for tile in swapped] == ["15% vs 6%", "0.50 vs 0.70", "7 vs 3"]
+    assert [tile.value for tile in swapped] == ["0.50 vs 0.70", "7 vs 3"]
 
 
 def test_two_archetypes_tiles_say_what_one_side_or_the_pair_has_no_figure_for():
-    # Zoo was played in 2024, at one event, and scored nowhere: it has a share and
-    # events, and no finish to set beside Grixis's. Jund sat the year out, so it has
-    # a real zero share, no events and nothing else.
+    # Zoo was played in 2024, at one event, and scored nowhere: it has events, and
+    # no finish to set beside Grixis's. Jund sat the year out, so it has no events
+    # and nothing else.
     landscape = _landscape(2024, 200, *_PAIR_LANDSCAPE)
     shares = _shares(*_SHARES)
     played = {"grixis": 3, "storm": 7, "zoo": 1}
@@ -2475,23 +2475,180 @@ def test_two_archetypes_tiles_say_what_one_side_or_the_pair_has_no_figure_for():
     with_zoo = _archetype_pair_tiles([("grixis", "Grixis"), ("zoo", "Zoo")],
                                      shares, landscape, played)
     assert _facts(with_zoo) == [
-        ("Share in 2024", "6% vs 2%", None),
         ("Mean finish in 2024", "0.70 vs n/a", "First place = 1"),
         ("Events played in 2024", "3 vs 1", None),
     ]
     neither = _archetype_pair_tiles([("zoo", "Zoo"), ("jund", "Jund")],
                                     shares, landscape, played)
     assert _facts(neither) == [
-        ("Share in 2024", "2% vs 0%", None),
         ("Mean finish in 2024", "n/a vs n/a", "No scored deck in 2024"),
         ("Events played in 2024", "1 vs 0", None),
     ]
     # A year too thin to place on a landscape has no finish for either side.
     assert _facts(_archetype_pair_tiles(
-        [("grixis", "Grixis"), ("storm", "Storm")], shares, None, played))[1:3] == [
+        [("grixis", "Grixis"), ("storm", "Storm")], shares, None, played)) == [
         ("Mean finish in 2024", "n/a vs n/a", "No scored deck in 2024"),
         ("Events played in 2024", "3 vs 7", None),
     ]
+
+
+# --- An archetype's share over time, a column a quarter (issue #445) ---
+
+
+def _quarters(*rows: tuple[str, int, int, int, int]) -> dict[str, list[QuarterCell]]:
+    """Quarters by tag from ``(tag, year, quarter, decks, decks that quarter)`` rows."""
+    by_tag: dict[str, list[QuarterCell]] = {}
+    for tag, year, quarter, n, total in rows:
+        by_tag.setdefault(tag, []).append(QuarterCell(tag, year, quarter, n, total))
+    return by_tag
+
+
+def _share_drawn(card: str) -> dict:
+    """What a Share over time card states: its scale, its key, each year's lines,
+    and each quarter slot as ``(year Qn, what is drawn, the figures over it)``, a
+    slot being ``none`` (no event), or a column a side: ``zero``, ``full``,
+    ``hollow`` or ``hollow cut``."""
+    years = [[_text(part) for part in re.findall(
+                 r"<b>(.*?)</b>|<span class='share-side'>((?:<span[^>]*>[^<]*</span>|[^<])*)"
+                 r"</span>|<span class='share-of'>((?:<span[^>]*>[^<]*</span>|[^<])*)</span>",
+                 name) for part in part if part]
+             for name in re.findall(r"<div class='share-yname[^']*'>(.*?)</div>", card)]
+    slots = []
+    for at, (classes, body) in enumerate(re.findall(
+            r"<div class='share-q([^']*)'[^>]*>(.*?)<span class='share-qn'>", card)):
+        label = f"{years[at // 4][0].split()[0]} Q{at % 4 + 1}"
+        if "none" in classes.split():
+            slots.append((label, "none", _text(body)))
+            continue
+        drawn = []
+        for col, figure in re.findall(r"<span class='share-col([^']*)'[^>]*><em>(.*?)</em>", body):
+            col = col.split()
+            kind = ("zero" if "zero" in col else "full" if "thin" not in classes.split()
+                    else "hollow cut" if "cut" in col else "hollow")
+            drawn.append((kind, figure))
+        slots.append((label, *drawn))
+    return {
+        "scale": re.findall(r"<i class='share-tick'[^>]*>(.*?)</i>", card),
+        "key": re.findall(r"<span class='share-who'>(?:<span[^>]*></span>)?([^<]*)</span>", card),
+        "years": years,
+        "slots": slots,
+    }
+
+
+# One archetype over two years, by hand. 2023 is 0 of 50 decks: 10 in Q1 and 40 in
+# Q3, no event in Q2 or Q4. 2024 is 12 of 200 (6%), the record's newest year: 5 of
+# 100 in Q1 (5%), 4 of 60 in Q2 (6.67%), 3 of 30 in Q3 (10%) and none of 10 in Q4.
+_GRIXIS_SHARES = (("grixis", 2023, 0, 50), ("grixis", 2024, 12, 200))
+_GRIXIS_QUARTERS = (
+    ("grixis", 2023, 1, 0, 10), ("grixis", 2023, 3, 0, 40),
+    ("grixis", 2024, 1, 5, 100), ("grixis", 2024, 2, 4, 60),
+    ("grixis", 2024, 3, 3, 30), ("grixis", 2024, 4, 0, 10),
+)
+
+
+def test_an_archetypes_share_is_a_column_a_quarter_under_each_years_figure():
+    # Issue #445. The scale is set by the quarters of 50 decks or more: the tallest
+    # is 2024 Q2's 6.67%, and the smallest round share at or over it is 8%, so the
+    # scale reads 8%, half of it, and 0%. 2024 Q3 is 30 decks, under 50, so it is
+    # drawn hollow, and its 10% is past the top: cut, and still printed. A quarter
+    # of none is a stub with no figure; a quarter with no event draws nothing and
+    # says so. Under each year its share and decks from the year's figures, with
+    # "so far" on the newest alone.
+    drawn = _share_drawn(_share_card([("grixis", "Grixis")], _shares(*_GRIXIS_SHARES),
+                                     _quarters(*_GRIXIS_QUARTERS)))
+
+    assert drawn == {
+        "scale": ["8%", "4%", "0%"],
+        "key": ["A quarter of fewer than 50 decks"],
+        "years": [["2023", "0%", "0 / 50 decks"], ["2024 so far", "6%", "12 / 200 decks"]],
+        "slots": [
+            ("2023 Q1", ("zero", "")), ("2023 Q2", "none", "No event"),
+            ("2023 Q3", ("zero", "")), ("2023 Q4", "none", "No event"),
+            ("2024 Q1", ("full", "5%")), ("2024 Q2", ("full", "7%")),
+            ("2024 Q3", ("hollow cut", "10%")), ("2024 Q4", ("zero", "")),
+        ],
+    }
+
+
+def test_a_hollow_column_is_drawn_only_for_a_thin_quarter_with_a_deck_in_it():
+    # Issue #445. With 2 of 2024 Q3's 30 decks (6.67%) the hollow column fits under
+    # the 8% scale and is not cut. With none, Q3 is a stub like any quarter of none:
+    # no hollow column is drawn, so the key has no line for one. 2023 Q1 is as thin
+    # (10 decks) and never drew one, holding no deck of the archetype.
+    def slots(q3: int) -> dict:
+        rows = [row if row[1:3] != (2024, 3) else ("grixis", 2024, 3, q3, 30)
+                for row in _GRIXIS_QUARTERS]
+        return _share_drawn(_share_card([("grixis", "Grixis")], _shares(*_GRIXIS_SHARES),
+                                        _quarters(*rows)))
+
+    fits, none = slots(2), slots(0)
+    assert (fits["key"], fits["slots"][6]) == (
+        ["A quarter of fewer than 50 decks"], ("2024 Q3", ("hollow", "7%")))
+    assert (none["key"], none["slots"][6]) == ([], ("2024 Q3", ("zero", "")))
+    assert fits["scale"] == none["scale"] == ["8%", "4%", "0%"]
+
+
+def test_the_scale_is_set_by_the_hollow_quarters_where_no_full_one_has_a_deck():
+    # Issue #445. An archetype whose every deck is in a thin quarter: 1 of 2023 Q1's
+    # 7 decks is 14.29%, so its scale tops at 15% and the column fits under it.
+    drawn = _share_drawn(_share_card(
+        [("zoo", "Zoo")], _shares(("zoo", 2023, 1, 107)),
+        _quarters(("zoo", 2023, 1, 1, 7), ("zoo", 2023, 3, 0, 100))))
+
+    assert drawn["scale"] == ["15%", "7.5%", "0%"]
+    assert drawn["slots"][0] == ("2023 Q1", ("hollow", "14%"))
+
+
+def test_a_pair_draws_two_columns_a_quarter_in_the_running_counts_hues():
+    # Issue #445. Grixis as above, and Storm, by hand: 2 of 2023 Q1's 10 decks and 8
+    # of Q3's 40 (10 of 50 for the year), then 10 of 2024 Q1's 100 and 6 of Q2's 60
+    # (16 of 200). Both 2023 quarters are under 50 decks, so the tallest full
+    # quarter of either side is Storm's 10% in 2024 Q1 and Q2: the scale tops at
+    # 10%, Grixis's hollow 10% fits, and Storm's hollow 20%s are cut. Each slot
+    # holds the page's archetype first, in the palette's first hue, and the second
+    # in its second: the running count's. Under each year each side's share and
+    # decks, then the year's decks.
+    storm = (("storm", 2023, 1, 2, 10), ("storm", 2023, 3, 8, 40),
+             ("storm", 2024, 1, 10, 100), ("storm", 2024, 2, 6, 60),
+             ("storm", 2024, 3, 0, 30), ("storm", 2024, 4, 0, 10))
+    card = _share_card([("grixis", "Grixis"), ("storm", "Storm")],
+                       _shares(*_GRIXIS_SHARES, ("storm", 2023, 10, 50),
+                               ("storm", 2024, 16, 200)),
+                       _quarters(*_GRIXIS_QUARTERS, *storm))
+    drawn = _share_drawn(card)
+
+    assert drawn["scale"] == ["10%", "5%", "0%"]
+    assert drawn["key"] == ["Grixis", "Storm", "A quarter of fewer than 50 decks"]
+    assert drawn["years"] == [["2023", "0% 0", "20% 10", "of 50 decks"],
+                              ["2024 so far", "6% 12", "8% 16", "of 200 decks"]]
+    assert drawn["slots"][:3] == [
+        ("2023 Q1", ("zero", ""), ("hollow cut", "20%")), ("2023 Q2", "none", "No event"),
+        ("2023 Q3", ("zero", ""), ("hollow cut", "20%"))]
+    assert drawn["slots"][6] == ("2024 Q3", ("hollow", "10%"), ("zero", ""))
+    hues = re.findall(r"<span class='share-col[^']*' style='[^']*--hue:(#\w+)", card)
+    assert hues == list(palette.CATEGORICAL[:2]) * 6
+    # The key and each year's line carry the same two hues, in the same order.
+    swatches = re.findall(r"class='key-dot' style='background:(#\w+)'", card)
+    assert swatches == list(palette.CATEGORICAL[:2]) * 3
+
+
+def test_every_class_an_archetypes_share_card_emits_is_one_the_stylesheet_draws():
+    # A pair with a hollow column, a cut one, a zero and a slot with no event, so
+    # every part the card can draw is drawn.
+    from graph7ph import theme
+
+    css = theme.build_css()
+    markup = _share_card(
+        [("grixis", "Grixis"), ("storm", "Storm")],
+        _shares(*_GRIXIS_SHARES, ("storm", 2023, 10, 50), ("storm", 2024, 16, 200)),
+        _quarters(*_GRIXIS_QUARTERS, ("storm", 2023, 1, 2, 10), ("storm", 2023, 3, 8, 40),
+                  ("storm", 2024, 1, 10, 100), ("storm", 2024, 2, 6, 60),
+                  ("storm", 2024, 3, 0, 30), ("storm", 2024, 4, 0, 10)))
+    classes = {name for group in re.findall(r"class='([^']+)'", markup)
+               for name in group.split()}
+    assert {"share-col", "cut", "zero", "thin", "none", "key-hollow", "paired"} <= classes
+    for name in classes:
+        assert f".{name}" in css, name
 
 
 # --- An archetype's running count (issue #442) ---
@@ -2615,7 +2772,8 @@ def test_every_class_an_archetypes_running_count_emits_is_one_the_stylesheet_dra
 def test_two_archetypes_tiles_agree_with_each_ones_own(live_graph):
     # Issue #340, over the real record's ten most played archetypes, every pair of
     # them in both orders: each tile is each side's own tile's figure, the two side
-    # by side. (A fourth, who finished better, is the running count's since #442.)
+    # by side. (Who finished better is the running count's since #442, and the two
+    # shares are Share over time's since #445.)
     shares = meta_share_over_time(live_graph)
     landscape = archetype_landscape(live_graph, latest_deck_year(shares))
     played, year_events = archetype_events_played(live_graph, latest_deck_year(shares))
@@ -2629,14 +2787,13 @@ def test_two_archetypes_tiles_agree_with_each_ones_own(live_graph):
         for b in top:
             if a == b:
                 continue
-            share, finish, events = _archetype_pair_tiles(
+            finish, events = _archetype_pair_tiles(
                 [(a, names[a]), (b, names[b])], shares, landscape, played)
-            assert share.value == f"{own[a][0].value} vs {own[b][0].value}", (a, b)
-            assert finish.value == f"{own[a][2].value} vs {own[b][2].value}", (a, b)
+            assert finish.value == f"{own[a][1].value} vs {own[b][1].value}", (a, b)
             assert finish.note == "First place = 1", (a, b)
             assert events.value == " vs ".join(
-                own[side][3].value.split()[0] for side in (a, b)), (a, b)
-            assert share.note is None and events.note is None, (a, b)
+                own[side][2].value.split()[0] for side in (a, b)), (a, b)
+            assert events.note is None, (a, b)
 
 
 def test_the_running_count_draws_the_issues_four_cases_on_the_real_record(live_graph):
@@ -2703,7 +2860,7 @@ def test_every_archetypes_tiles_agree_with_metagames_table_and_its_timeline(live
 
     absent = 0
     for _, tag, _ in offered:
-        share, rank, finish, events = _archetype_tiles(
+        rank, finish, events = _archetype_tiles(
             tag, shares, landscape, played.get(tag, 0), year_events)
         points = [point for point in archetype_timeline(live_graph, tag).cells
                   if point.date.year == year and point.mean_norm_a is not None]
@@ -2718,11 +2875,9 @@ def test_every_archetypes_tiles_agree_with_metagames_table_and_its_timeline(live
             # point: there is nothing to agree with but the zero.
             absent += 1
             assert not points, tag
-            assert [share.value, rank.value, finish.value] == ["0%", "n/a", "n/a"], tag
+            assert [rank.value, finish.value] == ["n/a", "n/a"], tag
             continue
         cell = cells[tag]
-        assert share.value == numfmt.share(cell.share), tag
-        assert share.note == f"{cell.n:,} / {cell.year_total:,} decks", tag
         # Its place in the year's deck counts, most first: the first archetype on as
         # many decks takes the rank for all of them.
         assert rank.value.rstrip("stndrh") == str(by_decks.index(cell.n) + 1), tag
@@ -2736,10 +2891,6 @@ def test_every_archetypes_tiles_agree_with_metagames_table_and_its_timeline(live
                 return row["text"](row[heading])
 
             assert rank.value.rstrip("stndrh") == said("#"), tag
-            now, decks = re.findall(r"class='(?:share-now|sub)'>(.*?)<",
-                                    row["Share of decks"])
-            assert (share.value, f"{cell.n:,} decks") == (now, decks), tag
-            assert share.note == f"{said('Decks')} / {cell.year_total:,} decks", tag
             mean, between = re.findall(r"class='(?:finish[ a-z]*|sub)'>(.*?)<", row[_MEAN])
             assert finish.value == mean.lstrip("\u25b2\u25bc "), tag
             assert finish.note == f"90% range {between}, 1 = first", tag
@@ -2839,7 +2990,7 @@ def test_a_cards_co_occurrence_view_is_its_head_and_a_table_of_what_it_is_played
     # The view draws no usage graph and has no board control, so its head is the
     # card over either board: the tiles Card overview shows on "Main or side".
     either = _drawn(demo, "draw_cards", "card_overview", "daze", "", None, 15, False)[0]
-    tiles = r"<div class='tiles'>.*</div>"
+    tiles = r"<div class='tiles'[^>]*>.*</div>"
     assert "Daze" in head
     assert re.search(tiles, head).group() == re.search(tiles, either).group()
     # The Played with card is a table, and no graph (issue #436): after the adoption
@@ -3677,12 +3828,13 @@ def test_an_archetype_under_one_percent_of_the_year_is_not_listed():
 def test_every_share_and_change_of_the_table_is_the_one_the_share_chart_draws(live_graph):
     # AC (#334): every share and change in the table agrees with the yearly shares
     # the share chart draws. The second reading is the chart on each archetype's own
-    # page, point by point: what it prints over a year's point is what the trend's
-    # bar for that year states, the picked year's is the row's share, and the
-    # change is the gap between it and the year before as written (design doc,
+    # page, year by year: what it prints under a year's quarters (#445) is what the
+    # trend's bar for that year states, the picked year's is the row's share, and
+    # the change is the gap between it and the year before as written (design doc,
     # section 4). Held for every year on record (#441). And in the latest year a
     # row's rank is the one the rank tile of that archetype's page states.
     shares = meta_share_over_time(live_graph)
+    quarters = meta_share_by_quarter(live_graph)
     years = sorted({cell.year for cell in shares.cells})
     trend = f"Share trend {years[0]} to {years[-1]}"
     names = {cell.tag: cell.archetype for cell in shares.cells}
@@ -3694,20 +3846,19 @@ def test_every_share_and_change_of_the_table_is_the_one_the_share_chart_draws(li
         assert len(listed) > 20
         for row in listed:
             tag = re.search(r"data-key='(.*?)'", row["Archetype"])[1]
-            (line,) = _trend_figure(shares, [tag]).data
-            printed = [f"{point}: {share}, {decks}" for point, (share, decks)
-                       in zip(line.x, line.customdata)]
+            drawn = _share_drawn(_share_card([(tag, names[tag])], shares, quarters))
+            printed = [f"{named.split()[0]}: {share}, {decks}"
+                       for named, share, decks in drawn["years"]]
             assert re.findall(r"title='(.*?)'", row[trend]) == printed, (year, tag)
-            assert line.name == row["text"](row["Archetype"]), (year, tag)
-            now = line.customdata[at][0]
+            now = drawn["years"][at][1]
             assert re.search(r"class='share-now'>(.*?)<", row["Share of decks"])[1] == now
             if year == years[-1]:
-                _, rank, _, _ = _archetype_tiles(tag, shares, None, 0, 1)
+                rank, _, _ = _archetype_tiles(tag, shares, None, 0, 1)
                 assert re.match(r"\d+", rank.value).group() == row["text"](row["#"]), tag
             if not at:
                 assert not [heading for heading in row if heading.startswith("Change")]
                 continue
-            before = line.customdata[at - 1][0]
+            before = drawn["years"][at - 1][1]
             moved = round(float(now.rstrip("%")) - float(before.rstrip("%")), 2)
             sign = "+" if moved > 0 else "\u2212" if moved < 0 else ""
             assert row["text"](row[f"Change from {years[at - 1]}"]) == (

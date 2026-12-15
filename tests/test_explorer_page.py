@@ -981,14 +981,14 @@ def test_no_chart_shows_the_chart_librarys_toolbar(chromium, explorer, width):
 
 
 # The same walk over the real record, which draws the charts the suite's snapshot
-# cannot: an archetype's share (its running count is drawn by the page itself
-# since #442, not by the library). Pilots is walked
+# cannot. An archetype's page draws none of the library's: its running count is the
+# page's own since #442, and its share since #445. Pilots is walked
 # twice as Cards is, though neither of its views draws a plot of the library's: a
 # pilot's page none since #411, the head-to-head none since #422, and the
 # leaderboard none since #396. The picks are the acceptance script's own.
 RECORD_WALK = [
     ("Metagame", [], 0),
-    ("Archetypes", [("Archetype", shots.ARCHETYPE)], 1),
+    ("Archetypes", [("Archetype", shots.ARCHETYPE)], 0),
     ("Cards", [("Card", shots.CARD)], 1),
     ("Cards", [("View", "Co-occurrence"), ("Card", shots.CARD),
                ("Second card (optional)", shots.CARD_B)], 1),
@@ -1712,9 +1712,11 @@ def test_archetypes_offers_the_most_played_to_try_and_two_picked_are_the_compari
         _card_titled(page, "Running count").wait_for(timeout=30_000)
         labels = head.locator(".tile-label").all_inner_texts()
         values = head.locator(".tile-value").all_inner_texts()
-        # Three: who finished better is the running count's headline since #442.
+        # Two: who finished better is the running count's headline since #442, and
+        # the two shares are Share over time's since #445. Alone the head has three,
+        # the first its rank.
         assert [label.upper() for label in labels] == [
-            alone[0].upper(), alone[2].upper(), alone[3].upper()]
+            alone[1].upper(), alone[2].upper()]
         assert all(re.fullmatch(r"\S+ vs \S+", value) for value in values), values
         # No tile runs out of the head, at this width or a phone's.
         for width in (1440, 390):
@@ -2311,10 +2313,10 @@ def test_a_pilot_who_is_not_ranked_is_drawn_a_pip_for_each_major_event_of_the_fi
 def test_a_drawn_archetype_page_runs_head_then_share_then_finishes(chromium, record):
     # Issue #332: everything about one archetype was split across two tabs, two picks
     # and no numbers. One pick draws its page: the name in the display face, a
-    # descriptor and four tiles, then its share over time and its running count
-    # (#442), with the page's top brought into view. A second archetype is compared
-    # on both cards and named in the descriptor. The suite's snapshot has no
-    # archetype with a timeline, so this is the real record's.
+    # descriptor and three tiles (four until #445), then its share over time and its
+    # running count (#442), with the page's top brought into view. A second
+    # archetype is compared on both cards and named in the descriptor. The suite's
+    # snapshot has no archetype with a timeline, so this is the real record's.
     page = _loaded(chromium, record)
     try:
         shots.tab(page, "Archetypes")
@@ -2326,35 +2328,33 @@ def test_a_drawn_archetype_page_runs_head_then_share_then_finishes(chromium, rec
         _card_titled(page, "Running count").wait_for(timeout=30_000)
         read = page.evaluate(_PAGE_FROM_THE_TOP)
         name = _name_of(page.locator(".page-name").locator("visible=true"))
-        alone = _lines_named(page)
+        alone = _share_named(page)
 
         shots.pick(page, "Second archetype (optional)", shots.ARCHETYPE_B)
         _named_pair(page, shots.ARCHETYPE, shots.ARCHETYPE_B)
         _card_titled(page, "Running count").wait_for(timeout=30_000)
-        compared = _lines_named(page)
+        compared = _share_named(page)
     finally:
         page.close()
 
     # It opens on its picker and nothing else: no head and no card.
     assert opened_on == 0
     assert read["order"] == [*_HEAD, "Share over time", "Running count"]
-    assert read["tiles"] == 4 and _display_face(read) and name == shots.ARCHETYPE
-    # The share chart is the one chart the library draws; the running count is the
-    # page's own.
-    assert alone == [[shots.ARCHETYPE]]
-    assert compared == [[shots.ARCHETYPE, shots.ARCHETYPE_B]]
+    assert read["tiles"] == 3 and _display_face(read) and name == shots.ARCHETYPE
+    # Alone the share card names no archetype (the head does); a pair's key names
+    # the two, the first picked first.
+    assert alone == []
+    assert compared == [shots.ARCHETYPE, shots.ARCHETYPE_B]
 
 
-def _lines_named(page) -> list[list[str]]:
-    """For each chart the open tab shows, the lines it draws by name, in order. Read
-    off the chart's own traces, since the chart library draws no legend for a line
-    on its own."""
+def _share_named(page) -> list[str]:
+    """The archetypes the open tab's share card names in its key, in order: its key
+    lines with a hue, which leaves out the line for a hollow column."""
     return page.evaluate(
-        "() => [..." + _OPEN_TAB + """.querySelectorAll('.js-plotly-plot')]
-             .filter(chart => chart.getBoundingClientRect().height > 0)
-             .map(chart => chart.data
-                .filter(trace => trace.name && trace.showlegend !== false)
-                .map(trace => trace.name))"""
+        "() => [..." + _OPEN_TAB + """.querySelectorAll('.share-key .share-who')]
+             .filter(who => who.getBoundingClientRect().height > 0
+                            && who.querySelector('.key-dot'))
+             .map(who => who.innerText.trim())"""
     )
 
 
@@ -2374,7 +2374,7 @@ def test_the_acceptance_scripts_refused_state_is_a_refusal_on_the_real_record(
         head = _name_of(page.locator(".page-name").locator("visible=true"))
         said = page.locator("#archetype-page").get_by_text(
             "so there is no run to compare").locator("visible=true").all_inner_texts()
-        charts = _lines_named(page)
+        charts = _share_named(page)
         count = _card_titled(page, "Running count")
         finishes, plots = count.count(), count.locator("svg").count()
     finally:
@@ -2384,7 +2384,7 @@ def test_the_acceptance_scripts_refused_state_is_a_refusal_on_the_real_record(
     assert len(said) == 1 and re.fullmatch(
         re.escape(f"{first} and {second} ") + "were (never both placed at the same event"
         "|both placed at only 1 event), so there is no run to compare.", said[0]), said
-    assert charts == [[first, second]] and (finishes, plots) == (1, 0)
+    assert charts == [first, second] and (finishes, plots) == (1, 0)
 
 
 def test_the_acceptance_script_says_when_a_build_has_no_pair_to_refuse(suite_bundle):
@@ -2471,6 +2471,171 @@ def test_an_archetypes_running_count_draws_the_issues_four_cases_on_the_real_rec
         # The key names the ▽ only where one is drawn.
         assert ("Drawn at the best it could have been" in read["key"]) == bool(
             read["bounds"]), case
+
+
+# Issue #445's table, the 2026-12 record quoted: each quarter with an event, its
+# decks, and Grixis's, Walks's and Cradlehoof's, as the picker names them. Each year's
+# decks are its quarters', and the issue's scale tops for the cases it names.
+_QUARTERS_QUOTED = {
+    (2023, 1): (7, 1, 1, 0), (2023, 3): (84, 5, 1, 0), (2023, 4): (101, 6, 2, 0),
+    (2024, 1): (284, 20, 14, 0), (2024, 2): (274, 20, 12, 0), (2024, 3): (14, 2, 1, 0),
+    (2024, 4): (369, 35, 21, 0), (2025, 1): (394, 43, 23, 0), (2025, 2): (383, 55, 30, 0),
+    (2025, 3): (333, 37, 10, 0), (2025, 4): (986, 131, 43, 0), (2026, 1): (561, 43, 22, 0),
+    (2026, 2): (716, 68, 19, 10), (2026, 3): (1053, 89, 28, 43),
+    (2026, 4): (1246, 62, 39, 67),
+}
+_QUOTED_SIDES = ("Grixis", "Walks", "Cradlehoof")
+_QUOTED_TOPS = {("Grixis",): "15%", ("Walks",): "8%", ("Cradlehoof",): "6%",
+                ("Grixis", "Walks"): "15%", ("Grixis", "Cradlehoof"): "15%"}
+
+# The share card read off the page (issue #445): its key, its scale, each slot's
+# label, "No event" and columns (hue, cut or zero, the figure as shown, its height
+# and the data's), each year line as shown with its box, the head's tiles, the
+# running count's corner hues, and whether the page scrolls sideways.
+_SHARE_DRAWN = """() => {
+    const shown = el => el && el.getBoundingClientRect().height > 0;
+    const page = document.querySelector('#archetype-page');
+    const card = [...page.querySelectorAll('.share-chart')].find(shown).closest('.insight-card');
+    const data = card.querySelector('.share-data').getBoundingClientRect();
+    const box = el => { const r = el.getBoundingClientRect();
+      return {left: r.left, right: r.right, top: r.top, bottom: r.bottom}; };
+    // What an element shows: an element drawn as nothing reads as its text content.
+    const said = el => el && el.getClientRects().length ? el.innerText : '';
+    return {
+      key: [...card.querySelectorAll('.share-who')].map(el => el.innerText),
+      scale: [...card.querySelectorAll('.share-tick')].map(el => el.innerText),
+      slots: [...card.querySelectorAll('.share-q')].map(q => ({
+        label: said(q.querySelector('.share-qn')),
+        gone: said(q.querySelector('.share-gone')),
+        thin: q.classList.contains('thin'),
+        cols: [...q.querySelectorAll('.share-col')].map(col => ({
+          hue: getComputedStyle(col).getPropertyValue('--hue').trim(),
+          cut: col.classList.contains('cut'), zero: col.classList.contains('zero'),
+          figure: said(col.querySelector('em')),
+          height: col.getBoundingClientRect().height,
+          top: col.getBoundingClientRect().top})),
+      })),
+      data: {top: data.top, height: data.height},
+      years: [...card.querySelectorAll('.share-yname')].map(el => ({
+        text: el.innerText.replace(/\\s+/g, ' ').trim(), ...box(el)})),
+      tiles: [...page.querySelectorAll('.page-head .tile')].filter(shown).map(box),
+      corners: [...page.querySelectorAll('.count-who .key-dot')].filter(shown).map(
+        dot => getComputedStyle(dot).backgroundColor),
+      sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    }; }"""
+
+
+def _share_shown(page, years: list[str]) -> dict:
+    """The share card once its year lines read ``years``."""
+    page.wait_for_function(
+        "(want) => { const lines = [...document.querySelectorAll('#archetype-page .share-yname')]"
+        ".filter(el => el.getBoundingClientRect().height > 0)"
+        ".map(el => el.innerText.replace(/\\s+/g, ' ').trim());"
+        " return JSON.stringify(lines) === JSON.stringify(want); }",
+        arg=years, timeout=30_000)
+    page.locator("#archetype-page .share-plot").locator("visible=true").scroll_into_view_if_needed()
+    return page.evaluate(_SHARE_DRAWN)
+
+
+def _quoted_years(sides: tuple[str, ...], width: str) -> list[str]:
+    """Each year's line as the issue's table makes it, at ``width``: the year, "so
+    far" on the newest, then the share and decks alone, or a pair's two shares and
+    decks and the year's decks. A phone drops the unit."""
+    lines = []
+    years = sorted({year for year, _ in _QUARTERS_QUOTED})
+    for year in years:
+        own = [q for key, q in _QUARTERS_QUOTED.items() if key[0] == year]
+        total = sum(q[0] for q in own)
+        decks = [sum(q[1 + _QUOTED_SIDES.index(side)] for q in own) for side in sides]
+        unit = "" if width == "phone" else " decks"
+        named = f"{year} so far" if year == years[-1] else str(year)
+        if len(sides) == 1:
+            lines.append(f"{named} {numfmt.share(decks[0] / total)} "
+                         f"{decks[0]:,} / {total:,}{unit}")
+        else:
+            said = " ".join(f"{numfmt.share(n / total)} {n:,}" for n in decks)
+            lines.append(f"{named} {said} of {total:,}{unit}")
+    return lines
+
+
+@pytest.mark.parametrize("width", ["desktop", "phone"])
+def test_an_archetypes_share_over_time_draws_the_issues_five_cases_on_the_real_record(
+        chromium, record, width):
+    # Issue #445: Share over time is a column a quarter, read here as a reader picks
+    # the issue's five cases and against its table of the 2026-12 record. Every
+    # mark is derived from the table: a quarter with no event draws nothing (and
+    # says so at desktop width), one of none a stub with no figure, one under 50
+    # decks in outline, cut where it passes the scale. The columns' heights stand
+    # to the scale, a pair is the palette's first two hues in pick order as its
+    # running count is, and the head has three tiles alone and two for a pair.
+    cases = [("Grixis",), ("Cradlehoof",), ("Walks",), ("Grixis", "Walks"),
+             ("Grixis", "Cradlehoof")]
+    page = _loaded(chromium, record, width)
+    drawn = {}
+    try:
+        shots.tab(page, "Archetypes")
+        for sides in cases:
+            shots.pick(page, "Archetype", sides[0])
+            shots.pick(page, "Second archetype (optional)", sides[1] if len(sides) > 1
+                       else sides[0])
+            drawn[sides] = _share_shown(page, _quoted_years(sides, width))
+    finally:
+        page.close()
+
+    hues = [_rgb(hue) for hue in palette.CATEGORICAL[:2]]
+    years = sorted({year for year, _ in _QUARTERS_QUOTED})
+    for sides, read in drawn.items():
+        top = float(_QUOTED_TOPS[sides].rstrip("%")) / 100
+        assert read["scale"] == [_QUOTED_TOPS[sides], f"{top * 50:g}%", "0%"], sides
+        hollow = False
+        assert len(read["slots"]) == 4 * len(years), sides
+        for at, slot in enumerate(read["slots"]):
+            key = (years[at // 4], at % 4 + 1)
+            assert slot["label"] == ("" if width == "phone" else f"Q{key[1]}"), sides
+            if key not in _QUARTERS_QUOTED:
+                assert slot["cols"] == [], (sides, key)
+                assert slot["gone"] == ("" if width == "phone" else "No event"), sides
+                continue
+            total, *counts = _QUARTERS_QUOTED[key]
+            assert slot["thin"] == (total < 50), (sides, key)
+            assert len(slot["cols"]) == len(sides), (sides, key)
+            for side, col in zip(sides, slot["cols"]):
+                n = counts[_QUOTED_SIDES.index(side)]
+                share = n / total
+                hollow = hollow or (total < 50 and n > 0)
+                # On a phone only a cut column says its share: its height doesn't.
+                cut = total < 50 and share > top
+                figure = numfmt.share(share) if n and (width != "phone" or cut) else ""
+                assert (col["zero"], col["cut"], col["figure"]) == (
+                    not n, cut, figure), (sides, key, side)
+                if n and not col["cut"]:
+                    assert col["height"] == pytest.approx(
+                        share / top * read["data"]["height"], abs=1.5), (sides, key, side)
+                if col["cut"]:
+                    assert col["top"] < read["data"]["top"], (sides, key, side)
+                if len(sides) == 2:
+                    assert _rgb(col["hue"]) == hues[sides.index(side)], (sides, key)
+        names = list(sides) if len(sides) == 2 else []
+        assert read["key"] == names + (["A quarter of fewer than 50 decks"] if hollow
+                                       else []), sides
+        # The four year lines stay on one line of columns, inside the card.
+        assert len({round(line["top"]) for line in read["years"]}) == 1, sides
+        assert read["sideways"] <= 0, sides
+        tiles = read["tiles"]
+        assert len(tiles) == (3 if len(sides) == 1 else 2), sides
+        if width == "desktop" or len(sides) == 2:
+            assert len({round(tile["top"]) for tile in tiles}) == 1, sides
+        else:
+            # On a phone the third of three takes the row under the first two whole.
+            first, second, third = tiles
+            assert first["top"] == second["top"] < third["top"], sides
+            assert (third["left"], third["right"]) == (first["left"], second["right"])
+        if len(sides) == 2:
+            assert read["corners"] == hues, sides
+    # The cases the acceptance criteria name: Walks's hollow 2023 Q1 is cut, and
+    # Grixis's is not.
+    assert drawn[("Walks",)]["slots"][0]["cols"][0]["cut"]
+    assert not drawn[("Grixis",)]["slots"][0]["cols"][0]["cut"]
 
 
 def _bounded_pair() -> tuple[str, str, int]:
@@ -3137,7 +3302,7 @@ def _assert_in_view_on_the_faq(page, entry: str, address: str) -> None:
 _MEASURED = "() => { const open = " + _OPEN_TAB + """;
     return [...open.querySelectorAll(
         '.js-plotly-plot, .field, .finishes, .specialisation, .count-chart, .usage,'
-        + ' .played')]
+        + ' .played, .share-chart')]
       .filter(chart => chart.getBoundingClientRect().height > 0).map(chart => {
         const card = chart.closest('.insight-card');
         const link = card.querySelector('a.measured');
@@ -3160,7 +3325,8 @@ def _assert_each_chart_opens_its_entry(page, walk, entries: dict) -> None:
         # the head-to-head's card of finishes at shared events (#422) and, for a
         # pair with three or more, its running count (#433). And a card's Usage
         # card, a table beside a box (#432), and its Played with card (#436). And an
-        # archetype's running count (#442), drawn by the page rather than the library.
+        # archetype's share over time (#445) and running count (#442), both drawn by
+        # the page rather than the library.
         finishes = name == "Pilots" and [label for label, _ in picks] == ["Pilot"]
         carded = finishes and "Specialisation" in entries
         shared = name == "Pilots" and ("View", "Head-to-head") in picks
@@ -3169,7 +3335,7 @@ def _assert_each_chart_opens_its_entry(page, walk, entries: dict) -> None:
         played = name == "Cards" and ("View", "Co-occurrence") in picks
         tabled = name == "Metagame" and any(
             title.startswith("The field in") for title in entries)
-        stepped = name == "Archetypes" and bool(picks)
+        stepped = 2 * (name == "Archetypes" and bool(picks))
         linked = (charts + tabled + finishes + carded + shared + counted + usage
                   + played + stepped)
         if not linked:

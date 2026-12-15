@@ -39,7 +39,6 @@ from graph7ph.app import (
     _standings_head,
     AtMajors,
     _subject_line,
-    _trend_figure,
 )
 from graph7ph.query import (
     DECK_EXAMPLE_WINDOWS,
@@ -58,15 +57,6 @@ from graph7ph.trends import (
     SeriesCell,
     _months_before,
 )
-
-
-def _meta_series(*tag_year_share):
-    """A meta-share Series from ``(tag, year, share)`` triples, one SeriesCell each."""
-    return Series(cells=[
-        SeriesCell(tag=t, archetype=t.title(), year=y, n=int(s * 1000),
-                   share=s, year_total=1000)
-        for t, y, s in tag_year_share
-    ])
 
 
 def test_pilots_and_cards_collapse_to_two_views_each():
@@ -926,22 +916,6 @@ def test_adoption_colours_each_card_by_entity_from_the_shared_palette():
     assert by_name["Mana Crypt"].marker.line.color == palette.CATEGORICAL[1]
 
 
-def test_share_chart_ticks_and_hovers_speak_the_one_numeric_convention():
-    # AC (§4): every share axis tick and every hovered share is the one convention,
-    # produced by numfmt, not a second ad-hoc format. Read the tick format off the
-    # axis and the share off the hover data, both against numfmt's own output, so a
-    # chart that hardcoded `.2%` or a bare float trips this.
-    from graph7ph import numfmt
-
-    fig = _trend_figure(_meta_series(("aggro", 2024, 0.0673)), ["aggro"])
-    trace = fig.data[0]
-
-    assert fig.layout.yaxis.tickformat == numfmt.SHARE_TICKFORMAT
-    # The hover carries the share and the count/sample-size, both via numfmt.
-    assert trace.customdata[0][0] == numfmt.share(0.0673) == "7%"
-    assert trace.customdata[0][1] == numfmt.count_of(67, 1000, "decks")
-
-
 def test_a_chart_title_is_a_page_heading_not_plotly_font_inside_the_image():
     # AC (§6): a chart's title leaves the Plotly figure and becomes a page heading in
     # the app's own type, so a result reads as a heading on the page rather than font
@@ -953,7 +927,6 @@ def test_a_chart_title_is_a_page_heading_not_plotly_font_inside_the_image():
     assert "Pilot performance: Ada L" in heading
 
     figures = [
-        _trend_figure(_meta_series(("aggro", 2024, 0.3)), {"aggro"}),
         _adoption_figure([("Sol Ring", Series(cells=[
             AdoptionCell(year=2024, count=30, share=0.03, year_total=1000),
         ]))]),
@@ -977,7 +950,10 @@ def test_chart_gridlines_and_axes_ride_the_design_tokens_not_a_stray_grey():
     # token, and the `#9ca3af` the theme-neutral era set the font to is gone. Read
     # off the figure the chart actually draws, so a regression to a hardcoded grey
     # trips this.
-    fig = _trend_figure(_meta_series(("aggro", 2024, 0.3), ("aggro", 2025, 0.2)), {"aggro"})
+    fig = _adoption_figure([("Sol Ring", Series(cells=[
+        AdoptionCell(year=year, count=30, share=0.03, year_total=1000)
+        for year in (2024, 2025)
+    ]))])
 
     assert fig.layout.xaxis.gridcolor == theme.TOKENS["border"]
     assert fig.layout.yaxis.gridcolor == theme.TOKENS["border"]
@@ -995,7 +971,6 @@ def test_chart_chrome_is_set_in_the_app_face_not_plotly_default():
     # as part of the page. Asserted on every figure the app draws, since the styling
     # they share is the only place this can be set once.
     figures = [
-        _trend_figure(_meta_series(("aggro", 2024, 0.3)), {"aggro"}),
         _adoption_figure([("Sol Ring", Series(cells=[
             AdoptionCell(year=2024, count=30, share=0.03, year_total=1000),
         ]))]),
@@ -1013,7 +988,6 @@ def test_every_charts_hover_box_is_set_in_the_app_face_and_tokens():
     # own font is. The running page holds the drawn box for the chart Meta opens on
     # (`tests/test_explorer_page.py`); this holds what both charts ask for.
     figures = [
-        _trend_figure(_meta_series(("aggro", 2024, 0.3)), {"aggro"}),
         _adoption_figure([("Sol Ring", Series(cells=[
             AdoptionCell(year=2024, count=30, share=0.03, year_total=1000),
         ]))]),
@@ -1041,19 +1015,15 @@ def test_a_wrapping_legend_costs_the_plot_no_width():
             for name in names
         ])
 
-    many = _trend_figure(
-        _meta_series(*[(t, 2024, 0.03) for t in ("aggro", "control", "combo")]),
-        {"aggro", "control", "combo"},
-    )
-    for fig in (many, _adoption("Sol Ring", "Mana Crypt")):
-        assert fig.layout.legend.orientation == "h"
-        assert fig.layout.legend.y < 0  # below the plot, not overlapping it
-        assert fig.layout.legend.yanchor == "top"
-        # And the figure is given the height that legend needs. Told to put the legend
-        # below without the room for it, Plotly lays it out past the figure's own
-        # bottom edge and clips the tail of the list -- which on the meta chart is an
-        # archetype the reader then cannot raise, since the legend is the control.
-        assert fig.layout.height == _LEGEND_BELOW_HEIGHT
+    fig = _adoption("Sol Ring", "Mana Crypt")
+    assert fig.layout.legend.orientation == "h"
+    assert fig.layout.legend.y < 0  # below the plot, not overlapping it
+    assert fig.layout.legend.yanchor == "top"
+    # And the figure is given the height that legend needs. Told to put the legend
+    # below without the room for it, Plotly lays it out past the figure's own
+    # bottom edge and clips the tail of the list -- which on the meta chart is an
+    # archetype the reader then cannot raise, since the legend is the control.
+    assert fig.layout.height == _LEGEND_BELOW_HEIGHT
 
     # A chart Plotly draws no legend for (one series) keeps its natural height rather
     # than holding that room open under the plot for a legend that never arrives.
@@ -1949,8 +1919,7 @@ def _timeline_demo(tmp_path, snapshot_dir, more=()):
 
 def _archetype_page(demo, a, b=None) -> list[dict]:
     """What the Archetypes tab's own callback hands the page for a pick: the head,
-    the results stack, then the share card's heading and plot and the running count
-    card."""
+    the results stack, then the share card and the running count card."""
     draw = next(fn.fn for fn in demo.fns.values()
                 if getattr(fn.fn, "__name__", "") == "draw_archetype_page")
     return draw(a, b)
@@ -1961,18 +1930,19 @@ def _tiles_of(markup: str) -> list[tuple[str, str]]:
                     re.findall(r"<div class='tile-value'>(.*?)</div>", markup)))
 
 
-def _legend_names(figure) -> list[str]:
-    """The lines a chart names in its legend, in order."""
-    return [trace.name for trace in figure.data
-            if trace.showlegend is not False and trace.name]
+def _share_key(card: str) -> list[tuple[str, str]]:
+    """What a Share over time card names in its key, with each name's hue."""
+    return [(name, hue) for hue, name in re.findall(
+        r"<span class='share-who'><span class='key-dot' style='background:(#\w+)'></span>"
+        r"([^<]*)</span>", card)]
 
 
 def test_picking_an_archetype_draws_its_page(tmp_path, snapshot_dir):
     # AC (#332): Archetypes is a page for one archetype, working like Cards and
-    # Pilots. Picking one draws its name, a descriptor and four tiles, then its share
-    # over time and its running count (#442).
+    # Pilots. Picking one draws its name, a descriptor and three tiles (four until
+    # #445), then its share over time and its running count (#442).
     #
-    # Off the fixture, by hand: Grixis is 2 of 2025's 43 decks, 4.65%. Jund and Lands
+    # Off the fixture, by hand: Grixis is 2 of 2025's 43 decks, 5%. Jund and Lands
     # have two decks each as well and Storm one, so it is 1st of four, level with two.
     # Its two finishes are 12th of 31 and 5th of 19, norms 11/30 and 4/18, mean
     # 0.2944 from the top: a finish of 0.71, over two events.
@@ -1988,31 +1958,35 @@ def test_picking_an_archetype_draws_its_page(tmp_path, snapshot_dir):
     # And it was played at two of 2025's four events (PogNov25 and CFWAT25, of
     # those two and LandsCupA and LandsCupB): 50% (issue #340).
     demo = _timeline_demo(tmp_path, snapshot_dir)
-    head, results, share_heading, share_plot, count = _archetype_page(demo, "grixis")
+    head, results, share, count = _archetype_page(demo, "grixis")
 
     assert head["visible"] and results["visible"]
     markup = head["value"]
     assert (markup.index("page-name") < markup.index("Grixis")
             < markup.index("Archetype, on record in 2025.") < markup.index("tile-label"))
     assert _tiles_of(markup) == [
-        ("Share in 2025", "5%"), ("Rank in 2025", "1st"),
+        ("Rank in 2025", "1st"),
         ("Mean finish in 2025", "0.71"), ("Events played in 2025", "2 (50%)"),
     ]
     assert re.findall(r"<div class='tile-note'>(.*?)</div>", markup) == [
-        "2 / 43 decks", "of 4 archetypes by share, level with 2 others",
+        "of 4 archetypes by share, level with 2 others",
         "90% range 0.57 to 0.84, 1 = first", "of 4 events",
     ]
 
-    # Its share over time: one line, whose last point is the share tile. Drawn once
-    # and plainly: the field chart on Metagame draws every line twice, faded and
-    # raised, with a legend that says to click, which is how a reader finds one line
-    # among thirty and is nothing to do to the one line they asked for.
-    assert "Share over time" in share_heading["value"]
-    assert "caption" not in share_heading["value"]  # title and axis say it (#425)
-    (line,) = share_plot["value"].data
-    assert line.name == "Grixis" and line.visible is not False
-    assert list(line.y) == [pytest.approx(2 / 43)]
-    assert share_plot["value"].layout.legend.title.text == "Archetype"
+    # Its share over time, a column a quarter (#445), drawn by the page and not by
+    # the chart library: its title and link to how it is measured, its key, its y
+    # title, and under its one year the year's share and decks, the share a tile
+    # stated. Every event of the fixture is in 2025 Q4, 43 decks, so its one column
+    # is hollow and the key says what that means.
+    said = re.sub(r"<[^>]+>", "", share["value"]).replace("&nbsp;", " ")
+    assert said.startswith("Share over timeHow this is measured"
+                           "A quarter of fewer than 50 decks"
+                           "Share of decks, a column a quarter")
+    assert said.endswith("2025 so far5%2 / 43 decks")
+    assert "href='#faq-meta'" in share["value"]
+    assert "caption" not in share["value"]  # title and axis say it (#425)
+    # Alone, no key names the archetype: the page head does.
+    assert _share_key(share["value"]) == []
     # Its running count: both finishes beat the middle of the field, so it is up two.
     said = re.sub(r"<[^>]+>", "", count["value"])
     assert said.startswith("Running countHow this is measured"
@@ -2024,12 +1998,6 @@ def _page_name(markup: str) -> tuple[str, list[str]]:
     """A page head's name line as it reads, and where its links go."""
     (name,) = re.findall(r"<h2 class='page-name'>(.*?)</h2>", markup)
     return html.unescape(re.sub(r"<[^>]+>", "", name)), re.findall(r"href='(.*?)'", name)
-
-
-def _line_colours(figure) -> dict[str, str]:
-    """Each named line's colour, by the name its legend carries."""
-    return {trace.name: trace.line.color for trace in figure.data
-            if trace.showlegend is not False and trace.name}
 
 
 def test_a_second_archetype_makes_the_page_the_comparison(tmp_path, snapshot_dir):
@@ -2048,7 +2016,7 @@ def test_a_second_archetype_makes_the_page_the_comparison(tmp_path, snapshot_dir
         tmp_path, snapshot_dir, more=[("x-g3", "grixis", "GrixisCup", 10, 2, 4)])
     solo_head = _archetype_page(demo, "grixis")[0]["value"]
     jund_head = _archetype_page(demo, "jund")[0]["value"]
-    head, _, _, share_plot, count = _archetype_page(demo, "grixis", "jund")
+    head, _, share, count = _archetype_page(demo, "grixis", "jund")
 
     assert _page_name(solo_head)[0] == "Grixis (Deck example \u2197)"
     assert "Archetype, on record in 2025." in solo_head
@@ -2060,34 +2028,33 @@ def test_a_second_archetype_makes_the_page_the_comparison(tmp_path, snapshot_dir
     assert grixis["Events played in 2025"] == "3 (60%)"
     assert jund["Events played in 2025"] == "2 (40%)"
     assert _tiles_of(head["value"]) == [
-        ("Share in 2025", f"{grixis['Share in 2025']} vs {jund['Share in 2025']}"),
         ("Mean finish in 2025",
          f"{grixis['Mean finish in 2025']} vs {jund['Mean finish in 2025']}"),
         ("Events played in 2025", "3 vs 2"),
     ]
     assert re.findall(r"<div class='tile-note'>(.*?)</div>", head["value"]) == [
         "First place = 1"]
-    assert _legend_names(share_plot["value"]) == ["Grixis", "Jund"]
+    shares = dict(_share_key(share["value"]))
+    assert list(shares) == ["Grixis", "Jund"]
     # The title, its link to how the chart is measured (#333), then the caption.
     said = re.sub(r"<[^>]+>", "", count["value"])
     assert said.startswith("Running countHow this is measured"
                            "Grixis and Jund each finished better at 1 of 2 shared events.")
     # An archetype is one colour down the page, and the two are told apart: each
-    # corner of the running count takes its archetype's line colour.
-    shares = _line_colours(share_plot["value"])
+    # corner of the running count takes its archetype's colour in the share's key.
     corners = dict(re.findall(
         r"<div class='count-who \w+'><span class='key-dot' style='background:(#\w+)'>"
         r"</span>(\w+) ahead", count["value"]))
     assert {name: hue for hue, name in corners.items()} == shares
     assert shares["Grixis"] != shares["Jund"]
-    # And the first keeps the colour it had alone.
-    alone = _archetype_page(demo, "grixis")
-    assert _line_colours(alone[3]["value"]) == {"Grixis": shares["Grixis"]}
+    # And the first keeps the colour it has alone.
+    alone = _archetype_page(demo, "grixis")[2]["value"]
+    assert f"--hue:{shares['Grixis']}" in alone and f"--hue:{shares['Jund']}" not in alone
 
-    # The same archetype twice is that archetype alone, not a line drawn twice.
+    # The same archetype twice is that archetype alone, not drawn twice.
     twice = _archetype_page(demo, "grixis", "grixis")
     assert twice[0]["value"] == solo_head
-    assert _legend_names(twice[3]["value"]) == ["Grixis"]
+    assert twice[2]["value"] == alone
 
 
 def test_an_archetypes_name_links_its_deck_example_and_a_pair_links_one_each(
@@ -2183,16 +2150,16 @@ def test_a_pair_that_never_met_refuses_in_the_finishes_card_alone(tmp_path, snap
     # Refusal is a common answer for a pair (the median pair of the best-covered
     # archetypes shares four events), so it reads as a line about the two archetypes
     # where their finishes would be, and the rest of the page still draws: the
-    # head, and both lines of the share chart, which needs no shared event.
+    # head, and both sides of the share chart, which needs no shared event.
     demo = _timeline_demo(tmp_path, snapshot_dir)
-    head, results, _, share_plot, count = _archetype_page(demo, "grixis", "lands")
+    head, results, share, count = _archetype_page(demo, "grixis", "lands")
 
     assert head["visible"] and results["visible"]
     assert _page_name(head["value"])[0] == (
         "Grixis (Deck example \u2197) vs Lands (Deck example \u2197)")
     assert [label for label, _ in _tiles_of(head["value"])] == [
-        "Share in 2025", "Mean finish in 2025", "Events played in 2025"]
-    assert _legend_names(share_plot["value"]) == ["Grixis", "Lands"]
+        "Mean finish in 2025", "Events played in 2025"]
+    assert [name for name, _ in _share_key(share["value"])] == ["Grixis", "Lands"]
     assert "<svg" not in count["value"]
     assert re.sub(r"<[^>]+>", "", count["value"]) == (
         "Running countHow this is measured"
