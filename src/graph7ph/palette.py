@@ -1,12 +1,11 @@
 """The one categorical colour vocabulary (v1 visual direction §5), as data.
 
-The one eight-hue set the Plotly charts and the pyvis graph are to draw their
-series and node kinds from, so a Deck is the same blue whether it is a dot in the
-graph or a line on a chart. This module is the vocabulary; wiring the two call
-sites (``app.py`` charts, ``render.py`` graph) onto it is the graph and chart child
-issues (#111, #112, #117), not this one. This is presentation hue, distinct from the
-domain ``Colour`` (the Magic W/U/B/R/G of a card): entities here are chart series or
-graph node kinds.
+The one eight-hue set the Plotly charts and the pages' own figures draw their
+series and kinds from, so a Deck is the same blue wherever it is drawn (the pyvis
+graph drew its node kinds from it too, until #436 removed the last graph). Wiring
+the call sites onto it was the graph and chart child issues (#111, #112, #117).
+This is presentation hue, distinct from the domain ``Colour`` (the Magic W/U/B/R/G
+of a card): entities here are chart series and the kinds of things a page names.
 
 The single source of truth is ``docs/design/v1-visual-direction.md`` §5. The hues
 are validated colour-blind-safe on the dark surface (``#1c1917``): worst adjacent
@@ -101,3 +100,11 @@ def assign(entities: Iterable[str]) -> dict[str, str | None]:
         e: CATEGORICAL[i] if i < MAX_SLOTS else None
         for i, e in enumerate(dict.fromkeys(entities))
     }
+
+
+# Each kind of thing on record takes a slot of the shared set in this fixed order,
+# so it is drawn in one hue wherever it is drawn: the Community page's figures and
+# the FAQ's category tags. It was the graph's colour by node kind until the app drew
+# no graph (#436); the order is kept so every hue stays the one it was. Deck leads,
+# so it lands on slot 1 (blue), the one worked example §5 names.
+KIND_COLOURS = assign(("Deck", "Pilot", "Card", "Archetype", "Macro", "Event"))

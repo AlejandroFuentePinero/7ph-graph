@@ -11,8 +11,8 @@ harness applies the rule each query actually promises:
 
 - **Order-exact** where the query pins a total order in Cypher or sorts in
   Python before emitting. Order is genuinely part of the contract for the
-  two-seed co-occurrence view, whose shared-card column pins y-positions by
-  list index.
+  co-occurrence query, whose rows are listed by the difference of their two
+  shares and cut after it (issue #436).
 - **Order-insensitive** for ``pilot_subgraph``, which has no ``ORDER BY`` and
   builds its lists directly in row order. A different engine may legitimately
   return the same rows in a different order.
@@ -29,6 +29,7 @@ from graph7ph.provenance import BUILD_INPUTS, PACKAGE_DIR, digest_of
 from graph7ph.query import (
     CardCooccurrence,
     CardUsage,
+    Cooccurrence,
     PilotAffinity,
     PilotNeighbourhood,
     QuerySpec,
@@ -113,9 +114,8 @@ def _row_blob(record: dict) -> dict:
     """A Node or Edge as JSON, dropping the fields it left unset.
 
     Most fields on most nodes are ``None``, so omitting them keeps the checked-in
-    baseline readable. ``pin`` is a tuple in Python and a list in JSON, so it is
-    written as a list here and a captured baseline round-trips through JSON
-    unchanged.
+    baseline readable. A tuple in Python is a list in JSON, so it is written as a
+    list here and a captured baseline round-trips through JSON unchanged.
     """
     return {
         key: list(value) if isinstance(value, tuple) else value
@@ -124,11 +124,20 @@ def _row_blob(record: dict) -> dict:
     }
 
 
-def subgraph_blob(subgraph: Subgraph) -> dict:
-    """A Subgraph as the JSON the baseline files under a case name."""
+def result_blob(result: Subgraph | Cooccurrence) -> dict:
+    """A query's answer as the JSON the baseline files under a case name: a
+    subgraph's nodes and edges, or a co-occurrence's subject and its rows. A list is
+    graded row by row, anything else as a value (:func:`compare`)."""
+    if isinstance(result, Cooccurrence):
+        return {
+            "cards": list(result.cards),
+            "decks_with": result.decks_with,
+            "decks_without": result.decks_without,
+            "partners": [asdict(p) for p in result.partners],
+        }
     return {
-        "nodes": [_row_blob(asdict(n)) for n in subgraph.nodes],
-        "edges": [_row_blob(asdict(e)) for e in subgraph.edges],
+        "nodes": [_row_blob(asdict(n)) for n in result.nodes],
+        "edges": [_row_blob(asdict(e)) for e in result.edges],
     }
 
 
@@ -163,7 +172,7 @@ def capture(conn: ladybug.Connection, cases: list[Case] = CASES) -> dict:
             "cards": [list(pair) for pair in card_catalogue(conn)],
         },
         "queries": {
-            case.name: {"spec": repr(case.spec), **subgraph_blob(run_query(conn, case.spec))}
+            case.name: {"spec": repr(case.spec), **result_blob(run_query(conn, case.spec))}
             for case in cases
         },
     }
@@ -266,6 +275,9 @@ def compare(expected: dict, actual: dict, cases: list[Case]) -> list[str]:
             diffs.append(f"{name}: spec changed, baseline {want['spec']}, now {got['spec']}")
             continue
         ordered = not isinstance(case.spec, ORDER_INSENSITIVE)
-        diffs += _compare_rows(f"{name}.nodes", want["nodes"], got["nodes"], ordered)
-        diffs += _compare_rows(f"{name}.edges", want["edges"], got["edges"], ordered)
+        for part in sorted((want.keys() | got.keys()) - {"spec"}):
+            if isinstance(want.get(part), list) and isinstance(got.get(part), list):
+                diffs += _compare_rows(f"{name}.{part}", want[part], got[part], ordered)
+            elif want.get(part) != got.get(part):
+                diffs.append(f"{name}.{part}: baseline {want.get(part)}, now {got.get(part)}")
     return diffs

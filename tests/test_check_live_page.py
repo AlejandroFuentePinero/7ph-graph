@@ -10,7 +10,7 @@ The pages are stand-ins and not a Gradio app: what is under test is what the che
 makes of a page, and the one thing it needs from Gradio's markup is that a tab is an
 element with the ``tab`` role.
 
-Skipped where Chromium is missing, as ``tests/test_graph_desktop.py`` is.
+Skipped where Chromium is missing, as ``tests/test_explorer_page.py`` is.
 """
 
 import http.server

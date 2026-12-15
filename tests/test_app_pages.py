@@ -7,7 +7,6 @@ own files, and on the real record to a second, independent reading.
 """
 
 import html
-import json
 import re
 from collections import Counter
 from datetime import datetime, timedelta
@@ -27,15 +26,13 @@ from graph7ph.app import (
     _landscape_top,
     _leaderboard_box,
     _card_tiles,
-    _drawn_card,
     _finishes_card,
-    _graph_list,
     _head_to_head,
-    _node_facts,
     _pair_tiles,
     _pair_years_card,
     _pilot_descriptor,
     _pilot_tiles,
+    _played_with_card,
     _running_count,
     _running_count_card,
     _shared_events,
@@ -49,17 +46,20 @@ from graph7ph.build import build_graph
 from graph7ph.db import rows
 from graph7ph.models import load_snapshot
 from graph7ph.query import (
+    CardCooccurrence,
+    Cooccurrence,
     Edge,
     Node,
+    Partner,
     PilotDeck,
     Subgraph,
     archetypes_on_record,
     card_classes,
-    card_cooccurrence_subgraph,
     card_deck_counts,
     card_usage_subgraph,
     pilot_classes,
     pilot_record,
+    run_query,
 )
 from graph7ph.trends import (
     AdoptionCell,
@@ -1674,81 +1674,106 @@ def test_the_usage_table_lists_by_the_counts_under_the_board_picked(tmp_path, bu
     assert _class_box(card("Side"))["said"] == "[3 of 3] decks running it are aggro."
 
 
-def _package(*partners: tuple[str, int], decks: int = 1560) -> Subgraph:
-    """One card's co-occurrence graph: ``(partner, shared decks)``, strongest first."""
-    nodes = [Node("card:seed", "Seed", "Card", group="seed:seed")]
-    edges = []
-    for name, shared in partners:
-        nodes.append(Node(f"card:{name}", name, "Card", group="cooccur"))
-        edges.append(Edge("card:seed", f"card:{name}", f"{round(100 * shared / decks)}%",
-                          decks=shared, total_decks=decks))
-    return Subgraph(nodes=nodes, edges=edges)
+def _cooccurrence(*partners: tuple[str, int, int], decks: int, others: int,
+                  cards: tuple[str, ...] = ("kaldra",)) -> Cooccurrence:
+    """A co-occurrence written by hand: ``(card, decks with, decks without)`` in the
+    order the query lists them, over ``decks`` with the subject and ``others``
+    without."""
+    return Cooccurrence(cards, decks, others, tuple(
+        Partner(name.casefold(), name, "Creatures", with_it, decks, without, others)
+        for name, with_it, without in partners))
 
 
-def _played_with(cooccurrence: Subgraph) -> str:
-    """The co-occurrence panel's list, whose title is always the same."""
-    title, body = _graph_list("card_cooccurrence", cooccurrence)
-    assert title == "Played with"
-    return body
+def _played_table(card: str) -> dict:
+    """A Played with card's table as :func:`_usage_table` reads one, and each
+    heading's short form, the one a phone shows."""
+    table = _usage_table(card.replace("<td class='bar wide-only'>",
+                                      "<td class='bar wide-only' data-v=''>"))
+    head = card.split("<tbody>")[0]
+    table["short"] = [_said(re.sub(r"<span class='long'>.*?</span>", "", heading))
+                      for heading in re.findall(r"<th[^>]*>(.*?)</th>", head)]
+    table["headings"] = [_said(re.sub(r"<span class='short'>.*?</span>", "", heading))
+                         for heading in re.findall(r"<th[^>]*>(.*?)</th>", head)]
+    return table
 
 
-def _named_rows(markup: str) -> list[str]:
-    """The node each body row of a table names, in row order."""
-    return [html.unescape(node) for node in re.findall(
-        r"<tr data-node='([^']*)'>", markup.split("<tbody>")[1])]
+def test_a_played_with_row_is_a_card_and_one_number_a_column():
+    # Worked by hand. Kaldra Compleat is in 33 decks and 6,772 are without it.
+    #   Stoneforge Mystic  31 of 33 (94%)    329 of 6,772 (4.86%, written 5%)   +89%
+    #   Batterskull        20 of 33 (61%)    500 of 6,772 (7.38%, written 7%)   +54%
+    card = _played_with_card(
+        _cooccurrence(("Stoneforge Mystic", 31, 329), ("Batterskull", 20, 500),
+                      decks=33, others=6772),
+        ["Kaldra Compleat"], Pages(cards={"stoneforge mystic": "Stoneforge Mystic"}))
+    table = _played_table(card)
+
+    assert table["headings"] == [
+        "Card", "Decks with it", "Share", "Decks without it", "Share", "Difference",
+        "0% 50% 100%"]
+    assert table["rows"] == [
+        ["Stoneforge Mystic", "31", "94%", "329", "5%", "+89%", ""],
+        ["Batterskull", "20", "61%", "500", "7%", "+54%", ""]]
+    # It opens by the difference, and says so.
+    assert table["sorted"] == [("Difference", "descending")]
+    # The sentence under the title reads the first row out, its first share lit.
+    assert _said(card).startswith(
+        "Played with How this is measured Stoneforge Mystic is in 94% of the 33 decks "
+        "with Kaldra Compleat, and in 5% of the 6,772 decks without it.")
+    assert "<span class='figure'>94%</span>" in card
+    assert "<a class='measured' href='#faq-cooccurrence'>" in card
+    # A card's name opens its page where it has one.
+    assert "data-opens='card' data-key='stoneforge mystic'>Stoneforge Mystic</a>" in card
+    # On a phone the two counts and the bars go, the shares are named for their side,
+    # and the count is a line under the card's name.
+    assert table["short"][2] == "With it" and table["short"][4] == "Without it"
+    assert table["under"] == ["31 / 33 decks", "20 / 33 decks"]
+    assert re.findall(r"<t[hd] class='([^']*)'", card.split("<tbody>")[0]) == [
+        "num wide-only", "num", "num wide-only", "num", "num", "bar wide-only"]
 
 
-def test_the_cards_a_card_is_played_with_are_ranked_with_the_rates_the_edges_carry():
-    # The list sat in a card of its own under the plots, a screen away from the graph
-    # it restates. It is the graph's panel now (issue #330), every card the graph
-    # draws and not a first ten, in the graph's own order, so the row's place is its
-    # rank and it needs no column for one.
-    partners = [(f"Card {i}", 1500 - 100 * i) for i in range(12)]
-    card = _played_with(_package(*partners))
+def test_a_played_with_cell_sorts_by_its_share_unrounded_and_the_difference_as_written():
+    # 329 of 6,772 is 4.858%; 31 of 33 is 93.94%. The difference sorts as written.
+    card = _played_with_card(
+        _cooccurrence(("Stoneforge Mystic", 31, 329), decks=33, others=6772),
+        ["Kaldra Compleat"])
 
-    header = re.findall(r"<th(?: [^>]*)?>(.*?)</th>", card.split("<tbody>")[0])
-    assert header == ["Card", "Decks together", "Rate"]
-    rows = _table_rows(card)
-    assert len(rows) == 12
-    assert rows[:2] == [["Card 0", "1,500 / 1,560", "96%"],
-                        ["Card 1", "1,400 / 1,560", "90%"]]
-    # Each row names the node it stands for, so a click on it selects that card.
-    assert _named_rows(card)[:2] == ["card:Card 0", "card:Card 1"]
-    # What a rate is a share of, said once over the table.
-    assert "Seed's <span class='figure'>1,560</span> decks" in card
-    assert "same board" in card
+    assert _played_table(card)["keys"] == [[
+        "stoneforge mystic", "31", repr(31 / 33), "329", repr(329 / 6772), "89", ""]]
+    # Each count heading wears the colour of its bar: blue with it, the mute without.
+    (bars,) = re.findall(r"<span class='both-bars'>(.*?)</span>", card)
+    assert [_stated(bar) for bar in re.findall(r"<i [^>]*>", bars)] == [
+        {"--w": f"{31 / 33:.4f}"}, {"--w": f"{329 / 6772:.4f}"}]
+    assert re.findall(r"<span class='swatch (with|without)'></span>", card) == [
+        "with", "without"]
 
 
-def test_two_cards_are_listed_with_what_the_decks_running_both_also_run():
-    # The two-card view hangs every shared card off one hub, the decks running both,
-    # and a rate is a share of those decks. The two cards' own edges to the hub are
-    # not rows: they say how much of each card is in the pair, not what goes with it.
-    hub = "both:a|b"
-    both = Subgraph(
-        nodes=[Node("card:a", "A", "Card", group="seed:a"),
-               Node("card:b", "B", "Card", group="seed:b"),
-               Node(hub, "Both · 312 decks", "Intersection", decks=312),
-               Node("card:c", "C", "Card", group="cooccur")],
-        edges=[Edge("card:a", hub, "20%", decks=312, total_decks=1560),
-               Edge("card:b", hub, "39%", decks=312, total_decks=800),
-               Edge(hub, "card:c", "90%", decks=281, total_decks=312)],
-    )
+def test_a_pairs_played_with_card_names_its_sides_for_the_pair():
+    # Snapcaster Mage and Lightning Bolt are in 336 decks together; 6,469 are not.
+    # Steam Vents: 296 of 336 (88%), 1,041 of 6,469 (16.09%, written 16%), +72%.
+    card = _played_with_card(
+        _cooccurrence(("Steam Vents", 296, 1041), decks=336, others=6469,
+                      cards=("snapcaster mage", "lightning bolt")),
+        ["Snapcaster Mage", "Lightning Bolt"])
+    table = _played_table(card)
 
-    card = _played_with(both)
-
-    assert _table_rows(card) == [["C", "281 / 312", "90%"]]
-    assert "the <span class='figure'>312</span> decks running both A and B" in card
+    assert table["headings"][:6] == [
+        "Card", "Decks with the pair", "Share", "Decks without the pair", "Share",
+        "Difference"]
+    assert table["short"][2] == "With the pair" and table["short"][4] == "Without the pair"
+    assert table["rows"] == [["Steam Vents", "296", "88%", "1,041", "16%", "+72%", ""]]
+    assert ("Steam Vents is in 88% of the 336 decks with Snapcaster Mage and Lightning "
+            "Bolt, and in 16% of the 6,469 decks without the pair.") in _said(card)
 
 
-def test_a_card_with_nothing_beside_it_gets_a_line_not_an_empty_table():
-    alone = _played_with(_package())
-    assert "<table" not in alone and "No card to list" in alone
+def test_two_cards_sharing_no_deck_have_the_title_and_one_line():
+    card = _played_with_card(
+        _cooccurrence(decks=0, others=6805, cards=("a", "b")), ["A", "B"])
 
-    # Two cards no deck runs together: two seeds and no hub.
-    apart = _played_with(Subgraph(
-        nodes=[Node("card:a", "A", "Card", group="seed:a"),
-               Node("card:b", "B", "Card", group="seed:b")], edges=[]))
-    assert "<table" not in apart and "No card to list" in apart
+    assert "<table" not in card
+    assert _said(card) == "Played with How this is measured No deck runs both."
+    # A card no deck runs has the same, said of the one card.
+    assert _said(_played_with_card(_cooccurrence(decks=0, others=6805), ["A"])).endswith(
+        "No deck runs it.")
 
 
 def _real_cards(conn) -> list[str]:
@@ -1840,13 +1865,14 @@ def test_a_cards_tiles_lists_and_pictures_agree_on_the_real_record(live_graph):
                 [name, under, f"{n:,}", f"{total:,}", numfmt.share(n / total)]
                 for name, under, n, total in expected], where
 
-        # One card's view has no board: a rate is a share of every deck running it.
-        played_with = _played_with(card_cooccurrence_subgraph(conn, canon))
+        # One card's view has no board: its decks are every deck running it, the
+        # Decks tile's count, and the rest are every other deck on record.
+        played = run_query(conn, CardCooccurrence(canon, top_n=5))
         either = _card_tiles(card_usage_subgraph(conn, canon),
                              card_adoption_over_time(conn, canon), len(totals),
                              card_classes(conn, canon))[2]
-        count = either.value.split(" (")[0]
-        assert f"<span class='figure'>{count}</span> decks" in played_with, canon
+        assert f"{played.decks_with:,}" == either.value.split(" (")[0], canon
+        assert played.decks_with + played.decks_without == deck_total, canon
 
 
 # --- The Specialisation card (issue #419) ---
@@ -2247,68 +2273,6 @@ def test_every_specialisation_card_states_the_real_record(live_graph):
     assert seen["carded"] > 300 and seen["with a win"] > 50
     assert seen["one class"] > 20 and seen["a grey slice"] > 50
     assert seen["a grey segment"] > 50 and seen["with a deck of no archetype"] >= 1
-
-
-# --- What a clicked node answers with, in the panel beside its graph (issue #330) ---
-
-
-def _answers(subgraph: Subgraph) -> dict:
-    """Each node's facts as the panel states them, by node id."""
-    facts = _node_facts(subgraph)
-    assert [f.node for f in facts] == [n.id for n in subgraph.nodes]
-    return {f.node: f for f in facts}
-
-
-def test_no_node_of_any_view_answers_with_only_its_kind_and_name(
-    tmp_path, snapshot_dir, built_graph
-):
-    # "Kind: Macro, Name: combo" was the whole answer for some nodes. Every node of
-    # every view the app draws states at least one fact of its own, over every kind
-    # it still draws. (Pilots, events and placements were the pilots' graphs', #419
-    # and #422, a broad class a card's usage graph's, #432, and a deck and an
-    # archetype the last graph's that drew them, #437.)
-    conn = built_graph(tmp_path, snapshot_dir)
-    drawn = [
-        card_cooccurrence_subgraph(conn, "brainstorm", top_n=5),
-        card_cooccurrence_subgraph(conn, "brainstorm", "daze", top_n=5),
-    ]
-
-    kinds = set()
-    for subgraph in drawn:
-        assert subgraph.nodes
-        said = _answers(subgraph)
-        for node in subgraph.nodes:
-            facts = said[node.id]
-            assert facts.rows, (node.kind, node.label)
-            assert all(label and value for label, value in facts.rows), facts
-            kinds.add(node.kind)
-    assert kinds == {"Card", "Intersection"}
-
-
-def _drawn_to_stand_out(card: str) -> set[str]:
-    """The nodes a drawn card's graph draws larger than vis.js's own dot."""
-    doc = html.unescape(re.search(r'<iframe srcdoc="([^"]*)"', card).group(1))
-    nodes = json.loads(re.search(r"nodes = new vis\.DataSet\((\[.*?\])\)", doc, re.S).group(1))
-    return {node["id"] for node in nodes if node.get("size", 25) > 25}
-
-
-def test_each_view_marks_the_card_it_was_asked_about(
-    tmp_path, snapshot_dir, built_graph
-):
-    # Issue #331: the card a graph was asked about was one dot among 106 of the
-    # same size. Every view that is about a card draws that node to stand out: the
-    # card, or both of a pair.
-    conn = built_graph(tmp_path, snapshot_dir)
-    lands = {"cooccur_drop_lands": False}
-    drawn = [
-        (card_cooccurrence_subgraph(conn, "brainstorm", top_n=5), {"card:brainstorm"}),
-        (card_cooccurrence_subgraph(conn, "brainstorm", "daze", top_n=5),
-         {"card:brainstorm", "card:daze"}),
-    ]
-
-    for subgraph, subject in drawn:
-        card = _drawn_card("card_cooccurrence", lands, subgraph)
-        assert _drawn_to_stand_out(card) == subject
 
 
 # --- An archetype's page (issue #332) ---
@@ -2740,9 +2704,9 @@ def test_a_drawn_card_page_opens_with_its_head_and_lists_its_archetypes(demo):
         "67%", "n/a", "2 (67%)", "1 (50%)"]
 
 
-def test_a_cards_played_with_list_is_on_the_view_that_draws_those_cards(demo):
+def test_a_cards_co_occurrence_view_is_its_head_and_a_table_of_what_it_is_played_with(demo):
     outputs = _drawn(demo, "draw_cards", "card_cooccurrence", "daze", "", None, 5, False)
-    head, graph = outputs[6], outputs[8]
+    head, played = outputs[6], outputs[8]
 
     # The view draws no usage graph and has no board control, so its head is the
     # card over either board: the tiles Card overview shows on "Main or side".
@@ -2750,19 +2714,18 @@ def test_a_cards_played_with_list_is_on_the_view_that_draws_those_cards(demo):
     tiles = r"<div class='tiles'>.*</div>"
     assert "Daze" in head
     assert re.search(tiles, head).group() == re.search(tiles, either).group()
-    # The list is in the panel beside the graph that draws those cards (issue #330),
-    # and the card that held it under the plots is gone: after the adoption chart's
-    # note the view has only the two cards' year by year card (#351), which one card
-    # does not draw.
-    assert "class='graph-panel'" in graph and "Played with" in graph
+    # The Played with card is a table, and no graph (issue #436): after the adoption
+    # chart's note the view has only the two cards' year by year card (#351), which
+    # one card does not draw.
+    assert "<iframe" not in played and "graph-panel" not in played
     assert len(outputs) == 14 and outputs[12:] == ["", ""]
-    rows = _table_rows(graph)
-    # Five asked for, five listed, each in both of Daze's two decks at most.
+    rows = _played_table(played)["rows"]
+    # Five asked for, five listed, each in both of Daze's two decks at most, and read
+    # against the fixture's one deck without Daze.
     assert len(rows) == 5
-    assert all(row[1] in {"2 / 2", "1 / 2"} for row in rows)
-    assert rows[0][1:] == ["2 / 2", "100%"]
-    # A rate is a share of the decks the Decks tile counts.
-    assert "Daze's <span class='figure'>2</span> decks" in graph
+    assert all(row[1] in {"2", "1"} and row[3] in {"0", "1"} for row in rows)
+    assert "of the 2 decks with Daze, and in" in _said(played)
+    assert "of the 1 decks without it." in _said(played)
 
 
 def _tile_values(markup: str) -> list[str]:
@@ -2790,11 +2753,13 @@ def test_two_cards_get_a_head_about_the_pair_not_about_the_first_card(demo):
         "Together in 2025", "Change from last year",
         "Of Brainstorm's decks", "Of Daze's decks"]
     assert _tile_values(head) == ["67%", "n/a", "67%", "100%"]
-    assert _tile_notes(head)[2:] == ["2 / 3 run both", "2 / 2 run both"]
-    # The decks running both are the hub the graph hangs its cards off, and the base
-    # the played-with list's rates are a share of.
-    assert "Both \\u00b7 2 decks" in html.unescape(graph)  # as the graph's own data writes it
-    assert "the <span class='figure'>2</span> decks running both" in graph
+    # Each note then says how much of the rest of the record runs the other card:
+    # Brainstorm is in the one deck without Daze. Every deck runs Brainstorm, so there
+    # are no decks without it for its note to say anything of.
+    assert _tile_notes(head)[2:4] == ["2 / 3 run both",
+                                      "2 / 2 run both. 100% of the other decks run Brainstorm."]
+    # The decks running both are the base the Played with table's shares are of.
+    assert "of the 2 decks with Brainstorm and Daze" in _said(graph)
 
 
 def _adoption_lines(demo, *picked) -> dict[str, list[float]]:
@@ -2833,7 +2798,14 @@ def test_two_cards_no_deck_runs_together_say_so_in_every_tile(demo):
 
     assert "Dark Ritual and Daze" in head
     assert _tile_values(head) == ["0%", "n/a", "0%", "0%"]
-    assert _tile_notes(head)[2:] == ["0 / 1 run both", "0 / 2 run both"]
+    # Of the 2 decks without Dark Ritual both run Daze, and the 1 without Daze runs
+    # Dark Ritual.
+    assert _tile_notes(head)[2:] == [
+        "0 / 1 run both. 100% of the other decks run Daze.",
+        "0 / 2 run both. 100% of the other decks run Dark Ritual."]
+    played = _drawn(demo, "draw_cards", "card_cooccurrence", "dark ritual", "", "daze", 5,
+                    False)[8]
+    assert _said(played) == "Played with How this is measured No deck runs both."
 
 
 def _table_headers(markup: str) -> list[str]:
@@ -2900,6 +2872,22 @@ def test_a_year_a_card_has_no_deck_in_states_no_share_and_says_so():
     ]
 
 
+def test_each_of_a_pairs_cards_says_how_much_of_the_rest_of_the_record_runs_the_other():
+    # Worked by hand. 6,805 decks: 483 run Snapcaster Mage, 3,497 Lightning Bolt, 336
+    # both. Of the 6,322 decks without Snapcaster Mage, 3,161 run Bolt (50%). Of the
+    # 3,308 without Bolt, 147 run Snapcaster Mage (4.44%, written 4%).
+    tiles = _pair_tiles(_adoption((2026, 336, 6805)),
+                        [("Snapcaster Mage", _adoption((2026, 483, 6805))),
+                         ("Lightning Bolt", _adoption((2026, 3497, 6805)))])
+
+    assert _facts(tiles)[2:] == [
+        ("Of Snapcaster Mage's decks", "70%",
+         "336 / 483 run both. 50% of the other decks run Lightning Bolt."),
+        ("Of Lightning Bolt's decks", "10%",
+         "336 / 3,497 run both. 4% of the other decks run Snapcaster Mage."),
+    ]
+
+
 def _real_pairs(conn) -> list[tuple[str, str]]:
     """Pairs of the real record's cards: each of the twelve in the most decks with
     the next, then a staple against a spread of the rest."""
@@ -2907,11 +2895,13 @@ def _real_pairs(conn) -> list[tuple[str, str]]:
     return list(zip(run[:12], run[1:13])) + [(run[0], other) for other in run[30::10]]
 
 
-def test_a_pairs_tiles_agree_with_its_graph_on_the_real_record(live_graph):
-    # The two-card head against readings it is not built from. Each card's share of
-    # the pair is its tile's figure, the two cards' own deck sets counted off raw
-    # rows, and the two numbers on that card's line to the hub in the graph.
+def test_a_pairs_tiles_agree_with_the_raw_deck_lists_on_the_real_record(live_graph):
+    # The two-card head against readings it is not built from: each card's share of
+    # the pair is its tile's figure, and the other card's share of the decks without
+    # this one is its note's second sentence, off the two cards' own deck sets
+    # counted off raw rows.
     conn = live_graph
+    deck_total = next(rows(conn.execute("MATCH (d:Deck) RETURN count(d)")))[0]
 
     def decks_running(canon: str) -> set[str]:
         return {deck for (deck,) in rows(conn.execute(
@@ -2924,15 +2914,12 @@ def test_a_pairs_tiles_agree_with_its_graph_on_the_real_record(live_graph):
         cards = [(canon, card_adoption_over_time(conn, canon)) for canon in (a, b)]
         tiles = _pair_tiles(pair_adoption_over_time(conn, a, b), cards)
         both = decks_running(a) & decks_running(b)
-        lines = {edge.source: edge for edge in card_cooccurrence_subgraph(conn, a, b).edges
-                 if edge.target.startswith("both:")}
-        for canon, tile in zip((a, b), tiles[2:]):
-            own = len(decks_running(canon))
-            assert tile.value == numfmt.share(len(both) / own), (a, b)
-            assert tile.note == f"{numfmt.count_of(len(both), own)} run both", (a, b)
-            if both:  # no hub is drawn for two cards no deck runs together
-                line = lines[f"card:{canon}"]
-                assert (line.decks, line.total_decks) == (len(both), own), (a, b)
+        for canon, other, tile in zip((a, b), (b, a), tiles[2:]):
+            own = decks_running(canon)
+            rest = len(decks_running(other) - own) / (deck_total - len(own))
+            assert tile.value == numfmt.share(len(both) / len(own)), (a, b)
+            assert tile.note == (f"{numfmt.count_of(len(both), len(own))} run both. "
+                                 f"{numfmt.share(rest)} of the other decks run {other}."), (a, b)
 
 
 def _year_by_year(conn, a: str, b: str) -> tuple[list[list[str]], list]:
@@ -2995,7 +2982,7 @@ def test_a_cards_year_by_year_counts_sum_to_its_tile_on_the_real_record(live_gra
             shared, own = (
                 sum(int(found.group(part).replace(",", "")) for found in counts if found)
                 for part in (1, 2))
-            assert tile.note == f"{numfmt.count_of(shared, own)} run both", (a, b)
+            assert tile.note.startswith(f"{numfmt.count_of(shared, own)} run both"), (a, b)
 
 
 def _captions(markup: str) -> list[str]:
@@ -3015,11 +3002,14 @@ def test_every_caption_on_the_pilot_and_card_pages_follows_the_caption_rule(demo
     )
 
     captions = _captions(pages)
-    # The five draws hold eight. #422 took the pair graph off the head-to-head,
+    # The five draws hold six. #422 took the pair graph off the head-to-head,
     # whose card has one caption, and #432 the usage graph off a card's overview,
     # which states one, the sentence of its box of broad classes, where the graph,
-    # its list and the table under the plots stated three.
-    assert len(captions) >= 8
+    # its list and the table under the plots stated three. #436 took the
+    # co-occurrence graph off: its Played with card states one, the sentence reading
+    # its first row, where the graph and its list stated two, and a pair's year by
+    # year card one more.
+    assert len(captions) == 6
     for caption in captions:
         said = re.sub(r"<[^>]+>", "", caption)
         assert caption.count("class='figure'") <= 1, said
@@ -3027,16 +3017,6 @@ def test_every_caption_on_the_pilot_and_card_pages_follows_the_caption_rule(demo
         assert said.endswith("."), said
     # And none is left in either of the roles a card sets in the accent.
     assert "t-caption" not in pages and "t-fieldstat" not in pages
-
-
-def test_a_graph_card_says_what_it_draws_in_a_sentence(demo):
-    said = lambda markup: [re.sub(r"<[^>]+>", "", c) for c in _captions(markup)]  # noqa: E731
-
-    pair = _drawn(demo, "draw_cards", "card_cooccurrence", "brainstorm", "", "daze", 5, True)
-    # The card's own sentence, then the one its panel's list carries (issue #330).
-    assert said(pair[8]) == [
-        "The 5 cards most often in the decks that run it with Daze, lands left out.",
-        "Each rate is a share of the 2 decks running both Brainstorm and Daze."]
 
 
 # --- A name opens its page (issue #333) ---
@@ -3067,30 +3047,6 @@ def test_a_finishes_archetype_is_the_way_to_its_page_where_it_has_one():
     # The same in the facts of one or two events, which are no chart.
     assert _opened(_finishes_card(record[:2], pages)) == [
         ("archetype", "grixis", "Grixis")]
-
-
-def test_a_graph_names_each_card_it_starts_from_as_the_way_to_its_page(
-    tmp_path, snapshot_dir, built_graph
-):
-    # A co-occurrence graph starts from a card and is not that card's own page: no
-    # page of a subject draws a graph (a pilot's since #419, a card's since #432,
-    # whose usage graph was the last). So the card is a link like any other name,
-    # and the click opens its overview.
-    conn = built_graph(tmp_path, snapshot_dir)
-    pages = Pages(pilots={"Jordan C": "Jordan C", "AmberTealViper": "Tom S"},
-                  cards={"brainstorm": "Brainstorm", "daze": "Daze", "ponder": "Ponder"},
-                  archetypes={"grixis": "Grixis", "storm": "Storm"})
-
-    def opened(view, values, subgraph):
-        return set(_opened(_drawn_card(view, values, subgraph, pages)))
-
-    beside = opened("card_cooccurrence",
-                    {"card": "brainstorm", "cooccur_card2": None, "cooccur_top_n": 5,
-                     "cooccur_drop_lands": False},
-                    card_cooccurrence_subgraph(conn, "brainstorm", top_n=120))
-
-    assert beside == {("card", "brainstorm", "Brainstorm"), ("card", "daze", "Daze"),
-                      ("card", "ponder", "Ponder")}
 
 
 def test_the_built_page_answers_a_clicked_name_on_the_controls_that_draw_its_page(demo):

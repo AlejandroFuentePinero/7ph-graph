@@ -14,14 +14,14 @@ lands on Gradio's markup, not the data. It is launched with ``launch_kwargs``, t
 settings every real launch passes, so the stylesheet and theme are the shipped ones.
 
 Skipped rather than failed where playwright or its browser is missing, the same call
-``tests/test_graph_desktop.py`` makes, and for the same reason (issue #197).
+``tests/test_explorer_page.py`` makes, and for the same reason (issue #197).
 """
 
 import gradio as gr
 import pytest
 
 from graph7ph.app import Pages, _masthead, _share_list, launch_kwargs
-from graph7ph.parts import Column, Group, table
+from graph7ph.parts import Column, table
 from graph7ph.query import Coverage
 from graph7ph.theme import TOKENS
 from graph7ph.trends import Series, SeriesCell
@@ -33,12 +33,13 @@ sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
 TABS = ["Metagame", "Archetypes", "Cards", "Pilots", "Player leaderboard", "FAQ"]
 PHONE = {"width": 390, "height": 844}
 
-# The app's one table, as `parts.table` builds it: a header row, a line heading a
-# group, and two rows under it. The suite's small snapshot does not draw the
-# standings, so the table is measured here.
+# The app's one table, as `parts.table` builds it: a header row and two rows. The
+# suite's small snapshot does not draw the standings, so the table is measured here.
+# (It had a line heading a group over the rows until #436 took `parts.Group` out
+# with the graph's panel: the standings build their own.)
 TABLE = table(
     [Column("Pilot"), Column("Score", numeric=True)],
-    [Group("Majors"), ["one", "0.512"], ["two", "0.498"]],
+    [["one", "0.512"], ["two", "0.498"]],
 )
 
 

@@ -59,9 +59,9 @@ jobs:
       # downloads if the runner lacks it rather than taking the newest it can find.
       - run: uv sync --locked
 
-      # The browser tests/test_graph_desktop.py measures on. It is a download
-      # rather than a wheel, so `uv sync` cannot bring it, and without it that
-      # suite skips itself and #178's acceptance goes ungraded (issue #197).
+      # The browser the page tests (tests/test_explorer_page.py and the others)
+      # measure on. It is a download rather than a wheel, so `uv sync` cannot
+      # bring it, and without it those tests skip themselves (issue #197).
       - run: uv run playwright install --with-deps chromium
 
       - run: uv run pytest

@@ -1,13 +1,12 @@
-"""Gradio explorer: controls emit a query spec, the spine returns a subgraph, and
-the result is either drawn or refined.
+"""Gradio explorer: controls emit a query spec, the spine answers it, and the
+answer is drawn as tables and charts.
 
-Thin glue over the tested query, decision, and render seams. The controls pick an
-entity and filters and build a ``QuerySpec`` (:mod:`graph7ph.query`); the spec
-drives the shared spine via ``run_query``; the returned subgraph passes through
-``assess`` (:mod:`graph7ph.explore`), which either clears it to render or, when it
-would flood the view, refines instead of truncating. The app's own pure seams are
-tested in ``tests/test_app.py`` (the captions, the states, and the tab tree a built
-``Blocks`` holds); only the live wiring is verified by running it.
+Thin glue over the tested query and trend seams. The controls pick an entity and
+filters and build a ``QuerySpec`` (:mod:`graph7ph.query`) or a series spec
+(:mod:`graph7ph.trends`), which the spine answers through ``run_query`` or
+``run_series``. The app's own pure seams are tested in ``tests/test_app.py`` (the
+captions, the states, and the tab tree a built ``Blocks`` holds); only the live
+wiring is verified by running it.
 """
 
 import html
@@ -39,15 +38,13 @@ import plotly.graph_objects as pgo
 
 from graph7ph import community, numfmt, palette, parts, theme
 from graph7ph.db import open_database
-from graph7ph.explore import RenderPlan, assess, dominant_kind
 from graph7ph.figures import figures_path
 from graph7ph.query import (
     CardCooccurrence,
     CardUsage,
+    Cooccurrence,
     Coverage,
-    Node,
     PilotDeck,
-    QuerySpec,
     Subgraph,
     _ordinal,
     archetypes_on_record,
@@ -62,12 +59,6 @@ from graph7ph.query import (
     run_query,
 )
 from graph7ph.provenance import built_at
-from graph7ph.render import (
-    colour_key,
-    moxfield_url,
-    node_colours,
-    render_subgraph,
-)
 from graph7ph.serve import APP_KWARGS
 from graph7ph.usage import recording
 from graph7ph.trends import (
@@ -98,6 +89,16 @@ from graph7ph.trends import (
     most_played,
     run_series,
 )
+
+# A deck's stable id is its Moxfield public id, so its authoritative list is a
+# direct construction (confirmed against the source's own ``url`` field).
+_MOXFIELD = "https://moxfield.com/decks/{}"
+
+
+def moxfield_url(deck_id: str) -> str:
+    """The Moxfield page for a deck, by its id."""
+    return _MOXFIELD.format(deck_id)
+
 
 class Pages:
     """Every pilot, card and archetype with a page of its own, so that one named in
@@ -151,14 +152,6 @@ def _keyed(node_id: str) -> str:
     """The key a node's id carries after its kind: a card's canon, an archetype's
     tag. What the subject's picker knows it by."""
     return node_id.partition(":")[2]
-
-
-def _page_of(node: Node) -> tuple[str, str] | None:
-    """The kind and key of the page a drawn node could open, or ``None`` for a node
-    that is no subject (a pair's intersection)."""
-    if node.kind == "Card":
-        return "card", _keyed(node.id)
-    return None
 
 
 # The tab each kind of subject has its page on.
@@ -246,11 +239,6 @@ def _state_message(text: str) -> str:
     in the interface's voice; the message is free text, so it is escaped into the markup."""
     return f"<div class='t-state t-body'>{html.escape(text)}</div>"
 
-
-# The run_graph fallback for a spec that cannot be built (a subject not yet chosen).
-# With the results stack hidden until a subject is picked, this is unreachable in
-# normal flow; kept as a defensive value so a stray call renders something, not None.
-_PROMPT = _state_message("Nothing picked yet.")
 
 # The subject dropdowns carry no help text at all (§14, issue #156). They used to hold
 # a "pick a pilot, then Draw" line each, which said what the label above and the Draw
@@ -351,17 +339,6 @@ _EXAMPLE_CARDS = 3
 _EXAMPLE_ARCHETYPES = 5
 
 
-# The reader-language name of each graph plot, keyed by its query id. A view now
-# holds several plots (#126), so a drawn subgraph is titled by the plot it draws
-# (co-occurrence), not by the view it sits in.
-# The trend plots title themselves through `_chart_heading`. These ids double as the
-# query keys `_spec` and `_graph_captions` dispatch on, so every query the two-view shape
-# reaches keeps a heading here.
-_PLOT_LABELS: dict[str, str] = {
-    "card_cooccurrence": "Co-occurrence",
-}
-
-
 # What the app's one imputed mark means, wherever a surface draws one: the
 # record's finishes and fields, a pilot's and a pair's. One wording for one mark
 # (§14). It says the number is ours and not which rule produced it, which only the
@@ -370,50 +347,6 @@ _IMPUTED_LEGEND = (
     f"{numfmt.IMPUTED_MARK} marks a number this project worked out, "
     "not one the source recorded"
 )
-
-
-def _seeds(cooccurrence: Subgraph) -> list:
-    """The one or two cards a co-occurrence graph was asked about, the subject first."""
-    return [n for n in cooccurrence.nodes if (n.group or "").startswith("seed:")]
-
-
-def _subjects(view: str, subgraph: Subgraph) -> list[str]:
-    """The nodes a graph was asked about, by id, which it draws to stand out (#331):
-    the one or two cards a co-occurrence graph starts from."""
-    match view:
-        case "card_cooccurrence":
-            return [node.id for node in _seeds(subgraph)]
-    return []
-
-
-def _graph_captions(view: str, values: dict, subgraph: Subgraph) -> list[str]:
-    """A drawn graph's captions: what the picture holds, in a sentence (issue #329).
-
-    Read off the subgraph being drawn, so the caption counts what is on screen: the
-    cards beside a card. A filter is said in the sentence (a second card, lands left
-    out) and never as a fragment of its own.
-    """
-    def count(kind: str) -> int:
-        return sum(node.kind == kind for node in subgraph.nodes)
-
-    match view:
-        case "card_cooccurrence":
-            beside = sum(node.group == "cooccur" for node in subgraph.nodes)
-            cards = "{} card" + ("" if beside == 1 else "s")
-            lands = ", lands left out" if values["cooccur_drop_lands"] else ""
-            seeds = _seeds(subgraph)
-            if len(seeds) == 2 and not beside:
-                return [parts.caption(f"No deck runs it with {seeds[1].label}.")]
-            if len(seeds) == 2:
-                return [parts.caption(
-                    f"The {cards} most often in the decks that run it with "
-                    f"{seeds[1].label}{lands}.", f"{beside:,}")]
-            if not beside:
-                return [parts.caption("No card shares a board with it.")]
-            return [parts.caption(
-                f"The {cards} most often beside it on the same board{lands}.",
-                f"{beside:,}")]
-    return []
 
 
 # The FAQ entry that says how each chart is measured, by the chart's title, which
@@ -430,6 +363,8 @@ _HOW_MEASURED = {
     "Running count at shared events": "faq-head-to-head",
     # A table beside a box, and no chart since #432.
     "Usage": "faq-usage",
+    # A table, and no graph since #436.
+    "Played with": "faq-cooccurrence",
     # No chart, and the one table with a score and a range to explain (issue #417).
     "Standings": "faq-race",
 }
@@ -1394,23 +1329,30 @@ def _pair_tiles(together: Series, cards: list[tuple[str, Series]]) -> list[parts
     co-occurrence itself, once from each side: of the decks running one card, the
     share that also run the other. The two sides differ, since a staple's decks are
     mostly not running any one partner while that partner's decks mostly run the
-    staple, so each is stated under its own card's name.
+    staple, so each is stated under its own card's name. Each note then says how
+    much of the rest of the record runs the other card (issue #436): the other
+    card's decks outside the pair, over the decks not running this one, so the
+    share of this card's decks reads against what it would be without it. A card
+    every deck on record runs has no other decks, and no sentence.
 
     ``together`` is the pair's adoption series and ``cards`` each card's own, by
     display name: the three lines the chart under the head draws. A deck count is
-    a series' counts summed over the years, so every figure here is the chart's,
-    and each card's two numbers are the ones its line to the hub in the graph
-    carries. A card no deck runs has no share to state.
+    a series' counts summed over the years, and so is every deck on record, so
+    every figure here is the chart's. A card no deck runs has no share to state.
     """
     both = sum(cell.count for cell in together.cells)
+    total = sum(cell.year_total for cell in together.cells)
+    own = [sum(cell.count for cell in adoption.cells) for _, adoption in cards]
     tiles = _adoption_tiles(together, _TOGETHER)
-    for name, adoption in cards:
-        decks = sum(cell.count for cell in adoption.cells)
+    for side, (name, _) in enumerate(cards):
+        decks, other = own[side], own[1 - side]
+        note = f"{numfmt.count_of(both, decks)} run both"
+        # A card every deck runs leaves no other decks for the sentence to be about.
+        if total > decks:
+            note += (f". {numfmt.share((other - both) / (total - decks))} of the other "
+                     f"decks run {cards[1 - side][0]}.")
         tiles.append(parts.Tile(
-            f"Of {name}'s decks",
-            numfmt.share(both / decks) if decks else "n/a",
-            f"{numfmt.count_of(both, decks)} run both",
-        ))
+            f"Of {name}'s decks", numfmt.share(both / decks) if decks else "n/a", note))
     return tiles
 
 
@@ -1628,12 +1570,6 @@ def _archetype_pair_tiles(
     ]
 
 
-def _edge_share(edge) -> str:
-    """The share an edge states, in the app's one form for a share (§4), off the two
-    numbers the edge carries rather than parsed off its label."""
-    return numfmt.share(edge.decks / edge.total_decks)
-
-
 # Which archetypes a card's Usage table lists (issue #432): one with this many decks
 # running the card or more, or with a quarter of its decks or more running it, or
 # holding a tenth or more of the decks running the card. A row of one or two decks
@@ -1641,6 +1577,24 @@ def _edge_share(edge) -> str:
 # listed by: measured over the 5,610 cards on the 2026-12 record, the first two
 # alone left 3,287 (59%) with no row, and with it none has.
 _USAGE_FLOOR = 5
+
+
+def _sorted_cell(key, shown: str, classes: str = "") -> str:
+    """A cell of a table a heading sorts (``theme.STANDINGS_JS``): what it shows,
+    and in ``data-v`` what it sorts by."""
+    return (f"<td{f' class={classes!r}' if classes else ''} "
+            f"data-v='{html.escape(str(key), quote=True)}'>{shown}</td>")
+
+
+def _sorting_heading(label: str, kind: str, classes: str = "", title: str = "",
+                     sorted_now: bool = False) -> str:
+    """A heading that sorts its column, a name from A and a number from the
+    largest on a first press, marked where the table opens sorted by it."""
+    return (f"<th{f' class={classes!r}' if classes else ''} data-sort='{kind}' "
+            f"data-first='{'low' if kind == 'text' else 'high'}'"
+            f"{' aria-sort=' + repr('descending') if sorted_now else ''}"
+            f"{f' title={title!r}' if title else ''}>"
+            f"<button type='button'>{label}</button></th>")
 
 
 def _usage_card(
@@ -1687,9 +1641,7 @@ def _usage_card(
               if edge.decks >= _USAGE_FLOOR or 4 * edge.decks >= edge.total_decks
               or 10 * edge.decks >= card.decks]
 
-    def cell(key, shown: str, classes: str = "") -> str:
-        return (f"<td{f' class={classes!r}' if classes else ''} "
-                f"data-v='{html.escape(str(key), quote=True)}'>{shown}</td>")
+    cell, heading = _sorted_cell, _sorting_heading
 
     def row(at: int, edge) -> str:
         name, klass = names[edge.target], names[edge.source].capitalize()
@@ -1704,14 +1656,6 @@ def _usage_card(
             + cell(repr(edge.decks / edge.total_decks),
                    numfmt.share(edge.decks / edge.total_decks), "num")
             + "</tr>")
-
-    def heading(label: str, kind: str, classes: str = "", title: str = "",
-                sorted_now: bool = False) -> str:
-        return (f"<th{f' class={classes!r}' if classes else ''} data-sort='{kind}' "
-                f"data-first='{'low' if kind == 'text' else 'high'}'"
-                f"{' aria-sort=' + repr('descending') if sorted_now else ''}"
-                f"{f' title={title!r}' if title else ''}>"
-                f"<button type='button'>{label}</button></th>")
 
     table = (
         "<table class='data-table usage-table'><thead><tr>"
@@ -1738,127 +1682,81 @@ def _usage_card(
             f"<div>{table}</div>{box}</div></div>")
 
 
-def _graph_list(view: str, subgraph: Subgraph, pages: Pages = _NO_PAGES) -> tuple[str, str]:
-    """The list a graph's panel carries: its title, and its body as markup (#330).
-
-    The readable answer beside the picture, and on a phone ahead of it. Every row
-    names the node it is about, so a click on it selects that node in the graph.
-
-    - A co-occurrence graph: every card the graph draws beside the subject, in the
-      graph's own order (most decks together first), with the rate its edge
-      carries. With one card a rate is a share of that card's decks; with two it
-      is a share of the decks running both, the hub every shared card hangs off.
-      The caption says which, since the number means nothing without what it is a
-      share of. This is the whole list: it was a card of its own under the plots.
-    """
-    names = {node.id: node.label for node in subgraph.nodes}
-
-    match view:
-        case "card_cooccurrence":
-            hub = next((n for n in subgraph.nodes if n.kind == "Intersection"), None)
-            seeds = _seeds(subgraph)
-            source = hub or seeds[0]
-            partners = [edge for edge in subgraph.edges if edge.source == source.id]
-            if not partners:
-                return "Played with", _state_message("No card to list beside it.")
-            if hub:
-                said = parts.caption(
-                    "Each rate is a share of the {} decks running both "
-                    f"{seeds[0].label} and {seeds[1].label}.", f"{hub.decks:,}")
-            else:
-                said = parts.caption(
-                    f"Each rate is a share of {source.label}'s {{}} decks, counting a card "
-                    "on the same board.", f"{partners[0].total_decks:,}")
-            return "Played with", said + parts.table(
-                [parts.Column("Card"),
-                 parts.Column("Decks together", numeric=True, quiet=True),
-                 parts.Column("Rate", numeric=True)],
-                [parts.Row(edge.target, [
-                    pages.link("card", _keyed(edge.target), names[edge.target]),
-                    numfmt.count_of(edge.decks, edge.total_decks),
-                    _edge_share(edge)]) for edge in partners],
-            )
-
-
-def _node_facts(
-    subgraph: Subgraph, pages: Pages = _NO_PAGES,
-) -> list[parts.Facts]:
-    """What each node of a drawn graph answers a click with (issue #330).
-
-    The answer was a kind and a name, which the node's own label had already said.
-    Each kind now states what a reader asks of it next, off numbers the graph
-    already carries: a node's own counts, the edge that draws it, the nodes round
-    it. No node names its neighbours: the list under the facts is those same
-    neighbours in full. One :class:`parts.Facts` per node, in the graph's order.
-
-    A card is named as the way to its own page (issue #333).
-    """
-    by_id = {node.id: node for node in subgraph.nodes}
-    colours = node_colours(subgraph)
-    two_cards = len(_seeds(subgraph)) == 2
-    incoming: dict[str, object] = {}
-    around: dict[str, list] = {node.id: [] for node in subgraph.nodes}
-    for edge in subgraph.edges:
-        incoming.setdefault(edge.target, edge)
-        around[edge.source].append((by_id[edge.target], edge))
-        around[edge.target].append((by_id[edge.source], edge))
-
-    def rows(node: Node) -> list[tuple[str, str]]:
-        edge_in = incoming.get(node.id)
-        match node.kind:
-            case "Intersection":
-                return [("Decks running both", f"{node.decks:,}")]
-            case "Card" if node.group == "cooccur":
-                # A card played with the subject: the rate its edge carries.
-                return [("Decks together", numfmt.count_of(edge_in.decks, edge_in.total_decks)),
-                        ("Rate", _edge_share(edge_in))]
-            case "Card" if two_cards:
-                # One of two subjects: how much of it is in the pair, off its edge
-                # to the hub. With no deck running both there is no hub to reach.
-                to_hub = [edge for other, edge in around[node.id]
-                          if other.kind == "Intersection"]
-                if not to_hub:
-                    return [("Decks running both", "0")]
-                return [("Decks running both",
-                         numfmt.count_of(to_hub[0].decks, to_hub[0].total_decks)),
-                        ("Share of its decks", _edge_share(to_hub[0]))]
-            case "Card":
-                # The one subject of a co-occurrence graph. Every rate round it is a
-                # share of its own decks, so any edge states how many those are.
-                beside = [edge for _, edge in around[node.id]]
-                own = [("Decks", f"{beside[0].total_decks:,}")] if beside else []
-                return [*own, ("Cards beside it", f"{len(beside):,}")]
-
-    out = []
-    for node in subgraph.nodes:
-        page = _page_of(node)
-        out.append(parts.Facts(
-            node.id, node.kind,
-            pages.link(*page, node.label) if page else node.label,
-            colours[node.id], rows(node),
-        ))
-    return out
-
-
-def _drawn_card(
-    view: str, values: dict, subgraph: Subgraph, pages: Pages = _NO_PAGES,
+def _played_with_card(
+    cooccurrence: Cooccurrence, names: Sequence[str], pages: Pages = _NO_PAGES,
 ) -> str:
-    """A drawn graph's card: its head, then the graph beside the panel that answers
-    it (#330), which holds the colour key, the facts of whichever node is clicked,
-    and the view's list.
+    """The Co-occurrence view's card, "Played with" (issue #436): what the decks
+    running a card, or two, also run, against every other deck on record. A table,
+    and no graph.
 
-    The panel names each subject with a page as the way to it (#333): the cards a
-    co-occurrence graph starts from are links, since their own pages are another
-    view. No graph is drawn on its subject's own page (a pilot's since #419, a
-    card's since #432).
+    ``cooccurrence`` is the query's answer and ``names`` the subject's display
+    names, one or two. Under the title one sentence reads the first row out, with
+    its first share lit: kept by the owner's ruling (2026-12-15) as the one line
+    that says what the two shares are shares of. It is the row the list opens with,
+    and does not follow a sort.
+
+    A row a card, one number a column: the subject's decks running it and their
+    share, every other deck running it and their share, and the first share less
+    the second. Then the two shares drawn as two bars on one track from 0 to 100%,
+    the share with in the chart blue over the share without in the muted ink, and
+    each count's heading wears a swatch of its bar's colour. It opens in the
+    query's order, by the difference, and a heading sorts it by its column
+    (``theme.STANDINGS_JS``): a share sorts unrounded, the difference as written.
+
+    On a phone the two counts and the bars go, the shares are headed for their side
+    and the count is a line under the card's name. A subject no deck runs, or two
+    cards no deck runs together, has its title and one line.
     """
-    subjects = _subjects(view, subgraph)
-    said = parts.card_head(_PLOT_LABELS[view], *_graph_captions(view, values, subgraph))
-    title, body = _graph_list(view, subgraph, pages)
-    facts = _node_facts(subgraph, pages)
-    return said + parts.beside_graph(
-        _embed(render_subgraph(subgraph, subjects)),
-        colour_key(subgraph), facts, title, body)
+    head = _chart_heading("Played with")
+    pair = len(cooccurrence.cards) == 2
+    if not cooccurrence.partners:
+        return (f"<div class='played'>{head}"
+                + _state_message("No deck runs both." if pair else "No deck runs it.")
+                + "</div>")
+    whose = f"{names[0]} and {names[1]}" if pair else names[0]
+    side = "the pair" if pair else "it"
+    first = cooccurrence.partners[0]
+    said = parts.caption(
+        f"{first.name} is in {{}} of the {first.of_with:,} decks with {whose}, and in "
+        f"{numfmt.share(first.share_without)} of the {first.of_without:,} decks "
+        f"without {side}.", numfmt.share(first.share_with))
+    cell, heading = _sorted_cell, _sorting_heading
+
+    def share(short: str) -> str:
+        return f"<span class='long'>Share</span><span class='short'>{short}</span>"
+
+    def row(at: int, p) -> str:
+        return (
+            f"<tr data-at='{at}'>"
+            + cell(p.name.casefold(),
+                   f"{pages.link('card', p.canon, p.name)}<span class='sub'>"
+                   f"{numfmt.count_of(p.decks_with, p.of_with, 'decks')}</span>")
+            + cell(p.decks_with, f"{p.decks_with:,}", "num wide-only")
+            + cell(repr(p.share_with), numfmt.share(p.share_with), "num")
+            + cell(p.decks_without, f"{p.decks_without:,}", "num quiet wide-only")
+            + cell(repr(p.share_without), numfmt.share(p.share_without), "num quiet")
+            + cell(p.difference, p.difference_label, "num")
+            + "<td class='bar wide-only'><span class='both-bars'>"
+            f"<i style='--w:{p.share_with:.4f}'></i>"
+            f"<i class='without' style='--w:{p.share_without:.4f}'></i></span></td></tr>")
+
+    table = (
+        "<table class='data-table played-table'><thead><tr>"
+        + heading("Card", "text")
+        + heading(f"<span class='swatch with'></span>Decks with {side}", "num",
+                  "num wide-only", f"Decks with {side} that run this card")
+        + heading(share(f"With {side}"), "num", "num", f"Their share of the decks with {side}")
+        + heading(f"<span class='swatch without'></span>Decks without {side}", "num",
+                  "num wide-only", f"Decks without {side} that run this card")
+        + heading(share(f"Without {side}"), "num", "num",
+                  f"Their share of the decks without {side}")
+        + heading("Difference", "num", "num", "The first share less the second",
+                  sorted_now=True)
+        + "<th class='bar wide-only'><span class='scale'><span>0%</span><span>50%</span>"
+        "<span>100%</span></span></th></tr></thead><tbody>"
+        + "".join(row(at, p) for at, p in enumerate(cooccurrence.partners))
+        + "</tbody></table>")
+    return f"<div class='played'>{head}{said}{table}</div>"
 
 
 # Who to reach about the graph, under the coverage line: the data behind it is
@@ -2018,18 +1916,6 @@ def _provenance_html(cov: Coverage, built_iso: str | None) -> str:
     )
 
 
-def _embed(doc: str) -> str:
-    """Wrap a standalone pyvis document in an iframe so its scripts run.
-
-    gr.HTML does not execute injected <script> tags, so the widget is isolated in
-    an iframe via srcdoc (which the browser renders as its own document). The
-    document inside is a full-height flex column the graph fills (see
-    ``render._DOC_STYLE``), so it takes whatever size the frame is given, and that
-    is the stylesheet's to say: every graph shares one frame beside its panel
-    (``theme.GRAPH_HEIGHT`` and friends, ``parts.beside_graph``)."""
-    return f'<iframe srcdoc="{html.escape(doc, quote=True)}"></iframe>'
-
-
 # The Draw button's two states, and the running state's words.
 #
 # §8 asks for progress on *every* query-running action and for running to share one look
@@ -2088,45 +1974,6 @@ def _draw_with_progress(button, fn, *, inputs, outputs):
         .then(fn, inputs=inputs, outputs=outputs)
         .then(_draw_idle, inputs=inputs, outputs=button)
     )
-
-
-def _refine_alert(plan: RenderPlan) -> str:
-    """The too-large-to-draw state, as one line in the app's voice (#114).
-
-    A result over the render threshold is never drawn or truncated; rather than the old
-    multi-paragraph inline-styled div with a ``<ul>`` of hints, it refuses in one short
-    line through the shared on-theme treatment (:func:`_state_message`): the count, the
-    kind flooding the view (the most numerous, so the reader narrows the axis that is
-    actually oversized), the draw limit, and what to do. The count carries a thousands
-    separator, since a refused result is well over the 250-node line. It sends the
-    reader to the filters and names no button: since #328 a changed filter redraws on
-    every view but the pilot head-to-head, which has a Draw and no filters."""
-    dominant = dominant_kind(plan.by_kind)
-    return _state_message(
-        f"Too much to draw: {plan.node_count:,} nodes, mostly {dominant.lower()}s, "
-        f"against a limit of {plan.threshold}. Narrow the filters to draw it."
-    )
-
-
-def _num(value: object, default: float) -> float:
-    """A cleared ``gr.Number`` arrives as ``None``; fall back to its default."""
-    return default if value is None else value  # type: ignore[return-value]
-
-
-def _spec(view: str, values: dict) -> QuerySpec | None:
-    """Build the query spec a view's control values describe, or ``None`` when a
-    required entity has not been chosen yet."""
-    match view:
-        case "card_cooccurrence":
-            if not values["card"]:
-                return None
-            return CardCooccurrence(
-                values["card"],
-                values["cooccur_card2"] or None,
-                int(_num(values["cooccur_top_n"], 15)),
-                bool(values["cooccur_drop_lands"]),
-            )
-    return None
 
 
 def _distinguish(pairs: list[tuple[str, str]]) -> list[tuple[str, str]]:
@@ -2638,21 +2485,23 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
     (
         "faq-cooccurrence",
         "Cards",
-        'What does a percentage on the "Co-occurrence" graph mean?',
-        "With one card picked, a partner card's percentage is how often the two turn up "
-        "in the same deck *and* in the same board: decks running both in Main, or both "
-        "in Side, out of all the decks running the picked card in "
-        "either. Because the top of that fraction insists on one board and the bottom "
-        "does not, the percentage reads lower than the share of decks that simply run "
-        "both cards somewhere, sometimes far lower.\n\n"
-        '"Cards to show" keeps the partners with the highest of these percentages. For '
-        "a single card that is the same order as the decks they share with it, since "
-        "every one of them is measured against the same total.\n\n"
-        "With two cards picked, the hub in the middle is the decks running both of "
-        "them, and every partner hanging off the hub is a share of that hub. The two "
-        "links from the picked cards into the hub are the exception: each is a share of "
-        "that card's own decks, so the hub's count is the wrong number to read them "
-        "against.",
+        'What do the numbers on the "Played with" card mean?',
+        "The table has a row for each card the decks running the picked card also run, "
+        'with five numbers. "Decks with it" is how many of the decks running the picked '
+        'card run that card too, and the "Share" beside it is those over every deck '
+        'running the picked card. "Decks without it" is how many of every other deck on '
+        'record run that card, and its "Share" is those over all those other decks. '
+        '"Difference" is the first share less the second. A deck runs a card when it is '
+        "in its main board or its side board.\n\n"
+        "The list is ordered by the difference, largest first, so the cards played far "
+        "more with the picked card than without it come first, and the cards nearly "
+        "every deck runs fall away. Cards level on it are ordered by the more decks with "
+        'the picked card, then by name. "Cards to show" keeps the first 5, 15 or 25 of '
+        'that order, and "Filter out lands" takes the lands out before they are counted '
+        "off. A heading sorts the rows it kept by its column.\n\n"
+        "With two cards picked, every number is about the decks running both. "
+        '"Decks without the pair" counts every other deck on record, the decks running '
+        "only one of the two included.",
     ),
 ]
 
@@ -4529,8 +4378,8 @@ def build_app(artifact: Path) -> gr.Blocks:
             *finishes_card,
         )
 
-    # Adoption is per-card, so it is run on demand (a fresh Connection like
-    # `run_graph`) rather than precomputed like the whole meta matrix. It is the same
+    # Adoption is per-card, so it is run on demand (a fresh Connection, as every
+    # pick's query is) rather than precomputed like the whole meta matrix. It is the same
     # trend in both card views (#126): Card overview draws the subject alone scoped to
     # a board, Co-occurrence draws the subject plus the co-occurrence pair's second
     # card, board-agnostic (board is None, no board qualifier reaches the plot).
@@ -4602,35 +4451,6 @@ def build_app(artifact: Path) -> gr.Blocks:
 
     race_table = find_players(None) if race_standing else None
     race_head = _standings_head(len(race_standing), _LEADERBOARD_ROWS, len(pilot_labels))
-
-    def graph_card(view: str, values: dict, subgraph: Subgraph) -> str:
-        # A query's result as its insight card. Apart from `run_graph` so a view that
-        # also states the result in tiles or a table (#329) runs the query once and
-        # hands the one subgraph to both. The graph and chart pipelines stay separate:
-        # this renders a subgraph, never a Series (ADR 0013).
-        #
-        # A result too big to draw refuses with its own node count and narrowing
-        # hints, so it carries no page-type header (#110).
-        plan = assess(subgraph)
-        if not plan.render:
-            return _refine_alert(plan)
-        # A drawn or empty result is framed as an insight-card head before it is shown
-        # (#110/#132): the plot type as the title and what the picture holds as the
-        # caption, so no result is left as an unlabelled graph. The subject is stated
-        # once above the cards (§14), sourced from the view callback.
-        if not subgraph.nodes:
-            return parts.card_head(_PLOT_LABELS[view]) + _state_message(
-                "No matches for these filters."
-            )
-        return _drawn_card(view, values, subgraph, pages)
-
-    def run_graph(view: str, values: dict) -> str:
-        # A graph view hands its view id and the values it surfaces; _spec turns them
-        # into a query, or None (returns the prompt) until the subject is picked.
-        spec = _spec(view, values)
-        if spec is None:
-            return _PROMPT
-        return graph_card(view, values, run_query(ladybug.Connection(db), spec))
 
     with gr.Blocks(
         # The tab is the one place the name is read at a glance and truncated hard, so
@@ -5136,8 +4956,10 @@ def build_app(artifact: Path) -> gr.Blocks:
             ) as g_card_cooccurrence:
                 cooc_head = gr.HTML(visible=False, padding=False)
                 with gr.Group(visible=False, elem_classes="results-stack") as cooc_results:
+                    # The Played with card (#436): a table, which a heading sorts
+                    # in the page as the Usage card's does.
                     with gr.Group(elem_classes="insight-card"):
-                        cooc_graph_out = gr.HTML(padding=True)
+                        cooc_played_out = gr.HTML(padding=False, js_on_load=theme.STANDINGS_JS)
                     with gr.Group(elem_classes="insight-card"):
                         cooc_adopt_heading = gr.HTML(visible=False, padding=False)
                         cooc_adopt_note = gr.Markdown(visible=False)
@@ -5182,25 +5004,19 @@ def build_app(artifact: Path) -> gr.Blocks:
                 )
 
             def draw_cooccurrence(c: str, c2: str, n: int, dl: bool):
-                # One draw: the co-occurrence subgraph and the adoption series. The trend
+                # One draw: the co-occurrence query and the adoption series. The trend
                 # is board-agnostic (board=None, no board qualifier reaches the plot) and
                 # plots the pair: the subject alone, or both cards when a second is
                 # chosen (#126). With one card the head is that card's, over either
                 # board: the view has no board control, so it reads the usage query
                 # and the decks by broad class unfiltered, for the two tiles the
-                # co-occurrence graph does not hold.
-                # With two it is the pair's. The cards the graph draws are listed in
-                # the panel beside it (#330).
+                # Played with card does not hold. With two it is the pair's.
                 if not c:
                     hide = gr.update(visible=False)
                     return (hide, hide, gr.update(), *draw_adoption([]),
                             hide, gr.update())
-                values = {
-                    "card": c, "cooccur_card2": c2,
-                    "cooccur_top_n": n, "cooccur_drop_lands": dl,
-                }
                 conn = ladybug.Connection(db)
-                cooccurrence = run_query(conn, _spec("card_cooccurrence", values))
+                cooccurrence = run_query(conn, CardCooccurrence(c, c2 or None, int(n), bool(dl)))
                 series = adoption_series(c, c2, None)
                 if len(series) == 2:
                     # Two cards: the page is about the decks running both, so its
@@ -5226,14 +5042,15 @@ def build_app(artifact: Path) -> gr.Blocks:
                 return (
                     head,
                     gr.update(visible=True),
-                    gr.update(value=graph_card("card_cooccurrence", values, cooccurrence)),
+                    gr.update(value=_played_with_card(
+                        cooccurrence, [card_names[key] for key in cooccurrence.cards], pages)),
                     *draw_adoption(series),
                     *years,
                 )
 
             cov_outputs = [cov_head, cov_results, cov_usage_out,
                            cov_adopt_heading, cov_adopt_plot, cov_adopt_note]
-            cooc_outputs = [cooc_head, cooc_results, cooc_graph_out,
+            cooc_outputs = [cooc_head, cooc_results, cooc_played_out,
                             cooc_adopt_heading, cooc_adopt_plot, cooc_adopt_note,
                             cooc_years_card, cooc_years_out]
 

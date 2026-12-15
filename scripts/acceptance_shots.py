@@ -3,8 +3,8 @@ contrast check, captured from the running app rather than asserted about the tok
 
 Every tab and state is driven to on a real browser at phone, desktop and wide desktop
 width, and each one is both photographed and measured: the screenshot is the visual
-evidence #85 asks for, and the same visit walks every rendered text node (page, Plotly SVG,
-and the pyvis iframe alike) and computes its contrast against the background it is
+evidence #85 asks for, and the same visit walks every rendered text node (page and
+Plotly SVG alike) and computes its contrast against the background it is
 actually painted on. Measuring the live document is what makes the pass an
 acceptance check rather than a restatement of ``theme.TOKENS``: it covers the
 Gradio chrome the app does not author, the composited translucent surfaces, and
@@ -14,14 +14,9 @@ Phone width is a real narrow viewport (Chromium device emulation), not a resized
 window: the page reflows exactly as it does on a phone, which the screenshot tool
 in the maintainer's browser cannot do (see #118).
 
-One state cannot be reached from the controls on the shipped corpus: nothing in
-the graph exceeds the 250-node draw limit. ``--forced`` lowers that limit so the
-refusal draws, and the shot it writes is named ``forced-`` to say so.
-
 Usage (from the repo root, with the artifact at ``data/graph``)::
 
     uv run --with playwright python scripts/acceptance_shots.py
-    uv run --with playwright python scripts/acceptance_shots.py --forced
 
 Requires a one-off ``uv run --with playwright python -m playwright install chromium``.
 """
@@ -194,8 +189,7 @@ def drawn(page: Page, settle: int = 6000) -> None:
     rather than slept through: a view's results are hidden until its callback
     returns, so their appearing is the signal the query is done, and a fixed sleep is
     a guess that comes up short exactly when the machine is busy. The settle on top
-    is for what happens after the DOM lands: a graph stabilising its physics layout,
-    and Plotly laying out on its own frame.
+    is for what happens after the DOM lands: Plotly laying out on its own frame.
     """
     page.locator(".results-stack, .insight-card").locator("visible=true").first.wait_for(
         timeout=60_000)
@@ -216,41 +210,6 @@ class Shot:
     name: str
     caption: str
     steps: object  # Callable[[Page], None]
-
-
-def click_a_node(page: Page) -> None:
-    """Click a node inside the pyvis iframe, so the panel beside it answers.
-
-    The graph is a canvas, so there is no element to target: the node's position is
-    asked of vis.js and converted to document coordinates, and the click is a real
-    one at that point, which is what fires the ``selectNode`` handler the panel
-    listens on (a programmatic ``selectNodes`` would not).
-
-    Both locators are filtered to the *visible* iframe: every tab's graph stays in
-    the DOM, and a click sent to a hidden one, whose canvas is 0x0, is waited out as
-    a 30s "element is not visible" rather than reported as a wrong frame.
-    """
-    frame = page.frame_locator("iframe >> visible=true").first
-    handle = page.locator("iframe").locator("visible=true").first
-    point = handle.element_handle().content_frame().evaluate(
-        """() => {
-             // The most connected node, which is the query's own seed in the middle.
-             const ids = network.body.data.nodes.getIds();
-             const degree = id => network.getConnectedNodes(id).length;
-             const id = ids.reduce((a, b) => (degree(b) > degree(a) ? b : a));
-             return network.canvasToDOM(network.getPositions([id])[id]);
-           }"""
-    )
-    # Clicked through the frame at a canvas-relative point, so Playwright scrolls the
-    # graph into view itself and the coordinate needs no page-offset arithmetic.
-    frame.locator("#mynetwork canvas").click(position=point)
-    wait(page, 800)
-    # The panel beside the graph (issue #330) opens on a prompt to click a node; if
-    # no node's facts are showing, the click missed.
-    answered = page.locator(".graph-split").locator("visible=true").first.locator(
-        ".node-facts:not([hidden])")
-    if not answered.count():
-        raise SystemExit("the node click selected nothing: the panel is unchanged")
 
 
 def recipes() -> list[Shot]:
@@ -369,7 +328,7 @@ def recipes() -> list[Shot]:
         Shot("archetypes-refused", "Archetypes, a pair placed together at fewer than two events (refusal)", archetypes_refused),
         Shot("cards-nothing-picked", "Cards, nothing picked yet: the examples to try", cards_nothing_picked),
         Shot("cards-overview", "Cards, a card's usage table, its broad classes and adoption trend", cards_overview),
-        Shot("cards-cooccurrence", "Cards, co-occurrence of a pair", cards_cooccurrence),
+        Shot("cards-cooccurrence", "Cards, co-occurrence of a pair: what the pair is played with, its adoption and its years", cards_cooccurrence),
         Shot("pilots-nothing-picked", "Pilots, nothing picked yet", pilots_nothing_picked),
         Shot("pilots-running", "Pilots, mid-query: progress while a pick draws", pilots_running),
         Shot("pilots-overview", "Pilots, a pilot's player card, finishes and specialisation", pilots_overview),
@@ -379,23 +338,6 @@ def recipes() -> list[Shot]:
         Shot("pilots-never-met", "Pilots, a pair who never met (refusal)", pilots_never_met),
         Shot("leaderboard", "Player leaderboard, the standings", leaderboard),
         Shot("faq", "FAQ", faq),
-    ]
-
-
-def forced_recipes() -> list[Shot]:
-    """The one state the shipped corpus cannot reach from the controls."""
-    def too_large(page):
-        # A card's co-occurrence at its largest, 26 nodes: the card and the 25 cards
-        # played with it most. A card's overview draws no graph since #432, and its
-        # usage graph of 42 nodes was the one this was taken on.
-        tab(page, "Cards")
-        pick(page, "Card", CARD)
-        chip(page, "View", "Co-occurrence")
-        chip(page, "Cards to show", "25")
-        drawn(page, settle=3000)
-
-    return [
-        Shot("forced-too-large", "Too large to draw, with the draw limit lowered to 20 nodes", too_large),
     ]
 
 
@@ -469,7 +411,7 @@ _AUDIT_JS = r"""
 
 
 def audit(page: Page, state: str, width: str) -> list[dict]:
-    """Measure every text node on the page and inside the graph iframe."""
+    """Measure every text node on the page and inside any frame it holds."""
     rows = []
     for frame in page.frames:
         try:
@@ -532,7 +474,7 @@ def gallery(out: Path) -> str:
     review is a scroll. Local and gitignored, like the shots it links.
     """
     rows = []
-    for shot in recipes() + forced_recipes():
+    for shot in recipes():
         pair = "".join(
             f'<figure><figcaption>{width}</figcaption>'
             f'<a href="{width}/{shot.name}.png"><img src="{width}/{shot.name}.png"></a>'
@@ -587,9 +529,6 @@ def free_port() -> int:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("docs/design/acceptance/v1"))
-    parser.add_argument("--forced", action="store_true",
-                        help="lower the draw limit, to reach the refusal the shipped "
-                             "corpus cannot")
     parser.add_argument("--only", help="capture only these states (comma-separated)")
     parser.add_argument("--gallery", action="store_true",
                         help="rebuild the review page from the shots already captured")
@@ -600,17 +539,14 @@ def main() -> None:
         return
 
     from graph7ph import app as app_module
-    from graph7ph import explore
     from graph7ph.db import artifact_path
 
-    shots = forced_recipes() if args.forced else recipes()
+    shots = recipes()
     if args.only:
         wanted = args.only.split(",")
         shots = [s for s in shots if s.name in wanted]
 
     demo = app_module.build_app(artifact_path())
-    if args.forced:
-        app_module.assess = lambda subgraph: explore.assess(subgraph, threshold=20)
 
     port = free_port()
     # With the settings every real launch passes: Gradio 6 takes the theme and the
@@ -642,8 +578,7 @@ def main() -> None:
         browser.close()
 
     args.out.mkdir(parents=True, exist_ok=True)
-    name = "contrast-forced.json" if args.forced else "contrast.json"
-    (args.out / name).write_text(json.dumps(measurements, indent=1) + "\n")
+    (args.out / "contrast.json").write_text(json.dumps(measurements, indent=1) + "\n")
     (args.out / "contrast.md").write_text(report(args.out))
     (args.out / "gallery.html").write_text(gallery(args.out))
     failures = [r for r in measurements if r["ratio"] < r["floor"]]

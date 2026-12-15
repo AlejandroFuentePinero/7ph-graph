@@ -110,8 +110,8 @@ fi
 # The fourth way, and the only one none of the three above can see: a bundle that
 # still answers, and answers differently. The staleness probe cannot stand in for
 # this, because `BUILD_INPUTS` (graph7ph.provenance) deliberately excludes
-# `query.py`, `render.py` and `explore.py` on the grounds that the gate re-runs
-# those live. So a changed `ORDER BY`, exactly the defect issue #56 was about,
+# `query.py` (and, until #436, `render.py` and `explore.py`) on the grounds that
+# the gate re-runs it live. So a changed `ORDER BY`, exactly the defect issue #56 was about,
 # leaves the digest untouched and clears all three guards above (issue #71).
 #
 # Same `$ROOT` and same absolute artifact as the staleness probe, for two separate

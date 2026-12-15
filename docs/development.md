@@ -215,8 +215,9 @@ ingestion, and only if the suite runs after the rebuild. CI never builds, so it
 always skips there. Whether the queue is empty is not graded, and since no
 round files an issue (owner's ruling, 2026-11-18, ADR 0028) nothing tracks it.
 
-`tests/test_graph_desktop.py` measures what the graph document actually paints at
-desktop width, on a real Chromium, and holds the three regressions ADR 0018 names.
+`tests/test_explorer_page.py` loads the explorer on a real Chromium and measures what
+it paints (it took the place of `tests/test_graph_desktop.py`, which held the three
+regressions ADR 0018 names until #436 removed the last graph).
 `playwright` is an ordinary dev dependency, but the browser it drives is a download
 rather than a wheel, so `uv sync` cannot bring it. Until that install has run, the
 suite skips itself and says so; CI runs the same install before `pytest`, so the

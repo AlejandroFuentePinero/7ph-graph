@@ -1,5 +1,5 @@
 import json
-from collections import Counter, defaultdict
+from collections import defaultdict
 
 
 from graph7ph import numfmt
@@ -10,7 +10,6 @@ from graph7ph.query import (
     CardCooccurrence,
     PilotNeighbourhood,
     card_classes,
-    card_cooccurrence_subgraph,
     card_deck_counts,
     card_usage_subgraph,
     coverage,
@@ -42,23 +41,6 @@ def _decks_by_card(snapshot_dir):
             for i in boards[board]:
                 decks[canon[i]].add(deck_id)
     return decks
-
-
-def _same_board_cooccurrence(snapshot_dir, seed):
-    """Independent oracle: for each other canon, the count of decks where it sits
-    in the same board (Main or Side) as ``seed``. Cross-board pairs don't count."""
-    index = json.loads((snapshot_dir / "cards_index.json").read_text())
-    canon = [c["canon"] for c in index["cards"]]
-    counts = Counter()
-    for boards in index["decks"].values():
-        partners = set()
-        for key in ("m", "s"):
-            cards = {canon[i] for i in boards[key]}
-            if seed in cards:
-                partners |= cards - {seed}
-        for other in partners:
-            counts[other] += 1
-    return counts
 
 
 def _archetype_fields(tag):
@@ -349,9 +331,6 @@ def test_card_usage_reads_adoption_rate_at_each_tier(tmp_path, snapshot_dir, bui
     # Everything here is 100% adopted, so every edge reads "100%".
     assert {e.label for e in sub.edges} == {"100%"}
     assert all(e.visible for e in sub.edges)
-    # Every node is a default dot: a uniform size with its name beside it, never a
-    # circle sized to fit the text.
-    assert all(n.shape is None for n in sub.nodes)
     node_ids = {n.id for n in sub.nodes}
     for e in sub.edges:
         assert e.source in node_ids and e.target in node_ids
@@ -554,248 +533,175 @@ def test_card_usage_of_unknown_card_is_empty(tmp_path, snapshot_dir, built_graph
     assert sub.edges == []
 
 
-def test_cooccurrence_counts_only_same_board_pairings(tmp_path, snapshot_dir, built_graph):
-    conn = built_graph(tmp_path, snapshot_dir)
-    decks_by_card = _decks_by_card(snapshot_dir)
-    # A card in Jordan's two (identical) Grixis lists and no storm list.
-    canon = next(c for c, ds in decks_by_card.items() if ds == JORDAN_DECKS)
-
-    sub = card_cooccurrence_subgraph(conn, canon, top_n=200)
-
-    # Neighbours match the same-board oracle: every card in the seed's board
-    # across a Jordan list, never a cross-board partner. Each edge is labelled
-    # with the co-occurrence rate: the percent of the seed's decks that run it.
-    oracle = _same_board_cooccurrence(snapshot_dir, canon)
-    seed_decks = len(decks_by_card[canon])
-    assert oracle  # the seed does have same-board partners in the fixture
-    neighbours = {n.id for n in sub.nodes if n.kind == "Card"} - {f"card:{canon}"}
-    assert neighbours == {f"card:{c}" for c in oracle}
-    assert all(e.source == f"card:{canon}" for e in sub.edges)
-    for e in sub.edges:
-        shared = oracle[e.target.removeprefix("card:")]
-        assert e.label == f"{round(100 * shared / seed_decks)}%"
+def _figures(result):
+    """Each listed card as ``(canon, decks with, of how many, decks without, of how
+    many)``, in the order listed."""
+    return [(p.canon, p.decks_with, p.of_with, p.decks_without, p.of_without)
+            for p in result.partners]
 
 
-def test_cooccurrence_ignores_main_versus_side_pairings(tmp_path, built_graph):
-    # One deck: A and B in the main, C in the side. A pairs with B (same board)
-    # but not C, whose only overlap with A is main-versus-side.
+def test_played_with_states_a_cards_five_figures_against_the_rest_of_the_record(
+    tmp_path, built_graph,
+):
+    # a is in d1 and d2. b is in both and in d3; c is in d1 and in d3 and d4; x is in
+    # d1's side board only, where a is in the main; y is in no deck of a's.
     _write_snapshot(
         tmp_path,
-        [{"id": "d1", "tag": "x", "norm": 0.0, "m": ["a", "b"], "s": ["c"]}],
-        ["a", "b", "c"],
+        [
+            {"id": "d1", "tag": "t", "norm": 0.0, "m": ["a", "b", "c"], "s": ["x"]},
+            {"id": "d2", "tag": "t", "norm": 0.0, "m": ["a", "b"]},
+            {"id": "d3", "tag": "t", "norm": 0.0, "m": ["b", "c"]},
+            {"id": "d4", "tag": "t", "norm": 0.0, "m": ["c"]},
+            {"id": "d5", "tag": "t", "norm": 0.0, "m": ["y"]},
+        ],
+        ["a", "b", "c", "x", "y"],
     )
     conn = built_graph(tmp_path, tmp_path)
 
-    sub = card_cooccurrence_subgraph(conn, "a")
+    result = run_query(conn, CardCooccurrence("a"))
 
-    neighbours = {n.label for n in sub.nodes if n.kind == "Card"} - {"A"}
-    assert neighbours == {"B"}
+    # Two decks run a and three do not. b: 2 of 2 (100%), 1 of 3 (33%), +67%.
+    # x: 1 of 2 (50%), a side board counted as any board is, 0 of 3, +50%.
+    # c: 1 of 2 (50%), 2 of 3 (67%), -17%. y is in none of a's decks: not listed.
+    assert result.cards == ("a",)
+    assert (result.decks_with, result.decks_without) == (2, 3)
+    assert _figures(result) == [
+        ("b", 2, 2, 1, 3), ("x", 1, 2, 0, 3), ("c", 1, 2, 2, 3)]
+    assert [p.difference_label for p in result.partners] == ["+67%", "+50%", "\u221217%"]
 
 
-def test_cooccurrence_keeps_the_top_n_by_rate_and_labels_the_percent(tmp_path, built_graph):
-    # Seed "a" runs in four decks; partners co-occur at descending rates.
+def test_played_with_a_pair_is_read_against_every_deck_not_running_both(
+    tmp_path, built_graph,
+):
+    # d1 and d2 run both a and b. d3 runs a alone and d4 b alone: neither runs the
+    # pair, so both are among the decks without it, as d5 is.
     _write_snapshot(
         tmp_path,
         [
-            {"id": "d1", "tag": "x", "norm": 0.0, "m": ["a", "b", "c", "d", "e"]},
-            {"id": "d2", "tag": "x", "norm": 0.0, "m": ["a", "b", "c", "d"]},
-            {"id": "d3", "tag": "x", "norm": 0.0, "m": ["a", "b", "c"]},
-            {"id": "d4", "tag": "x", "norm": 0.0, "m": ["a", "b"]},
-        ],
-        ["a", "b", "c", "d", "e"],
-    )
-    conn = built_graph(tmp_path, tmp_path)
-
-    # Top 2 by rate keeps only the two strongest partners (b at 100%, c at 75%),
-    # each labelled with the percent of the seed's four decks that run it.
-    sub = card_cooccurrence_subgraph(conn, "a", top_n=2)
-    labels = {e.target.removeprefix("card:"): e.label for e in sub.edges}
-    assert labels == {"b": "100%", "c": "75%"}
-
-    # A wider limit keeps the rest, still labelled by rate; a present-but-tiny
-    # partner reads its true low rate rather than being dropped.
-    full = card_cooccurrence_subgraph(conn, "a", top_n=50)
-    labels = {e.target.removeprefix("card:"): e.label for e in full.edges}
-    assert labels == {"b": "100%", "c": "75%", "d": "50%", "e": "25%"}
-
-    # The percent is a rounded display of a ratio, so both of its terms survive
-    # as numbers: a consumer reads the count and the base it is a share of
-    # rather than parsing "75%" back into an approximation of them.
-    counts = {
-        e.target.removeprefix("card:"): (e.decks, e.total_decks)
-        for e in full.edges
-    }
-    assert counts == {"b": (4, 4), "c": (3, 4), "d": (2, 4), "e": (1, 4)}
-
-
-def test_cooccurrence_two_seeds_carry_the_intersection_counts_as_numbers(tmp_path, built_graph):
-    conn = _cooccur_fixture(tmp_path, built_graph)
-
-    sub = card_cooccurrence_subgraph(conn, "a", "b", top_n=50)
-    hub = next(n for n in sub.nodes if n.kind == "Intersection")
-    counts = {(e.source, e.target): (e.decks, e.total_decks) for e in sub.edges}
-
-    # The hub's deck count is the denominator every percent below it is read
-    # against, so it is a number and not only the "Both · 1 decks" label.
-    assert hub.decks == 1
-    # Each seed's share of its own decks that fall in the intersection, and the
-    # shared card's count out of the both-decks base.
-    assert counts[("card:a", hub.id)] == (1, 2)
-    assert counts[("card:b", hub.id)] == (1, 2)
-    assert counts[(hub.id, "card:x")] == (1, 1)
-
-
-def _cooccur_fixture(tmp_path, built_graph):
-    # Only d1 runs both a and b, and x with them; y sits in an a-only deck, z in a
-    # b-only deck, so neither is shared by both. Every card is in the main board.
-    _write_snapshot(
-        tmp_path,
-        [
-            {"id": "d1", "tag": "x", "norm": 0.0, "m": ["a", "b", "x"]},
-            {"id": "d2", "tag": "x", "norm": 0.0, "m": ["a", "y"]},
-            {"id": "d3", "tag": "x", "norm": 0.0, "m": ["b", "z"]},
-        ],
-        ["a", "b", "x", "y", "z"],
-    )
-    return built_graph(tmp_path, tmp_path)
-
-
-def test_cooccurrence_two_seeds_hang_shared_cards_off_an_intersection_hub(tmp_path, built_graph):
-    conn = _cooccur_fixture(tmp_path, built_graph)
-
-    sub = card_cooccurrence_subgraph(conn, "a", "b", top_n=50)
-    hub = next(n for n in sub.nodes if n.kind == "Intersection")
-    edges = {(e.source, e.target): e.label for e in sub.edges}
-
-    # Only x lives in a deck running both a and b, so only x is kept, hung off the
-    # intersection hub with its double rate (100% of the one shared deck). Each
-    # seed links to the hub with the fraction of its decks in the intersection
-    # (50% of a's two decks, 50% of b's). y and z are dropped.
-    assert edges == {
-        ("card:a", hub.id): "50%",
-        ("card:b", hub.id): "50%",
-        (hub.id, "card:x"): "100%",
-    }
-    assert hub.label == "Both · 1 decks"
-
-
-def test_cooccurrence_second_seed_is_a_target_not_a_partner_node(tmp_path, built_graph):
-    conn = _cooccur_fixture(tmp_path, built_graph)
-
-    sub = card_cooccurrence_subgraph(conn, "a", "b", top_n=50)
-    groups = {n.id: n.group for n in sub.nodes}
-
-    # The two seeds carry distinct colour groups; every shared card shares one
-    # group, so targets and shared cards read apart. The hub is its own kind, not
-    # a card. y and z are not shared by both seeds, so they are not drawn at all.
-    assert groups["card:a"] != groups["card:b"]
-    assert groups["card:a"] != "cooccur" and groups["card:b"] != "cooccur"
-    assert groups["card:x"] == "cooccur"
-    assert next(n for n in sub.nodes if n.kind == "Intersection").group is None
-    assert "card:y" not in groups and "card:z" not in groups
-
-
-def test_cooccurrence_two_seeds_line_up_shared_cards_right_of_the_hub(tmp_path, built_graph):
-    conn = _cooccur_fixture(tmp_path, built_graph)
-
-    sub = card_cooccurrence_subgraph(conn, "a", "b", top_n=50)
-    pin = {n.id: n.pin for n in sub.nodes}
-    hub = next(n for n in sub.nodes if n.kind == "Intersection")
-
-    # Everything is pinned. The seeds sit left of the hub, which sits left of the
-    # shared-card column, so the graph reads left-to-right into a lined-up list.
-    assert all(p is not None for p in pin.values())
-    assert pin["card:a"][0] == pin["card:b"][0] < pin[hub.id][0] < pin["card:x"][0]
-
-
-def test_cooccurrence_drop_lands_excludes_land_cards_in_both_views(tmp_path, built_graph):
-    # fetch is a land; bolt is not. Both share every both-deck with the seeds.
-    _write_snapshot(
-        tmp_path,
-        [
-            {"id": "d1", "tag": "x", "norm": 0.0, "m": ["a", "b", "fetch", "bolt"]},
-            {"id": "d2", "tag": "x", "norm": 0.0, "m": ["a", "b", "fetch"]},
-            {"id": "d3", "tag": "x", "norm": 0.0, "m": ["a", "b", "bolt"]},
-        ],
-        ["a", "b", "fetch", "bolt"],
-        lands={"fetch"},
-    )
-    conn = built_graph(tmp_path, tmp_path)
-
-    # Two-seed: the land is dropped, leaving the non-land package.
-    kept = {n.id for n in card_cooccurrence_subgraph(conn, "a", "b", drop_lands=True).nodes
-            if n.group == "cooccur"}
-    assert kept == {"card:bolt"}
-    # Unfiltered, the land is kept.
-    unfiltered = {n.id for n in card_cooccurrence_subgraph(conn, "a", "b").nodes
-                  if n.group == "cooccur"}
-    assert unfiltered == {"card:bolt", "card:fetch"}
-    # The single-seed path honours the filter too.
-    solo = card_cooccurrence_subgraph(conn, "a", drop_lands=True)
-    assert all(n.id != "card:fetch" for n in solo.nodes)
-
-
-def test_cooccurrence_two_seeds_that_never_share_a_deck_show_no_hub(tmp_path, built_graph):
-    # a and b never appear in the same deck, so the intersection is empty.
-    _write_snapshot(
-        tmp_path,
-        [
-            {"id": "d1", "tag": "x", "norm": 0.0, "m": ["a", "x"]},
-            {"id": "d2", "tag": "x", "norm": 0.0, "m": ["b", "y"]},
+            {"id": "d1", "tag": "t", "norm": 0.0, "m": ["a", "b", "x"]},
+            {"id": "d2", "tag": "t", "norm": 0.0, "m": ["a"], "s": ["b"]},
+            {"id": "d3", "tag": "t", "norm": 0.0, "m": ["a", "x"]},
+            {"id": "d4", "tag": "t", "norm": 0.0, "m": ["b"]},
+            {"id": "d5", "tag": "t", "norm": 0.0, "m": ["x", "y"]},
         ],
         ["a", "b", "x", "y"],
     )
     conn = built_graph(tmp_path, tmp_path)
 
-    sub = card_cooccurrence_subgraph(conn, "a", "b")
+    result = run_query(conn, CardCooccurrence("a", "b"))
 
-    # Two disconnected seeds, no empty "Both · 0 decks" hub and no edges.
-    assert {n.id for n in sub.nodes} == {"card:a", "card:b"}
-    assert not any(n.kind == "Intersection" for n in sub.nodes)
-    assert sub.edges == []
-
-
-def test_cooccurrence_single_seed_is_not_pinned(tmp_path, built_graph):
-    conn = _cooccur_fixture(tmp_path, built_graph)
-
-    # One seed keeps the physics layout (no fixed positions); pinning is only for
-    # separating the two-seed hubs.
-    sub = card_cooccurrence_subgraph(conn, "a", top_n=50)
-    assert all(n.pin is None for n in sub.nodes)
+    # x: 1 of the 2 decks with the pair, 2 (d3, d5) of the 3 without. Neither card
+    # of the pair is listed, and y, in no deck of the pair, is not either.
+    assert result.cards == ("a", "b")
+    assert (result.decks_with, result.decks_without) == (2, 3)
+    assert _figures(result) == [("x", 1, 2, 2, 3)]
 
 
-def test_cooccurrence_two_seeds_rank_shared_cards_by_the_double_rate(tmp_path, built_graph):
-    # Decks d1-d3 run both a and b; d4/d5 run only one. Among the both-decks, x
-    # appears in two, y and z in one each; q and w never share a both-deck.
+def test_played_with_is_ordered_by_the_difference_as_written(tmp_path, built_graph):
+    # a's two decks both run p, q and s, and one runs r. Of the 250 other decks, p is
+    # in 26 (10.4%, written 10%), q in 24 (9.6%, written 10%) and s in 125 (50%).
+    # Each deck its own pilot's, at an event of its own: one pilot's decks at one
+    # event are one entry.
+    others = [{"id": f"o{i:03d}", "tag": "t", "norm": 0.0,
+               "pilot": f"pilot{i}", "event": f"E{i}",
+               "m": ["z"] + (["p"] if i < 26 else []) + (["q"] if 26 <= i < 50 else [])
+               + (["s"] if i < 125 else [])}
+              for i in range(250)]
     _write_snapshot(
         tmp_path,
-        [
-            {"id": "d1", "tag": "x", "norm": 0.0, "m": ["a", "b", "x", "y"]},
-            {"id": "d2", "tag": "x", "norm": 0.0, "m": ["a", "b", "x"]},
-            {"id": "d3", "tag": "x", "norm": 0.0, "m": ["a", "b", "z"]},
-            {"id": "d4", "tag": "x", "norm": 0.0, "m": ["a", "q"]},
-            {"id": "d5", "tag": "x", "norm": 0.0, "m": ["b", "w"]},
-        ],
-        ["a", "b", "x", "y", "z", "q", "w"],
+        [{"id": "d1", "tag": "t", "norm": 0.0, "m": ["a", "p", "q", "r", "s"]},
+         {"id": "d2", "tag": "t", "norm": 0.0, "m": ["a", "p", "q", "s"]}, *others],
+        ["a", "p", "q", "r", "s", "z"],
     )
     conn = built_graph(tmp_path, tmp_path)
 
-    # Three decks run both seeds. Ranked by that double rate, x (2/3) leads, then
-    # y and z tie (1/3, y first by name); top_n=2 keeps x and y. z is cut, and q
-    # and w never appear (they share no both-deck).
-    sub = card_cooccurrence_subgraph(conn, "a", "b", top_n=2)
-    partners = {n.id for n in sub.nodes if n.group == "cooccur"}
-    assert partners == {"card:x", "card:y"}
+    result = run_query(conn, CardCooccurrence("a"))
 
-    hub = next(n for n in sub.nodes if n.kind == "Intersection")
-    labels = {(e.source, e.target): e.label for e in sub.edges}
-    assert labels[(hub.id, "card:x")] == "67%"  # 2 of the 3 both-decks
-    assert labels[(hub.id, "card:y")] == "33%"  # 1 of the 3
+    # p and q are both written +90%, though q's unrounded gap (90.4) is the larger:
+    # level as written, so the name puts p first. s (100% less 50%) and r (50% less
+    # 0%) are both +50%, and s, in more of a's decks, is first.
+    assert [(p.canon, p.difference_label) for p in result.partners] == [
+        ("p", "+90%"), ("q", "+90%"), ("s", "+50%"), ("r", "+50%")]
 
-    # The stronger card sits higher up the column (smaller y) than the weaker one.
-    pin = {n.id: n.pin for n in sub.nodes}
-    assert pin["card:x"][0] == pin["card:y"][0]
-    assert pin["card:x"][1] < pin["card:y"][1]
+
+def test_played_with_leaves_the_lands_out_before_it_keeps_the_first_few(
+    tmp_path, built_graph,
+):
+    # In a's one deck: a land in no other deck, then b, c and d in more and more of
+    # the other three.
+    _write_snapshot(
+        tmp_path,
+        [
+            {"id": "d1", "tag": "t", "norm": 0.0, "m": ["a", "land", "b", "c", "d"]},
+            {"id": "d2", "tag": "t", "norm": 0.0, "m": ["c", "d"]},
+            {"id": "d3", "tag": "t", "norm": 0.0, "m": ["d"]},
+            {"id": "d4", "tag": "t", "norm": 0.0, "m": ["d"]},
+        ],
+        ["a", "land", "b", "c", "d"],
+        lands={"land"},
+    )
+    conn = built_graph(tmp_path, tmp_path)
+
+    def kept(**options):
+        return [p.canon for p in run_query(conn, CardCooccurrence("a", **options)).partners]
+
+    # +100%, +100% (b, after the land by name), +67%, 0%.
+    assert kept() == ["b", "land", "c", "d"]
+    assert kept(top_n=2) == ["b", "land"]
+    assert kept(top_n=2, drop_lands=True) == ["b", "c"]
+
+
+def test_played_with_two_cards_sharing_no_deck_have_no_rows(tmp_path, built_graph):
+    _write_snapshot(
+        tmp_path,
+        [
+            {"id": "d1", "tag": "t", "norm": 0.0, "m": ["a", "x"]},
+            {"id": "d2", "tag": "t", "norm": 0.0, "m": ["b", "y"]},
+        ],
+        ["a", "b", "x", "y"],
+    )
+    conn = built_graph(tmp_path, tmp_path)
+
+    result = run_query(conn, CardCooccurrence("a", "b"))
+
+    assert (result.cards, result.decks_with, result.decks_without) == (("a", "b"), 0, 2)
+    assert result.partners == ()
+    # The same card twice, or a second card not on record, is the one card.
+    one = run_query(conn, CardCooccurrence("a"))
+    assert run_query(conn, CardCooccurrence("a", "a")) == one
+    assert run_query(conn, CardCooccurrence("a", "no such card")) == one
+    assert _figures(one) == [("x", 1, 1, 0, 1)]
+
+
+def test_played_with_states_the_record_as_each_decks_own_list_does(live_graph):
+    # Derived apart from the query: every deck's cards, either board, as a set, and
+    # the counts taken in Python. The three rows #436 quotes off the 2026-12 record.
+    decks = defaultdict(set)
+    for deck, card in rows(live_graph.execute(
+            "MATCH (d:Deck)-[:CONTAINS]->(c:Card) RETURN d.deckId, c.canon")):
+        decks[deck].add(card)
+    total = next(rows(live_graph.execute("MATCH (d:Deck) RETURN count(d)")))[0]
+
+    def by_hand(subject, card):
+        running = [cards for cards in decks.values() if subject <= cards]
+        rest = [cards for cards in decks.values() if not subject <= cards]
+        rest += [set()] * (total - len(decks))  # a deck with no card runs none
+        return (sum(card in cards for cards in running), len(running),
+                sum(card in cards for cards in rest), len(rest))
+
+    for subject, card, quoted in [
+        (("kaldra compleat",), "stoneforge mystic", (31, 33, 329, 6772)),
+        (("thoughtseize",), "inquisition of kozilek", (3627, 3991, 20, 2814)),
+        (("snapcaster mage", "lightning bolt"), "steam vents", (296, 336, 1041, 6469)),
+    ]:
+        listed = {p.canon: p for p in run_query(
+            live_graph, CardCooccurrence(*subject, top_n=25)).partners}
+        found = listed[card]
+        assert (found.decks_with, found.of_with, found.decks_without,
+                found.of_without) == by_hand(set(subject), card) == quoted
+    # Kaldra Compleat's list is led by Stoneforge Mystic.
+    assert run_query(live_graph, CardCooccurrence("kaldra compleat")).partners[0].canon == (
+        "stoneforge mystic")
 
 
 def test_pilot_affinity_tiers_pilot_macro_archetype_by_event_count(tmp_path, snapshot_dir, built_graph):
@@ -1075,16 +981,6 @@ def test_run_query_dispatches_a_spec_to_its_query(tmp_path, snapshot_dir, built_
     assert run_query(
         conn, PilotNeighbourhood("Jordan C", "AmberTealViper")
     ) == pilot_subgraph(conn, "Jordan C", "AmberTealViper")
-
-
-def test_run_query_passes_spec_parameters_through(tmp_path, snapshot_dir, built_graph):
-    conn = built_graph(tmp_path, snapshot_dir)
-    decks_by_card = _decks_by_card(snapshot_dir)
-    canon = next(c for c, ds in decks_by_card.items() if ds == JORDAN_DECKS)
-
-    assert run_query(conn, CardCooccurrence(canon, top_n=25)) == (
-        card_cooccurrence_subgraph(conn, canon, top_n=25)
-    )
 
 
 # Five macros that adopt the seed card at exactly the same rate, so nothing but

@@ -22,7 +22,6 @@ import json
 from datetime import date
 
 from graph7ph import numfmt, palette, parts, theme
-from graph7ph.render import _KIND_COLOURS
 
 TITLE = "Australian 7 Point Highlander"
 SOURCE = "Built from results the community reports on Moxfield."
@@ -40,12 +39,12 @@ DOORS: tuple[tuple[str, str], ...] = (
 )
 
 
-# Each figure's label carries the dot of its kind in the graph's own colours.
+# Each figure's label carries the dot of its kind in its kind's own colour.
 _KIND = {"pilots": "Pilot", "events": "Event", "decks": "Deck", "cards": "Card",
          "archetypes": "Archetype"}
 
 def _dot(kind: str) -> str:
-    return f"<span class='cm-dot' style='--k:{_KIND_COLOURS[kind]}'></span>"
+    return f"<span class='cm-dot' style='--k:{palette.KIND_COLOURS[kind]}'></span>"
 
 
 def _figures(record: dict) -> str:
@@ -87,7 +86,7 @@ def _events_card(record: dict) -> str:
     events = record["majors"] + record["other_events"]
     label = (f"{events:,} events from {first} to {latest}, one dot each, "
              "sized by players")
-    event = _KIND_COLOURS["Event"]
+    event = palette.KIND_COLOURS["Event"]
     return _card(
         "Every event on record",
         "One dot per event, placed when its decks were registered and sized by its "
@@ -107,7 +106,7 @@ def _pair_card(record: dict) -> str:
     """Pilots on record over events each month: two panels on one time axis."""
     first, latest = record["years"][0], record["years"][-1]
     through = _day_and_month(record["through"])
-    pilot, event = _KIND_COLOURS["Pilot"], _KIND_COLOURS["Event"]
+    pilot, event = palette.KIND_COLOURS["Pilot"], palette.KIND_COLOURS["Event"]
     return _card(
         "Pilots on record, and events each month",
         "Everyone who has registered a deck, counted from their first. Events are "

@@ -13,7 +13,7 @@ Launched here as the Space launches it, with the two variables a Space sets, ove
 suite's small snapshot. Asked of a browser because the request is the page's own: no
 endpoint of the app makes it.
 
-Skipped where Chromium is missing, as ``tests/test_graph_desktop.py`` is.
+Skipped where Chromium is missing, as ``tests/test_explorer_page.py`` is.
 """
 
 import pytest
