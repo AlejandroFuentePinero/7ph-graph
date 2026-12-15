@@ -21,7 +21,6 @@ from graph7ph.app import (
     _HOW_MEASURED,
     _words,
     faq_entries,
-    _LANDSCAPE_HEIGHT,
     _LEADERBOARD_ROWS,
     _LEGEND_BELOW_HEIGHT,
     _draw_with_progress,
@@ -32,10 +31,6 @@ from graph7ph.app import (
     _coin_range,
     _chart_heading,
     _IMPUTED_LEGEND,
-    _confidence_size,
-    _landscape_caption,
-    _landscape_figure,
-    _landscape_top,
     _own_name_first,
     _PILOTS_TAB,
     _PRIVACY_NOTE,
@@ -44,7 +39,6 @@ from graph7ph.app import (
     _leaderboard_html,
     _standings_head,
     AtMajors,
-    _rgba,
     _subject_line,
     _trend_figure,
 )
@@ -60,7 +54,6 @@ from graph7ph.trends import (
     RACE_RECENCY_MONTHS,
     AdoptionCell,
     ArchetypeTimelinePoint,
-    LandscapeCell,
     RaceCell,
     Series,
     SeriesCell,
@@ -130,10 +123,11 @@ def test_cold_start_opens_on_a_drawn_page_and_metagame_is_drawn_behind_it(
     first_tab = next(b for b in demo.blocks.values() if isinstance(b, gr.Tab))
     assert first_tab.label == "Community"
     assert [b for b in _tab_blocks(demo, "Community") if isinstance(b, gr.HTML) and b.value]
-    # The list of the most played is drawn on open (not hidden behind a Draw), so
-    # its card carries its rows at build time.
-    assert _share_lists(_tab_blocks(demo, "Metagame")), (
-        "the Metagame view draws its list at build time")
+    # Metagame's card is drawn on open too (not hidden behind a Draw): on this
+    # record, a year too thin to list, it carries the line that says so.
+    assert [b for b in _tab_blocks(demo, "Metagame")
+            if isinstance(b, gr.Markdown) and b.visible and "2025 has" in (b.value or "")], (
+        "the Metagame view draws its card at build time")
 
 
 def test_faq_tab_is_last_with_linked_boxes_for_each_headline_metric(tmp_path, snapshot_dir):
@@ -172,7 +166,7 @@ def test_faq_tab_is_last_with_linked_boxes_for_each_headline_metric(tmp_path, sn
     # whose denominator appeared on no surface at all. The archetype timeline was already
     # covered at that point; it is listed here because nothing else pinned its name.
     # The co-occurrence graph is the "Played with" table since #436.
-    for metric in ("Meta share", "Metagame landscape", "Finishes",
+    for metric in ("Meta share", "Share of decks", "Share trend", "Mean finish", "Finishes",
                    "Head-to-head", "Adoption over time",
                    "Player leaderboard", "Running count", "Usage", "Played with",
                    "Specialisation"):
@@ -315,10 +309,11 @@ def test_a_view_opens_with_no_prompt_cards_and_no_pick_and_draw_help_text(tmp_pa
     # on the subject dropdown either. Help text exists to change the reader's choice, and
     # "pick a pilot, then Draw" only restates the label and the Draw button beside it, so
     # it is deleted rather than shortened. The per-view results stack starts hidden, so
-    # nothing empty is drawn. No control carries a help line at all. The landscape's
+    # nothing empty is drawn. No control carries a help line at all. Metagame's
     # year was the app's one help line until #328, then two words in its label
-    # ("landscape only"), and since #332 it says neither: it sits directly over the
-    # landscape, which `test_metagame_shows_the_field_and_archetypes_opens_on_a_picker`
+    # ("landscape only"), and since #332 it says neither: it sits directly over what
+    # it governs, which
+    # `test_metagame_is_its_lede_the_year_and_one_card_and_archetypes_opens_on_a_picker`
     # holds.
     import gradio as gr
 
@@ -910,41 +905,6 @@ def test_the_subject_is_stated_once_and_escaped():
     assert "A&lt;b&gt;" in escaped
 
 
-def test_every_range_control_is_one_plain_strip_with_no_instruction_and_no_tint():
-    # AC (#335): under each timeline sat a 44px slab in the app's accent reading "Time
-    # range filter (drag to slice)". It is a neutral strip that says nothing: about
-    # half as tall, since the prototype's 12px was ruled too easy to miss and the slab
-    # too much. AC (#366): the landscape kept the slab and now carries the same strip.
-    # It is the one chart with a range control since #442 took the archetype
-    # timelines away (the pilots' left with #422).
-    neutral = _rgba(theme.TOKENS["text-dim"], 1).removesuffix(", 1)")
-    landscape = _landscape_figure(_landscape_cells(
-        ("grixis", 30, 0.45), ("storm", 20, 0.4), ("lands", 10, 0.55),
-    ))
-    for fig in (landscape,):
-        assert "245,158,11" not in fig.to_json()  # the amber retired in #85, at any opacity
-        slider = fig.layout.xaxis.rangeslider
-        assert slider.visible
-        assert not [a.text for a in fig.layout.annotations
-                    if "filter" in a.text or "drag" in a.text]
-        # The neutral ink a reference line is drawn in, at whatever strength: never the
-        # accent the slab wore.
-        assert slider.bgcolor.startswith(neutral)
-        assert slider.bordercolor.startswith(neutral)
-        # Plotly's own rule for the band: `thickness` of the plot the margins leave.
-        margin = fig.layout.margin
-        band = slider.thickness * ((fig.layout.height or 450) - margin.t - margin.b)
-        assert band == pytest.approx(24)
-        # The preview is parked off the 0-1 score band, or the strip draws a second
-        # copy of the points and reads as a broken plot rather than as a control.
-        assert tuple(slider.yaxis.range) == (10, 11)
-        # Nothing reserves room for the strip by hand; Plotly's autoexpand sizes the
-        # bottom to the strip, the ticks and the axis title exactly. A hand-set floor
-        # is added to rather than absorbed, and the one the landscape carried left
-        # 55px of empty card under the axis title.
-        assert fig.layout.margin.b == 8
-
-
 def _caption_lines(caption: str | None) -> list[str]:
     """The caption's legends, one per rendered line.
 
@@ -1052,13 +1012,12 @@ def test_every_charts_hover_box_is_set_in_the_app_face_and_tokens():
     # the colour of the trace under it, outlines and letters it in whichever of dark
     # grey and white contrasts with that, and sets it in Arial whatever the figure's
     # own font is. The running page holds the drawn box for the chart Meta opens on
-    # (`tests/test_explorer_page.py`); this holds what every chart asks for.
+    # (`tests/test_explorer_page.py`); this holds what both charts ask for.
     figures = [
         _trend_figure(_meta_series(("aggro", 2024, 0.3)), {"aggro"}),
         _adoption_figure([("Sol Ring", Series(cells=[
             AdoptionCell(year=2024, count=30, share=0.03, year_total=1000),
         ]))]),
-        _landscape_figure(_landscape_cells(("grixis", 30, 0.45), ("storm", 20, 0.4))),
     ]
     for fig in figures:
         box = fig.layout.hoverlabel
@@ -1121,8 +1080,8 @@ def test_observation_markers_carry_a_surface_ring_over_a_thin_dashed_join():
 
 def test_the_app_builds_end_to_end_over_a_real_artifact(tmp_path, snapshot_dir):
     # A smoke test over the whole wiring: build_app opens a real artifact and
-    # constructs every tab, which draws Metagame at build time (the list of the most
-    # played and the landscape, each under its page heading, all end to end). A
+    # constructs every tab, which draws Metagame at build time (the year's table
+    # under its page heading, end to end). A
     # broken heading thread or a figure that no longer builds trips here rather than
     # only in the browser.
     from graph7ph.app import build_app
@@ -1326,289 +1285,6 @@ def test_anyone_named_on_the_graph_is_offered_a_way_off_it(tmp_path, snapshot_di
     )
     assert any(_PRIVACY_NOTE in block.value for block in _tab_blocks(demo, "FAQ")
                if isinstance(block, gr.Markdown) and block.value)
-
-
-def _landscape_cells(*rows, year=2026, total=100, year_events=10, half=0.1):
-    """Landscape cells from ``(tag, decks, mean_norm[, events[, scored]])``, one year.
-
-    Every scored cell carries an interval ``half`` either side of its mean (#175),
-    stated flat rather than re-derived from the field's spread: what the surface owes a
-    reader is the width the tool handed it, and a test that recomputed the width would
-    be asserting the tool's arithmetic twice.
-
-    ``scored`` defaults to the deck count, the case where every deck of the archetype
-    was played at an event that published a field; a row states it only where the two
-    populations differ (ADR 0022).
-    """
-    return [
-        LandscapeCell(tag=row[0], archetype=row[0].title(), year=year, n=row[1],
-                      share=row[1] / total, year_total=total, year_events=year_events,
-                      mean_norm=row[2], events=row[3] if len(row) > 3 else row[1],
-                      scored=row[4] if len(row) > 4 else row[1],
-                      mean_low=None if row[2] is None else max(0.0, row[2] - half),
-                      mean_high=None if row[2] is None else min(1.0, row[2] + half))
-        for row in rows
-    ]
-
-
-def test_the_landscape_draws_the_top_archetypes_by_share_of_the_chosen_year():
-    # The chart is bounded to its top N by share, recomputed for whichever year is
-    # selected. Ranked strongest first, ties broken on the tag, so the same year
-    # always draws the same set rather than leaving it to dict order.
-    series = Series(cells=_landscape_cells(
-        ("grixis", 30, 0.45), ("zoo", 20, 0.5), ("lands", 20, 0.4),
-        ("storm", 10, 0.3), ("oracle", 5, 0.6),
-    ))
-    assert [c.tag for c in _landscape_top(series, 3)] == ["grixis", "lands", "zoo"]
-    # A cut wider than the year's field draws the whole field, never pads it.
-    assert len(_landscape_top(series, 25)) == 5
-
-
-def test_an_archetype_the_year_never_scored_is_not_a_dot_without_a_finish():
-    # A dot needs both axes. An archetype played but never scored has a share and no
-    # finish, so it cannot be placed. It is dropped after the cut, not before: the cut
-    # is over every archetype the year held, so the gap it leaves is a dot missing from
-    # the top 2 rather than the third archetype quietly promoted into it, which would
-    # make the caption's "top 2 by share" describe a set it does not describe.
-    series = Series(cells=_landscape_cells(
-        ("grixis", 30, None), ("zoo", 20, 0.5), ("lands", 10, 0.4), ("storm", 5, 0.3),
-    ))
-    assert [c.tag for c in _landscape_top(series, 2)] == ["zoo"]
-    # It is still one of the archetypes the year held, which the surface counts.
-    assert len(series.cells) == 4
-
-
-def test_the_landscape_plots_share_against_finish_with_every_dot_named():
-    # The quadrant read is the point: share on a linear x, finish on y, one named dot
-    # per archetype. The finish is flipped for the eye (higher is better) while the
-    # tool keeps the raw placementNorm, as the pilot charts do.
-    from graph7ph import numfmt
-
-    fig = _landscape_figure(_landscape_cells(
-        ("grixis", 30, 0.45, 12, 26), ("storm", 6, 0.25),
-    ))
-    (trace,) = fig.data
-
-    assert fig.layout.xaxis.type == "linear"  # not the shared styler's category axis
-    assert fig.layout.xaxis.tickformat == numfmt.SHARE_TICKFORMAT
-    assert list(trace.x) == [0.30, 0.06]
-    assert list(trace.y) == [pytest.approx(0.55), pytest.approx(0.75)]
-    # Every dot is sent with its archetype name. The page draws the ones that fit
-    # (#337), so the chart still reads in a screenshot rather than only under a cursor.
-    assert list(trace.text) == ["Grixis", "Storm"]
-    assert "text" in trace.mode
-
-    # The hover carries the archetype, its share as both a percent and a deck count,
-    # its finish, and the decks and distinct events behind that finish, all through
-    # numfmt. Both counts, because the two axes read different decks: 30 were played
-    # and 26 of them at an event that published a field, so the mean is over 26 (ADR
-    # 0022). Stated where a reader is already looking rather than left to be inferred,
-    # and each half named, so which count belongs to which axis is not a guess.
-    grixis = trace.customdata[0]
-    assert list(grixis) == ["Grixis", numfmt.share(0.30),
-                            numfmt.count_of(30, 100, "decks"),
-                            numfmt.score(0.55, sense=False), 26, 12, ""]
-    assert "share" in trace.hovertemplate and "finish" in trace.hovertemplate
-    assert "scored" in trace.hovertemplate and "events" in trace.hovertemplate
-    # The y axis already says which end is good, so the readout beside it does not.
-    assert "1 = 1st" not in trace.hovertemplate
-    assert not any("1 = 1st" in str(v) for row in trace.customdata for v in row)
-
-
-def test_landscape_marker_size_carries_the_events_not_the_deck_count():
-    # Share is already the x axis (within a year it is monotone in decks), so sizing
-    # by decks would say the same thing twice; the marker carries the independent
-    # trials instead, on the same scale the pilot chart's rings use.
-    # Grixis: many decks, few events. Storm: few decks, many events.
-    cells = _landscape_cells(("grixis", 30, 0.45, 4), ("storm", 6, 0.25, 30))
-    sizes = _landscape_figure(cells).data[0].marker.size
-
-    assert sizes == (_confidence_size(4), _confidence_size(30))
-
-
-def test_every_landscape_dot_carries_its_interval_and_the_frame_holds_it():
-    # The same claim defect as the pilot chart (#175): the dots are means of a handful
-    # of decks and the caption reads which side of 0.5 each sits. Every dot carries its
-    # own 90% interval, flipped with the score as the pilot chart flips it, so a reader
-    # can see that most of them do not settle which side they belong on.
-    cells = _landscape_cells(("grixis", 30, 0.45), ("storm", 6, 0.25), half=0.2)
-    fig = _landscape_figure(cells)
-    bars = fig.data[0].error_y
-
-    assert bars.array == pytest.approx([0.2, 0.2])
-    assert bars.arrayminus == pytest.approx([0.2, 0.2])
-    # The frame holds the whiskers: a bar drawn past the top of the axis would show a
-    # narrower interval than the dot actually carries, which is the overclaim inverted.
-    low, high = fig.layout.yaxis.range
-    assert low <= 0.35 and high >= 0.95
-
-
-def test_the_landscape_keeps_the_half_way_reference_line_in_frame():
-    # The caption explains what being above 0.5 means, so the line has to be on the
-    # chart to explain. A year whose dots all beat the middle of the field would
-    # autorange the line out of view, so the range covers the data and 0.5 both.
-    fig = _landscape_figure(_landscape_cells(
-        ("storm", 30, 0.2), ("oracle", 20, 0.25), ("grixis", 10, 0.3),
-    ))
-    (line,) = fig.layout.shapes
-
-    assert (line.y0, line.y1) == (0.5, 0.5)
-    low, high = fig.layout.yaxis.range
-    assert low < 0.5 < high
-    assert high >= 0.8  # the best finish (1 - 0.2) still sits inside the frame
-
-
-def test_every_chart_that_reads_finishes_against_the_middle_draws_one_neutral_line():
-    # The 0.5 line is the one thing two captions ask a reader to read a dot against,
-    # and drawn in the dimmest ink in the set it was the quietest mark on the chart. It
-    # moves up the neutral ramp, off the token rather than a stray hex.
-    #
-    # Neutral rather than the accent, and that is the load-bearing half: the rivalry
-    # pair draws its second archetype in the palette's slot-2 orange, so an accent line
-    # reads as a third series there, and no hue is safe because the meta chart draws all
-    # eight slots at once. §5-6 spends colour on entities and refuses a ninth hue, so a
-    # line that names no entity stays neutral and gets visible by brightness instead.
-    figures = [
-        _landscape_figure(_landscape_cells(
-            ("storm", 30, 0.2), ("oracle", 20, 0.25), ("grixis", 10, 0.3),
-        )),
-    ]
-
-    for fig in figures:
-        midpoints = [s for s in fig.layout.shapes if (s.y0, s.y1) == (0.5, 0.5)]
-        assert len(midpoints) == 1, "each chart draws the middle of the field once"
-        colour = midpoints[0].line.color
-        assert colour == _rgba(theme.TOKENS["text-dim"], 0.85)
-        # Brighter than the axis ink it used to share, or the change bought nothing.
-        assert colour != _rgba(theme.TOKENS["text-mute"], 0.55)
-        # And on no series' hue, on any chart, at any opacity.
-        for hue in palette.CATEGORICAL + (theme.TOKENS["accent-bright"],):
-            assert not colour.startswith(_rgba(hue, 1).rsplit(",", 1)[0])
-
-
-def test_the_landscape_carries_a_range_control_on_share_to_pull_the_crowded_end_apart():
-    # A real year puts twenty of its twenty-five archetypes between 1% and 3% of share,
-    # which is four or five names deep in one band, and no rule that only moves names
-    # about survives that (since #337 the page leaves most of that band's names to the
-    # hover). The reader gets the axis as well, as a range control on share: the
-    # plain strip every range control is since #366 (its look is held over all four
-    # charts above).
-    fig = _landscape_figure(_landscape_cells(
-        ("grixis", 30, 0.45), ("storm", 20, 0.4), ("lands", 10, 0.55),
-    ))
-
-    assert fig.layout.xaxis.rangeslider.visible
-    # On the share axis, which is the one the names crowd along.
-    assert fig.layout.xaxis.title.text == "Share of the year's decks"
-
-
-def test_the_landscape_draws_tall_enough_that_its_furniture_does_not_own_the_frame():
-    # The one chart whose chrome crowded out its own plot: at Plotly's 450px default the
-    # share range filter's band, the tick labels and the axis title claimed 166px and
-    # left 25 named dots and their intervals 276px, 61 percent of the frame. Stated on
-    # the figure, because a Gradio plot renders at the height its figure carries.
-    fig = _landscape_figure(_landscape_cells(
-        ("grixis", 30, 0.45), ("storm", 20, 0.4), ("lands", 10, 0.55),
-    ))
-    assert fig.layout.height == _LANDSCAPE_HEIGHT
-    # Taller than the default it is overriding, or the override says nothing.
-    assert _LANDSCAPE_HEIGHT > 450
-
-
-def test_the_landscape_hands_the_page_every_name_and_names_no_region():
-    # Issue #337: which names are drawn is settled on the page, where a name's size
-    # and its dot's place are known (`theme.chart_names_js`, held on a real browser
-    # in tests/test_explorer_page.py). The figure sends every name, each to the
-    # right of its dot, where the page starts from. Until #337 it alternated the
-    # side along the share axis, which kept neighbours apart and nothing more; with
-    # the page placing them the alternation kept no name it does not keep without
-    # (measured over the four years at 390, 1440 and 1920px).
-    cells = _landscape_cells(*(
-        (f"deck{i:02d}", 30 - i, 0.4 + i / 100) for i in range(25)
-    ))
-    fig = _landscape_figure(cells)
-    (trace,) = fig.data
-
-    assert list(trace.text) == [cell.archetype for cell in cells]
-    assert trace.textposition == "middle right"
-    # The last field of each dot's hover is the page's: it names the archetypes
-    # whose dots this one answers the pointer for, and is empty as sent.
-    assert [row[-1] for row in trace.customdata] == [""] * 25
-    assert trace.hovertemplate.endswith("%{customdata[6]}<extra></extra>")
-    # No corner of the plot is named ("popular and winning" and so on): the caption
-    # says almost no archetype is reliably above or below the middle, so a corner
-    # called "winning" would claim more than the record does. The figure adds no
-    # line of text of its own: its range control lost its label in #366.
-    assert [note.text for note in fig.layout.annotations] == []
-
-
-def test_the_landscape_caption_states_the_cut_the_season_and_the_reference_line():
-    # One claim and one sample clause (§14, #156): what beating the 0.5 line means and
-    # how many dots did, then which archetypes were drawn out of how many the year held
-    # and how much of a season they rest on. What an error bar *is* went to the FAQ.
-    series = Series(cells=_landscape_cells(
-        ("grixis", 30, 0.45), ("zoo", 20, 0.5), ("lands", 20, 0.4),
-        ("storm", 10, 0.3), ("oracle", 5, 0.6),
-        year=2025, total=2095, year_events=51, half=0.03,
-    ))
-    caption = _landscape_caption(series, _landscape_top(series, 3), 3, in_progress=False)
-
-    assert "top 3 of 5 archetypes by share" in caption
-    assert "51 events" in caption
-    assert "2,095 decks" in caption  # the one numeric convention, thousands-comma'd
-    assert "0.5" in caption and "middle of the field" in caption
-    # Counted on the drawn dots, not asserted: Grixis (.45) and Lands (.40) beat the
-    # middle of the field and Zoo (.50) sits exactly on it, so two of the three are
-    # above. Both of those two also settle it, their intervals (.42-.48 and .37-.43)
-    # clearing the line (#175).
-    sentence = re.sub(r"<[^>]+>", "", caption)
-    assert "2 of 3 beat the middle of the field" in sentence
-    assert "2 by more than their error bar" in sentence
-    # One qualifier: the cut and the season read as one sample clause, and nothing
-    # trails behind them (§14, #156).
-    assert caption.count("·") == 1
-    # A finished year makes no partial-season claim.
-    assert "so far" not in caption
-
-
-def test_the_caption_counts_the_dots_above_the_line_and_says_how_many_settle_it():
-    # Two numbers, because either alone misleads. The gated count on its own read as a
-    # contradiction of the picture: a reader seeing twenty dots over the line was told
-    # "1 of 25", and the caption lost to the chart. The plain count on its own is the
-    # overclaim #175 exists to remove. So the plain count leads, matching what the eye
-    # does, and the settled count qualifies it.
-    #
-    # Grixis (.30, interval .20 to .40) settles it. Storm's mean beats the middle of the
-    # field but its interval (.38 to .58 raw) crosses the line, so it is above and not
-    # settled. An archetype the year never scored has no interval and settles nothing.
-    series = Series(cells=_landscape_cells(
-        ("grixis", 30, 0.30), ("storm", 20, 0.48), ("ghost", 10, None), half=0.1,
-    ))
-    caption = _landscape_caption(series, _landscape_top(series, 25), 25, in_progress=False)
-    # Read as the sentence a reader sees, since the two numbers are set in their own
-    # accent spans and the markup falls between them.
-    sentence = re.sub(r"<[^>]+>", "", caption)
-
-    assert "2 of 2 beat the middle of the field" in sentence  # both means beat it
-    assert "1 by more than their error bar" in sentence       # one of the two settles it
-
-
-def test_the_landscape_caption_says_when_the_year_is_still_running():
-    # The latest year is partial (the newest deck is mid-year), so a reader comparing
-    # it against a full season has to be told, with the counts it has so far.
-    series = Series(cells=_landscape_cells(
-        ("grixis", 30, 0.45), ("zoo", 20, 0.5), ("lands", 10, 0.4),
-        year=2026, total=1363, year_events=32,
-    ))
-    caption = _landscape_caption(series, _landscape_top(series, 25), 25, in_progress=True)
-
-    assert "2026 so far" in caption
-    assert "32 events" in caption
-    assert "1,363 decks" in caption
-    # The year holds fewer archetypes than the cut, so nothing was cut: the caption
-    # says that rather than claiming a top-25 ranking it never applied.
-    assert "all 3 archetypes the year held" in caption
-    assert "top 25" not in caption
 
 
 def _timeline_points(*rows, bounds=None):
@@ -1954,12 +1630,12 @@ def _tab_blocks(demo, label):
     return blocks[start:ends[0]] if ends else blocks[start:]
 
 
-def _share_lists(blocks) -> list:
-    """The blocks among ``blocks`` that hold Metagame's list of the most played."""
+def _field_cards(blocks) -> list:
+    """The blocks among ``blocks`` that hold Metagame's table of a year's field."""
     import gradio as gr
 
     return [b for b in blocks
-            if isinstance(b, gr.HTML) and b.value and "share-list" in b.value]
+            if isinstance(b, gr.HTML) and b.value and "class='field'" in b.value]
 
 
 def _cover_fields(decks: list[dict]) -> list[dict]:
@@ -2022,32 +1698,18 @@ def _write_covered(snap, decks: list[dict]) -> None:
     (snap / "cards_index.json").write_text(json.dumps(index))
 
 
-def _landscape_demo(tmp_path, snapshot_dir):
-    """A built app over a snapshot fat enough for a landscape to draw.
-
-    The shared fixture holds two archetypes, one short of
-    :data:`MIN_LANDSCAPE_ARCHETYPES`, so it is copied and three more decks are added
-    to its 31-player event (distinct pilots, placements it cannot contradict, norms
-    ranked against that field), and both its events are given the field they declare
-    (:func:`_cover_fields`). The fixture itself is left alone: a hundred other tests
-    count its decks.
-    """
-    import json
-    import shutil
-
-    from graph7ph.app import build_app
-    from graph7ph.build import build_graph
-    from graph7ph.models import load_snapshot
-
-    snap = tmp_path / "snap"
-    shutil.copytree(snapshot_dir, snap)
-    decks = json.loads((snap / "decks.json").read_text())
+def _three_more_archetypes(decks: list[dict]) -> list[dict]:
+    """The shared fixture's decks and three more, of three more archetypes, at its
+    31-player event: distinct pilots, placements it cannot contradict, norms ranked
+    against that field. The fixture holds two archetypes, one short of
+    :data:`MIN_LANDSCAPE_ARCHETYPES`."""
     template = decks[0]
+    more = []
     for i, (archetype, placement) in enumerate(
         [("lands", 5), ("oracle", 10), ("jund", 15)]
     ):
         tag = f"engine:{archetype}"
-        decks.append({
+        more.append({
             **template,
             "deckId": f"extra-{i}",
             "name": f"{placement}th Extra {i} - {archetype.title()} - PogNov25",
@@ -2060,6 +1722,27 @@ def _landscape_demo(tmp_path, snapshot_dir):
             "primaryTag": tag,
             "primaryTagWeights": {tag: 100},
         })
+    return decks + more
+
+
+def _landscape_demo(tmp_path, snapshot_dir):
+    """A built app over a snapshot fat enough for a landscape to draw.
+
+    The shared fixture is one archetype short of one, so it is copied and given
+    three more (:func:`_three_more_archetypes`), and both its events are given the
+    field they declare (:func:`_cover_fields`). The fixture itself is left alone: a
+    hundred other tests count its decks.
+    """
+    import json
+    import shutil
+
+    from graph7ph.app import build_app
+    from graph7ph.build import build_graph
+    from graph7ph.models import load_snapshot
+
+    snap = tmp_path / "snap"
+    shutil.copytree(snapshot_dir, snap)
+    decks = _three_more_archetypes(json.loads((snap / "decks.json").read_text()))
     _write_covered(snap, decks)
 
     artifact = tmp_path / "graph"
@@ -2067,13 +1750,15 @@ def _landscape_demo(tmp_path, snapshot_dir):
     return build_app(artifact)
 
 
-def test_metagame_shows_the_field_and_archetypes_opens_on_a_picker(tmp_path, snapshot_dir):
-    # AC (#332): the two tabs are cut by level. Metagame (the Meta tab until now) is
-    # the whole field: the most played archetypes, then the metagame landscape, each
-    # drawn on open. The first is a list since #334, where it was a chart under a cut
-    # control and a focus picker: the landscape's is the tab's one plot, and its year
-    # the tab's one control, directly over the landscape's card. Archetypes is one
-    # archetype's page, and opens on its picker.
+def test_metagame_is_its_lede_the_year_and_one_card_and_archetypes_opens_on_a_picker(
+    tmp_path, snapshot_dir
+):
+    # AC (#332): the two tabs are cut by level. Metagame is the whole field and
+    # Archetypes one archetype's page, which opens on its picker.
+    # AC (#441): Metagame holds, in order, its lede, the year control and one card,
+    # and nothing else: a table of the year's field, drawn on open, where it was a
+    # list of the latest year's shares over a scatter of the picked year's. Nothing
+    # on it draws a chart.
     import gradio as gr
 
     demo = _landscape_demo(tmp_path, snapshot_dir)
@@ -2082,23 +1767,20 @@ def test_metagame_shows_the_field_and_archetypes_opens_on_a_picker(tmp_path, sna
                     "Cards", "FAQ"]
 
     field = _tab_blocks(demo, "Metagame")
-    titles = re.findall(r"<div class='t-result-title'>(.*?)</div>", "".join(
-        b.value for b in field if isinstance(b, gr.HTML) and b.value))
-    assert titles == ["Meta share", "Metagame landscape"]
-    (share_list,) = _share_lists(field)
-    assert "data-opens='archetype'" in share_list.value
-    (landscape_plot,) = [b for b in field if isinstance(b, gr.Plot)]
-    assert landscape_plot.value is not None
-
-    (year,) = [b for b in field if isinstance(b, gr.Radio)]
-    assert year.label == "Year"
-    assert not [b for b in field if isinstance(b, gr.Dropdown)]
-    assert field.index(share_list) < field.index(year) < field.index(landscape_plot)
-    # Nothing but the landscape's own card stands between the year and its plot.
-    between = field[field.index(year) + 1:field.index(landscape_plot)]
-    assert not [b for b in between if isinstance(b, (gr.Plot, gr.Radio, gr.Dropdown))]
-    assert [fn for fn in demo.fns.values()
-            if year in fn.inputs and landscape_plot in fn.outputs]
+    # Everything on the tab that is not a container, in order. The last is the
+    # card's one line, for a year being drawn or too thin to list, and is hidden.
+    lede, year, card, note = [
+        b for b in field if not isinstance(b, (gr.Tab, gr.Group, gr.layouts.Form))]
+    assert isinstance(lede, gr.Markdown) and "t-lede" in lede.elem_classes
+    assert isinstance(year, gr.Radio) and year.label == "Year"
+    assert _field_cards(field) == [card] and card.visible
+    assert isinstance(note, gr.Markdown) and not note.visible
+    assert re.findall(r"<div class='t-result-title'>(.*?)</div>", card.value) == [
+        "The field in 2025"]
+    assert "data-opens='archetype'" in card.value
+    # A heading sorts in the page, by the standings' own script.
+    assert card.js_on_load == theme.STANDINGS_JS
+    assert [fn for fn in demo.fns.values() if year in fn.inputs and card in fn.outputs]
 
     page = _tab_blocks(demo, "Archetypes")
     assert [b.label for b in page if isinstance(b, gr.Dropdown)] == [
@@ -2127,55 +1809,52 @@ def test_the_year_selector_offers_every_year_and_opens_on_the_latest(tmp_path, s
     assert year.value == max(offered)
 
 
-def test_a_year_too_thin_for_a_landscape_refuses_on_the_surface(tmp_path, snapshot_dir):
+def test_a_year_too_thin_to_list_says_so_in_place_of_the_table(tmp_path, snapshot_dir):
     # AC (#145): a year too thin refuses with a readable state rather than a
-    # misleading plot. The shared fixture holds two archetypes in its only year, one
-    # short of a field, so the landscape opens on the refusal: a note, no figure. The
-    # list of the most played over it on the same tab (#334) draws regardless.
+    # misleading answer. The shared fixture's two events each published a handful
+    # of the field they declare, so no archetype of its one year has a finish and
+    # the card opens on one line in place of the table (#441).
     import gradio as gr
 
     demo = _built_demo(tmp_path, snapshot_dir)
     inside = _tab_blocks(demo, "Metagame")
 
-    (landscape,) = [b for b in inside if isinstance(b, gr.Plot)]
-    assert landscape.value is None
-    assert _share_lists(inside)
+    assert not _field_cards(inside)
     (note,) = [b for b in inside
                if isinstance(b, gr.Markdown) and b.visible and b.value
                and "t-lede" not in (b.elem_classes or [])
                and not b.value.lstrip().startswith("## ")]
-    assert "2025" in note.value
+    assert note.value == "2025 has no archetype with a finish to list."
 
 
-def test_changing_the_year_redraws_the_scatter(tmp_path, snapshot_dir):
-    # AC (#145): with no Draw button, the year selector is what re-draws the chart, so
-    # the wiring is the feature. Asserted on the built app's own event table: some
-    # event takes the year selector as its input and writes the landscape's plot.
+def test_changing_the_year_redraws_the_table(tmp_path, snapshot_dir):
+    # AC (#145): with no Draw button, the year selector is what re-draws the answer,
+    # so the wiring is the feature. Asserted on the built app's own event table: one
+    # event takes the year selector as its input and writes the card (#441: the
+    # whole table is the year's, where a list over the scatter was not).
     import gradio as gr
 
     demo = _landscape_demo(tmp_path, snapshot_dir)
     inside = _tab_blocks(demo, "Metagame")
     (year,) = [b for b in inside if isinstance(b, gr.Radio) and b.label == "Year"]
-    # The scatter is the tab's one plot. The list of the most played over it (#334)
-    # spans every year and is deliberately not wired to the year.
-    (plot,) = [b for b in inside if isinstance(b, gr.Plot)]
-    (share,) = _share_lists(inside)
+    (card,) = _field_cards(inside)
 
     redraws = [fn for fn in demo.fns.values()
-               if year in fn.inputs and plot in fn.outputs]
+               if year in fn.inputs and card in fn.outputs]
     assert len(redraws) == 1
-    assert not [fn for fn in demo.fns.values()
-                if year in fn.inputs and share in fn.outputs]
+    drawn, note = redraws[0].fn(2025)
+    assert "The field in 2025" in drawn["value"] and drawn["visible"]
+    assert not note["visible"]
 
     # AC (#85, criterion 9): "every query-running action shows progress while it runs".
     # Changing the year runs a query and this view has no Draw button, so a step ahead
-    # of the redraw puts the card into the shared running state: the stale figure taken
-    # down (a plot from the old year beside the new year in the control reads as the
+    # of the redraw puts the card into the shared running state: the stale table taken
+    # down (one from the old year beside the new year in the control reads as the
     # answer to the new one) and the note reading the same word the Draw buttons show.
-    writers = [fn.fn for fn in demo.fns.values() if plot in fn.outputs]
+    writers = [fn.fn for fn in demo.fns.values() if card in fn.outputs]
     busy = next(f for f in writers if f.__name__ == "landscape_drawing")
-    _heading, busy_plot, note = busy()
-    assert not busy_plot["visible"]
+    busy_card, note = busy()
+    assert not busy_card["visible"]
     assert note["value"] == DRAWING_LABEL and note["visible"]
 
 
@@ -2478,14 +2157,16 @@ def test_an_archetypes_name_links_its_deck_example_and_a_pair_links_one_each(
 def test_every_deck_example_moves_with_the_record_on_the_next_build(
     tmp_path, snapshot_dir
 ):
-    # #430: no pick is kept between builds. The Meta share table, the archetype's
+    # #430: no pick is kept between builds. Metagame's table, the archetype's
     # head and a card's Usage table each read it from the record the app serves, so
     # a newer event where Grixis does better moves all three to that deck, and the
     # date with it. By hand: Grixis's pick is its 5th of 19 at CFWAT25, registered
     # 6 Dec 2025 (26% of the field at or above it). Add a 1st of 20 (5%) at
     # GrixisCup on 9 Jan 2026, the newest event on record, running the same list:
     # that deck is the pick everywhere. Daze is in both lists, so its Usage row
-    # follows it too.
+    # follows it too. The table is 2025's in both builds, the year with a field to
+    # table (three more archetypes are added to it), since a row links the
+    # archetype's deck whatever year is picked (#441).
     import shutil
 
     from graph7ph.app import build_app
@@ -2497,7 +2178,7 @@ def test_every_deck_example_moves_with_the_record_on_the_next_build(
     def served(name, newer):
         snap = tmp_path / name
         shutil.copytree(snapshot_dir, snap)
-        decks = json.loads((snap / "decks.json").read_text())
+        decks = _three_more_archetypes(json.loads((snap / "decks.json").read_text()))
         if newer:
             pick = next(d for d in decks if d["deckId"] == old)
             decks.append({**pick, "deckId": new, "name": f"1st {new} - Grixis - GrixisCup",
@@ -2512,8 +2193,10 @@ def test_every_deck_example_moves_with_the_record_on_the_next_build(
         return build_app(snap / "graph")
 
     def linked(demo):
-        (share,) = _share_lists(_tab_blocks(demo, "Metagame"))
-        row = next(r for r in re.findall(r"<tr>.*?</tr>", share.value, re.S)
+        table = next(fn.fn for fn in demo.fns.values()
+                     if getattr(fn.fn, "__name__", "") == "draw_landscape")
+        share = table(2025)[0]["value"]
+        row = next(r for r in re.findall(r"<tr[^>]*>.*?</tr>", share, re.S)
                    if "data-key='grixis'" in r)
         head = _archetype_page(demo, "grixis")[0]["value"]
         draw = next(fn.fn for fn in demo.fns.values()
@@ -2585,7 +2268,7 @@ def test_every_caption_on_an_archetypes_page_follows_the_caption_rule(tmp_path, 
         said = re.sub(r"<[^>]+>", "", caption)
         assert caption.count("class='figure'") <= 1, said
         assert "·" not in said and said.endswith("."), said
-    assert "t-caption" not in pages and "t-fieldstat" not in pages
+    assert "t-caption" not in pages
 
 
 def test_an_archetype_pick_says_drawing_where_its_page_will_land(tmp_path, snapshot_dir):
@@ -2639,27 +2322,13 @@ def test_both_selectors_offer_the_archetypes_that_draw_with_their_event_count(
     assert [p.choices for p in picks] == [offered] * 2
 
 
-def test_the_landscape_never_ranges_past_the_ends_of_the_score():
-    # The finish is bounded at 0 and 1, so headroom above a near-perfect year would be
-    # axis that no dot could ever occupy. 2023's best archetype finishes at 0.93, and
-    # the padding used to carry the axis to 1.09.
-    high = _landscape_figure(_landscape_cells(
-        ("storm", 30, 0.07), ("oracle", 20, 0.25), ("grixis", 10, 0.45),
-    )).layout.yaxis.range[1]
-    low = _landscape_figure(_landscape_cells(
-        ("storm", 30, 0.95), ("oracle", 20, 0.9), ("grixis", 10, 0.55),
-    )).layout.yaxis.range[0]
-
-    assert 0.93 <= high <= 1.0
-    assert 0.0 <= low <= 0.05
-
-
-def test_a_graph_with_no_archetype_still_builds_the_landscape(tmp_path, snapshot_dir):
-    # The landscape reads its year selector off the meta-share matrix, which is
-    # empty for a graph holding no Archetype node at all (a snapshot whose decks carry
-    # no engine tag builds into exactly that). It has no year to open on, so it
-    # opens on a refusal rather than taking the whole app down at construction, the way
-    # `latest_deck_year` already returns None for the list on the same series.
+def test_a_graph_with_no_archetype_still_builds_and_says_so_on_metagame(
+    tmp_path, snapshot_dir
+):
+    # Metagame reads its year selector off the meta-share matrix, which is empty
+    # for a graph holding no Archetype node at all (a snapshot whose decks carry no
+    # engine tag builds into exactly that). It has no year to open on, so its card
+    # opens on one line rather than taking the whole app down at construction.
     import gradio as gr
     import json
     import shutil
@@ -2678,10 +2347,9 @@ def test_a_graph_with_no_archetype_still_builds_the_landscape(tmp_path, snapshot
     build_graph(load_snapshot(snap), artifact)
 
     inside = _tab_blocks(build_app(artifact), "Metagame")
-    *_, landscape = [b for b in inside if isinstance(b, gr.Plot)]
-    assert landscape.value is None
-    assert [b for b in inside if isinstance(b, gr.Markdown) and b.visible and b.value
-            and "landscape" in b.value]
+    assert not _field_cards(inside)
+    assert [b.value for b in inside if isinstance(b, gr.Markdown) and b.visible
+            and "t-lede" not in (b.elem_classes or [])] == ["No archetypes to list yet."]
 
 
 # The five sample dates of a race: the tool still returns a running score at each
@@ -2953,9 +2621,10 @@ def test_nothing_on_the_leaderboard_describes_the_chart_it_no_longer_draws(
 
 
 def test_the_bracket_only_rule_is_defined_once_and_pointed_at():
-    # One quantity, one description (§14, #156). Four charts drop the events that
+    # One quantity, one description (§14, #156). Four surfaces drop the events that
     # published a top-eight bracket instead of standings, and each used to explain the
-    # rule in its own words: the landscape called them "events that published only their
+    # rule in its own words: the landscape (Metagame's table since #441) called them
+    # "events that published only their
     # top eight", the race spent a paragraph on them, and the pilot performance caption
     # said the opposite outright ("every event with a recorded finish counts here"),
     # which stopped being true when #191 dropped them from that mean too. The rule is
@@ -2965,7 +2634,7 @@ def test_the_bracket_only_rule_is_defined_once_and_pointed_at():
 
     finish = answers["faq-finish"]
     assert "top eight" in finish
-    for surface in ("landscape", "archetype timeline", "player leaderboard"):
+    for surface in ("Metagame tab", "archetype timeline", "player leaderboard"):
         assert surface in finish, surface
     # A pilot's page states no average since #412, so it is no longer one of them.
     assert "average on a pilot's page" not in finish
@@ -2983,8 +2652,8 @@ def test_the_bracket_only_rule_is_defined_once_and_pointed_at():
 def test_the_faq_says_what_each_surfaces_interval_covers_and_what_it_leaves_unsettled():
     # The three surfaces that draw a mean placementNorm all present it more honestly
     # than their captions have room to explain (#175), so the FAQ carries the method:
-    # what the bar is, why the year-to-year movement on a career is not a story, what an
-    # unsettled dot on the landscape means, and that a timeline headline is only a lead
+    # what the range is, why the year-to-year movement on a career is not a story, what an
+    # unsettled finish on Metagame's table means, and that a timeline headline is only a lead
     # when it clears chance. Asserted on the claims, not on the phrasing around them.
     answers = {eid: a for eid, _, _, a in _FAQ_ENTRIES}
 
@@ -2995,12 +2664,15 @@ def test_the_faq_says_what_each_surfaces_interval_covers_and_what_it_leaves_unse
     assert "error bar" not in pilot_page and "slump" not in pilot_page
     assert "the range that rank could sit in" in pilot_page
 
-    # The landscape's "how settled is it" half is its own sibling entry (#142), the shape
-    # `faq-race-certainty` already had, so `faq-landscape` is
-    # left to say how a dot is placed and the reading of the bars lives next door.
-    landscape = answers["faq-landscape-certainty"]
-    assert "90%" in landscape
-    assert "cross the 0.5 line" in landscape
+    # The "how settled is it" half of a mean finish is its own sibling entry (#142),
+    # the shape `faq-race-certainty` already had, so `faq-landscape` is left to say
+    # how a finish is worked out and the reading of the ranges lives next door. It
+    # says what the caption's two counts are (#441).
+    settled = answers["faq-landscape-certainty"]
+    assert "90% range" in settled
+    assert "cross the middle of the field" in settled
+    assert "how many of the listed archetypes finished above the middle" in settled
+    assert "how many of those by more than their range" in settled
 
     timeline = answers["faq-archetype-timeline"]
     assert "coin" in timeline
@@ -3105,17 +2777,70 @@ def test_the_answer_the_review_pass_found_wrong_states_what_was_measured():
     #
     # The landscape blamed its above-the-line skew on the source ("a quirk of the source,
     # which records top finishers more completely than the rest of the field"). Measured
-    # on the artifact: the drawn top 25 average 0.4405 / 0.4756 / 0.4764 / 0.4762 raw for
-    # 2023-2026 against 0.5408 / 0.5652 / 0.5812 / 0.5613 for the archetypes the cut
-    # leaves out, and the whole field sits 0.007 off the middle once `_cut_only_events` is
-    # dropped. So the skew is a property of the display cut, and the old wording told a
-    # reader to discount a real signal as a data artefact.
+    # on the artifact, then for the 25 most played it drew: they finished better than
+    # the archetypes the cut left out in every year. So the skew is a property of the
+    # display cut, and the old wording told a reader to discount a real signal as a
+    # data artefact.
+    #
+    # Measured again for the table's cut (#441), an archetype with at least 1% of the
+    # year's decks, on the 2026-12 record, over the scored decks of events that
+    # published a field, 1 = first: the decks of the listed archetypes average
+    # 0.515 / 0.525 / 0.522 / 0.525 for 2023 to 2026 against 0.443 / 0.424 / 0.453 /
+    # 0.458 for the decks of those left out, and the whole field, 6,494 scored decks,
+    # averages 0.509. A live test holds the claim to the record in hand
+    # (`test_the_listed_archetypes_finish_better_than_those_the_cut_leaves_out`).
     answers = {eid: a for eid, _, _, a in _FAQ_ENTRIES}
     corpus = " ".join(answers.values())
 
     assert "quirk of the source" not in corpus
     certainty = answers["faq-landscape-certainty"]
     assert "most-played" in certainty and "the cut leaves out" in certainty
+    assert "in every year on record" in certainty
+    assert "within about a hundredth of the middle" in certainty
+
+
+def test_the_faq_describes_metagames_table_and_no_scatter():
+    # Issue #441: Metagame is one table of the year picked, so the four entries
+    # that described the list of the latest year and the scatter under it describe
+    # the table. Asserted on the claims, not on the phrasing around them.
+    asked = {eid: q for eid, _, q, _ in _FAQ_ENTRIES}
+    answers = {eid: a for eid, _, _, a in _FAQ_ENTRIES}
+
+    # No entry is about a landscape, a dot, an axis or a hover any more.
+    for eid in answers:
+        said = asked[eid] + " " + answers[eid]
+        assert "landscape" not in said.lower(), eid
+    for eid in ("faq-meta", "faq-landscape", "faq-landscape-certainty"):
+        assert not re.search(r"\bdots?\b|\bhover|\bstrip\b|error bar|\baxis\b",
+                             answers[eid]), eid
+
+    # The share: the table is the picked year's, the change is against the year
+    # before that one, and the lit bar of the trend is the year picked.
+    share = answers["faq-meta"]
+    assert "of the decks of the year you pick" in share
+    assert "against the year before the one picked" in share
+    assert "the first year on record has none" in share
+    assert '"Share trend"' in share and "the lit one is the year picked" in share
+
+    # The finish: what the mean is, what the range is and what widens it, the
+    # three states, what "Events" counts against an archetype's own page, and that
+    # only events with full standings count.
+    finish = answers["faq-landscape"]
+    assert asked["faq-landscape"] == 'How is "Mean finish" on the Metagame tab worked out?'
+    assert "the average of its decks' finishes that year" in finish
+    assert "Only events that published full standings count" in finish
+    assert "90% of the time" in finish
+    assert "the number of separate events" in finish and "not from the number of decks" in finish
+    assert "three states" in finish
+    assert "whole range is above the middle" in finish and "\u25b2" in finish
+    assert "whole range is below it" in finish and "\u25bc" in finish
+    assert "crosses the middle, or ends exactly on it" in finish
+    assert '"Events" is the events that finish was read from' in finish
+    assert 'fewer than "Events played" on the archetype\'s page' in finish
+
+    assert (asked["faq-landscape-certainty"]
+            == "How settled is a mean finish on the Metagame tab?")
+    assert "the Metagame tab's year" in answers["faq-year"]
 
 
 def test_the_quantities_with_no_description_anywhere_got_one():
@@ -3304,7 +3029,7 @@ def test_no_corpus_figure_is_typed_into_the_faq_templates():
         "5", "200", "12", "1", "0", "0.5", "0.62", "62",  # the finish's worked example
         "24",  # the cut floor, and the "3 / 24" hover example
         "90",  # every interval is a 90% one
-        "25", "50", "75",  # the meta share cuts, and the landscape's display cut
+        "25", "50", "75",  # the meta share cuts
         "2",  # "Dan S 2", "fewer than two"
         "3",  # the hover example, "1-2-3"
         "64",  # the majors cut
@@ -3982,11 +3707,11 @@ def test_each_chart_is_headed_with_the_way_to_how_it_is_measured():
     # Issue #333: the FAQ says how each chart is worked out, a tab away from the
     # chart. Each chart's heading carries a small link to its own entry, by the id
     # the entry's box already has. The charts by their titles, each against the
-    # entry whose question is about it; the two share cards are one calculation.
+    # entry whose question is about it. Metagame's table is titled by its year, so
+    # its card names its entry itself (#441): the share's, as an archetype's Share
+    # over time does.
     charts = {
-        "Meta share": "faq-meta",
         "Share over time": "faq-meta",
-        "Metagame landscape": "faq-landscape",
         "Running count": "faq-archetype-timeline",
         "Adoption over time": "faq-adoption",
         "Finishes": "faq-pilot-page",
@@ -4005,8 +3730,10 @@ def test_each_chart_is_headed_with_the_way_to_how_it_is_measured():
         assert f"<div class='t-result-title'>{title}</div>" in heading
         assert heading.index("measured") < heading.index("class='caption'")
 
-    # A heading with no entry of its own takes no link.
+    # A heading with no entry of its own takes no link, unless it is handed one.
     assert "measured" not in _chart_heading("Colour key", "x")
+    assert "<a class='measured' href='#faq-meta'>How this is measured</a>" in (
+        _chart_heading("The field in 2026", "x", measured="faq-meta"))
 
 
 def test_the_faq_says_how_a_deck_example_is_picked():

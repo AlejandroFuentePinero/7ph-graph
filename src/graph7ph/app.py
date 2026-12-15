@@ -22,7 +22,6 @@ from pathlib import Path
 import gradio as gr
 import ladybug
 import pandas  # noqa: F401  (imported for its side effect; see below)
-import plotly.colors as pc
 import plotly.graph_objects as pgo
 
 # Imported here, unused, to warm it at import time before any request thread runs.
@@ -83,7 +82,6 @@ from graph7ph.trends import (
     RACE_RECENCY_MONTHS,
     RaceCell,
     Series,
-    SeriesCell,
     archetype_events_played,
     archetypes_with_history,
     beats_a_coin,
@@ -359,8 +357,6 @@ _IMPUTED_LEGEND = (
 # The FAQ entry that says how each chart is measured, by the chart's title, which
 # is the plot type alone (§14). What a chart's head links to (issue #333).
 _HOW_MEASURED = {
-    "Meta share": "faq-meta",
-    "Metagame landscape": "faq-landscape",
     "Share over time": "faq-meta",
     "Running count": "faq-archetype-timeline",
     "Adoption over time": "faq-adoption",
@@ -377,7 +373,8 @@ _HOW_MEASURED = {
 }
 
 
-def _chart_heading(title: str, caption: str | None = None, caption_html: str | None = None) -> str:
+def _chart_heading(title: str, caption: str | None = None, caption_html: str | None = None,
+                   measured: str | None = None) -> str:
     """A chart's title as an insight-card head in the insight-title type role (§3/§12).
 
     The trend charts' titles leave the Plotly figure (where they were font baked into
@@ -392,11 +389,14 @@ def _chart_heading(title: str, caption: str | None = None, caption_html: str | N
 
     A chart's title is followed by a small link to the FAQ entry that says how the
     chart is measured (:data:`_HOW_MEASURED`, issue #333), on the title's own line.
-    So is the standings table's, to how the leaderboard is scored (issue #417)."""
+    So is the standings table's, to how the leaderboard is scored (issue #417).
+    ``measured`` names the entry for a title that is not the same on every draw:
+    Metagame's card is titled by the year picked (issue #441)."""
     head = f"<div class='t-result-title'>{html.escape(title)}</div>"
-    if title in _HOW_MEASURED:
+    measured = measured or _HOW_MEASURED.get(title)
+    if measured:
         head = (f"<div class='titled'>{head}<a class='measured' "
-                f"href='#{_HOW_MEASURED[title]}'>How this is measured</a></div>")
+                f"href='#{measured}'>How this is measured</a></div>")
     if caption_html:
         head += caption_html
     elif caption:
@@ -1544,16 +1544,16 @@ def _pair_years_card(together: Series, cards: list[tuple[str, Series]]) -> str:
 def _archetype_tiles(
     tag: str, shares: Series, landscape: Series | None, played_at: int, year_events: int,
 ) -> list[parts.Tile]:
-    """An archetype's four tiles: its dot on the metagame landscape for the record's
-    latest year, stated in numbers (issue #332).
+    """An archetype's four tiles: its row of Metagame's table for the record's
+    latest year (issues #332, #441).
 
     Its share of that year's decks, where that ranks it among the archetypes played,
     its mean finish, and the events it was played at. ``shares`` is the
     meta-share matrix, so the share is the last point of the chart under the head.
     ``landscape`` is that year's landscape, and the finish is the archetype's cell of
-    it: the mean with the 90% interval the landscape draws as its bar, since no mean
-    is stated without one (ADR 0013). ``None`` where the year is too thin to place on
-    a landscape. A test holds them to the landscape and to the archetype's timeline.
+    it: the mean with the 90% range the table draws beside it, since no mean is
+    stated without one (ADR 0013). ``None`` where the year is too thin to table. A
+    test holds them to the table's row and to the archetype's timeline.
 
     ``played_at`` is the events a deck of it was at that year, placed or not, and
     ``year_events`` every event of the year (:func:`trends.archetype_events_played`),
@@ -2062,8 +2062,9 @@ def _provenance_html(cov: Coverage, built_iso: str | None) -> str:
 #   it on the button, which is the component certain to be on screen at the moment of
 #   the click (:func:`_draw_with_progress`).
 # - A view drawn by a pick has no button to carry it, so it speaks in the results
-#   region: through the note line the other four states already use on the Archetypes
-#   tab's landscape and timeline, and as a line of its own on Cards and Pilots, where
+#   region: through the note line the other four states already use on Metagame's
+#   table and the Archetypes tab's timeline, and as a line of its own on Cards and
+#   Pilots, where
 #   the results are hidden while their query runs.
 DRAW_LABEL = "Draw"
 DRAWING_LABEL = "Drawing…"
@@ -2167,7 +2168,9 @@ def _own_name_first(
 # surface, so each got an entry.
 # A "how settled is it" question is a sibling entry rather than a last paragraph, which
 # is why `faq-landscape-certainty` exists beside `faq-landscape` the way
-# `faq-race-certainty` already sat beside its own. And one answer was not merely thin
+# `faq-race-certainty` already sat beside its own (the two keep their ids, which
+# links point at, though the landscape they were written for is Metagame's table
+# since #441). And one answer was not merely thin
 # but wrong: the landscape blamed its own display cut on the source.
 #
 # **The answers are the app's one long-form surface, and they carry the app's one
@@ -2210,19 +2213,19 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "misleadingly high: {mean_finish_cut_only}, against {mean_finish_full} at an event "
         "that published its whole "
         "field. Everything that averages finishes leaves those events out: the "
-        "metagame landscape's vertical axis, the archetype timeline and the player "
+        "mean finish on the Metagame tab, the archetype timeline and the player "
         "leaderboard. Two charts keep them. A pilot's "
         "Finishes chart and the pilot head-to-head plot single placements rather than "
         "averages, so there is nothing "
         "to distort. Counting decks is a "
-        "different matter, and meta share, the landscape's sideways axis and card "
-        "adoption all count every deck the source shipped, brackets included, because "
+        "different matter, and meta share and card "
+        "adoption both count every deck the source shipped, brackets included, because "
         "those decks were genuinely played.\n\n"
-        "Where an average finish carries an error bar, the bar is the range that "
+        "Where an average finish carries a range, it is the range that "
         "average could reasonably be in, 90% of the time, given how few events stand "
         "behind it. Every interval in the app is a 90% one. The spread it is built "
         "from is the whole field's rather than the two or three finishes under that one "
-        "point, so a bar says how thin the evidence is, not how erratic that "
+        "average, so a range says how thin the evidence is, not how erratic that "
         "particular pilot or archetype was.",
     ),
     (
@@ -2234,8 +2237,8 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "among its decks, and a year is the coarsest, safest slice of that: it is what "
         "the charts that cut up the metagame are grouped by, rather than anything "
         "finer.\n\n"
-        "Every year axis, the list and the landscape's year selector on the "
-        "Metagame tab, the tiles on an archetype's page, and the span in the "
+        "Every year axis, the Metagame tab's year, the tiles on an archetype's "
+        "page, and the span in the "
         "footer read that one number. The newest year is still filling, so its figures "
         "move as events are added. The timelines are the exception: they take each "
         "event on its own registration date rather than in a year, to place it (one "
@@ -2244,7 +2247,7 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
     (
         "faq-meta",
         "Archetypes",
-        'How is "Meta share" calculated?',
+        "How is meta share calculated?",
         "Each deck counts once, under its main archetype. The versions of one archetype "
         "that the source names apart count as that archetype: Bus Stop Grixis and "
         "Grixis Oko decks count as Grixis. An archetype's share in a "
@@ -2252,11 +2255,13 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "kept rather than hidden: a thin share is a real sign of an archetype arriving "
         "or leaving, and a year with none is a real zero, not a gap.\n\n"
         "The Metagame tab lists the archetypes with at least "
-        f"{numfmt.share(MIN_LISTED_SHARE)} of the most recent year's decks, most played "
-        "first. The change beside a share is against the year before. The small "
-        "columns at the end of a row are that archetype's share in every year on "
-        "record, all drawn on one scale, so a column in one row can be compared with "
-        "a column in another. An archetype below the line is not listed, and its share "
+        f"{numfmt.share(MIN_LISTED_SHARE)} of the decks of the year you pick, most "
+        'played first, under "Share of decks". The change beside a share is against '
+        "the year before the one picked, so the first year on record has none. The "
+        'small columns under "Share trend" are that archetype\'s share in every year '
+        "on record, all drawn on one scale, so a column in one row can be compared "
+        "with a column in another, and the lit one is the year picked. An archetype "
+        "below the line is not listed, and its share "
         "over the years is on its own page, on the Archetypes tab.",
     ),
     (
@@ -2285,40 +2290,43 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
     (
         "faq-landscape",
         "Archetypes",
-        'How is the "Metagame landscape" built?',
-        "For the year you pick, each archetype is placed by two numbers: how far "
-        "right it sits is its share of that year's decks, and how high it sits is the "
-        "average of its finishes. The dot's size is how many separate events those "
-        "finishes came from.\n\n"
-        "The two directions count different decks, and the hover shows both. The "
-        "share counts every deck played. The height uses only events that published "
-        "full standings (see the finish question above); an archetype with none of "
-        "those still counts in the year's total but is not drawn.\n\n"
-        "Only the 25 most-played archetypes of the year are drawn, and the caption "
-        "says how many the year held in all. A name is printed beside a dot where it "
-        "fits without covering another name or another dot, the most played first. "
-        "Every dot gives its name when you point at it or tap it, and dragging "
-        "either end of the strip under the chart opens a crowd up and brings its "
-        "names back.",
+        'How is "Mean finish" on the Metagame tab worked out?',
+        "For the year you pick, an archetype's mean finish is the average of its "
+        "decks' finishes that year: 1 is first and 0 is last (see the finish question "
+        "above). Only events that published full standings count, so an archetype "
+        "with no deck at one of those reads n/a.\n\n"
+        "The range beside it is where that average could reasonably be, 90% of the "
+        "time. Its width comes from the number of separate events the finishes were "
+        "read from, not from the number of decks: many events make a narrow range "
+        "and few a wide one.\n\n"
+        "A finish is in one of three states, read off its range against the middle "
+        "of the field, 0.5. Where the whole range is above the middle, the figure is "
+        "green and marked \u25b2. Where the whole range is below it, the figure is red "
+        "and marked \u25bc. Where the range crosses the middle, or ends exactly on it, "
+        "the finish is unmarked: the record does not settle which side it is on.\n\n"
+        '"Events" is the events that finish was read from. It can be fewer than '
+        '"Events played" on the archetype\'s page, which counts every event the '
+        "archetype had a deck at, whether or not a finish was read from it.",
     ),
     (
         "faq-landscape-certainty",
         "Archetypes",
-        'How settled is the "Metagame landscape"?',
-        "Each dot carries an error bar: the 90% range its average could reasonably sit "
-        "in (see the finish question above). Most bars cross the 0.5 line, so most dots "
-        "could sit on either side of the middle. That is why "
-        "the caption gives two numbers: how many dots sit above the line, and how many "
-        "are far enough above that their whole bar clears it. A dot just above the line "
-        "could easily be there by luck.\n\n"
-        "More dots sit above the line than below, and that is a real pattern rather "
-        "than a fault in the data. The 25 most-played archetypes of a year do finish "
-        "better than the ones the cut leaves out, in every year on record. Taken across "
+        "How settled is a mean finish on the Metagame tab?",
+        "Each mean finish carries its 90% range (see the question above). Most ranges "
+        "cross the middle of the field, 0.5, so most archetypes could sit on either "
+        "side of it. That is why the caption over the table gives two numbers: how "
+        "many of the listed archetypes finished above the middle, and how many of "
+        "those by more than their range. A finish just above the middle could easily "
+        "be there by luck.\n\n"
+        "A little more than half of the listed archetypes finish above the middle, "
+        "and that is a real pattern rather than a fault in the data. Measured in "
+        "every year on record, the decks of the listed archetypes finish better than "
+        "the decks of the archetypes the cut leaves out. Taken across "
         "the whole field, once the top-eight-only events are gone, the average finish "
         "lands within about a hundredth of the middle, so nothing lopsided is left in "
-        "the source that could account for the tilt. Read it as what it is: a chart of "
-        "the year's most-played archetypes, which are also the year's better-performing "
-        "ones.",
+        "the source that could account for the tilt. Read the table as what it is: "
+        "the year's most-played archetypes, which are also the year's "
+        "better-performing ones.",
     ),
     (
         "faq-archetype-timeline",
@@ -2355,9 +2363,8 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "archetype was scored there is nothing to compare, so that event takes no "
         "step.\n\n"
         "The count spans every year in the data. The figures over it are the latest "
-        "year's alone: the ones that place the archetype on the metagame landscape. If "
-        "two archetypes were placed together at fewer than two events, the card says "
-        "so instead of drawing.",
+        "year's alone. If two archetypes were placed together at fewer than two "
+        "events, the card says so instead of drawing.",
     ),
     (
         # The paired-names figure counts the ids in both identity queues, the pairs
@@ -2806,63 +2813,13 @@ def _adoption_cards(subject: str, second: str | None) -> list[str]:
     return [subject]
 
 
-# How many archetypes the landscape draws, the display cut the tool never sees (the
-# same division of labour as `trends.most_played`: `archetype_landscape` returns the
-# year's whole field and this picks what is drawn). Twenty-five, because that is
-# 78 / 73 / 69 / 68 percent of the field for 2023 / 2024 / 2025 / 2026. Every one of
-# the 25 carried its name on the chart until #337, on the argument that labelling a
-# subset would read as arbitrary (issue #145); the names printed over each other, so
-# the page now draws the ones that fit, the most played first, and every dot keeps
-# its name on hover.
-_LANDSCAPE_TOP_N = 25
-
-# The landscape draws taller than Plotly's 450px default, because it is the one chart
-# whose furniture crowds out its own plot: 25 named dots and their intervals, over an
-# axis carrying the share range control. At 450 the control's band (44px then), the tick
-# labels and the axis title took 166 of it and left the dots 276px, 61 percent of the
-# frame, which squeezed a year's finishes (0.43 to 0.62 in 2026) into a strip with 25
-# names over it. 640 left them 492 when it was set. Measured on the running page for
-# #366, it left them 515 to 523 under that band and leaves them 535 to 543 now the
-# control is the 24px strip, whose 20px went to the plot. The same height the
-# legend-below charts take, so the cards keep one rhythm down the page rather than each
-# picking its own number.
-_LANDSCAPE_HEIGHT = 640
-
-
-def _landscape_top(series: Series, top_n: int) -> list[LandscapeCell]:
-    """The ``top_n`` archetypes of a landscape by share, strongest first.
-
-    The cut is recomputed for whichever year is drawn, so the chart follows the meta
-    rather than being pinned to one year's ranking. Ties are broken on the tag, so a
-    year always draws the same set rather than leaving it to the row order.
-
-    The cut runs over every archetype the year held and an archetype the year never
-    scored is dropped **after** it, so it leaves a gap rather than pulling a deeper
-    archetype up into the drawn set. A dot needs both axes, and such an archetype has a
-    share but no finish to place it at; promoting rank 26 in its place would quietly
-    redraw the claim the caption makes, which is a cut of the year's most-played
-    archetypes. It stays in the series either way, and so in the count of archetypes the
-    year held that the surface states. No corpus year exercises this: 2023 is the only
-    year with unscored archetypes (4 of 56, every one of them scored at a bracket alone
-    and nowhere else, ADR 0022) and none of them fall inside a top 25.
-    """
-    ranked = sorted(series.cells, key=lambda c: (-c.n, c.tag))[:top_n]
-    return [cell for cell in ranked if cell.mean_norm is not None]
-
-
 # How many contenders the standings list. A display cut the tool never sees, the same
-# division of labour as `_LANDSCAPE_TOP_N`: `player_leaderboard` returns every contender
-# and this picks what is tabled. The top and never the field, by the owner's ruling of
+# division of labour as `trends.most_played`: `player_leaderboard` returns every
+# contender and this picks what is tabled. The top and never the field, by the owner's ruling of
 # 2026-12-14: a list that reaches the foot names the last players (issue #417).
 _LEADERBOARD_ROWS = 100
 # How many pilots the leaderboard's finder holds at once.
 _FIND_LIMIT = 6
-
-
-def _rgba(hex_colour: str, alpha: float) -> str:
-    """A hex palette colour as an ``rgba()`` string at the given opacity."""
-    r, g, b = pc.hex_to_rgb(hex_colour)
-    return f"rgba({r}, {g}, {b}, {alpha})"
 
 
 # The chart chrome, drawn once from the design tokens (§2/§6) so a hardcoded grey
@@ -2873,11 +2830,6 @@ def _rgba(hex_colour: str, alpha: float) -> str:
 _GRID = theme.TOKENS["border"]
 _AXIS = theme.TOKENS["text-mute"]
 _SURFACE = theme.TOKENS["surface"]
-# The reference a reader checks a mark against (:func:`_midpoint_line`), one step up the
-# neutral ramp from the axis so it reads over the gridlines without taking a hue. It is
-# neutral on purpose and not by omission: §5-6 spends colour on entities, and the
-# palette refuses a ninth hue, so chrome that names no entity stays off the wheel.
-_REFERENCE = theme.TOKENS["text-dim"]
 # What the ▽ on a running count's step means, in its key (issue #442). Not
 # `numfmt.IMPUTED_MARK`: the asterisk means "a number this project worked out in place
 # of one the source did not record" (ADR 0016), and a bound is a different claim, an
@@ -2897,122 +2849,6 @@ def _observation_marker(colour: str) -> dict:
     caller's line, which only joins the points and asserts no trend between them.
     """
     return dict(size=12, symbol="circle", color=_SURFACE, line=dict(width=2, color=colour))
-
-
-def _interval_bars(cells: list[LandscapeCell | None], colour: str) -> dict:
-    """The cells' 90% intervals as error bars, flipped onto the score axis (#175).
-
-    The landscape draws a mean ``placementNorm`` flipped (higher is better)
-    while the cell keeps the raw finish, so the raw **low** bound, the better finish,
-    becomes the upper whisker: the arms are swapped here rather than at the call site,
-    since getting that backwards would draw a plausible picture nobody could catch by
-    eye. The arms are unequal wherever a bound clamped at a win or at last place, which
-    is why they are sent as two arrays rather than one half-width.
-
-    A cell of ``None``, or one whose mean was refused, contributes a ``None`` arm and
-    draws no bar, keeping the arrays aligned with the trace's points. Drawn in the
-    series colour at 45%, thin and with no crossbar, so the interval reads as the
-    point's own uncertainty rather than as a second series: it is wide by
-    construction, and a heavy whisker would out-shout the value it qualifies.
-    """
-    return dict(
-        type="data",
-        symmetric=False,
-        array=[None if c is None or c.mean_low is None else c.mean_norm - c.mean_low
-               for c in cells],
-        arrayminus=[None if c is None or c.mean_high is None else c.mean_high - c.mean_norm
-                    for c in cells],
-        color=_rgba(colour, 0.45),
-        thickness=1,
-        width=0,
-    )
-
-
-def _midpoint_line(fig: pgo.Figure) -> None:
-    """The 0.5 line every finish chart is read against, drawn once in the app's accent.
-
-    Three charts (the pilot career, the landscape, and the rivalry pair) ask a reader to
-    read a mark against the middle of the field, and each drew this line itself in the
-    muted axis grey at 55%. That made the quietest mark on the chart the one three
-    captions lean on: "above the 0.5 line" is the landscape's whole headline, and the
-    line naming it was fainter than the gridlines around it.
-
-    **Brighter, and deliberately not a colour.** The obvious fix, the app accent, was
-    built and rejected on the drawn charts: the rivalry pair gives its second archetype
-    the palette's slot-2 orange, so an accent line reads as a third series there, and
-    no hue escapes that, because the meta chart draws all eight slots at once. §5-6
-    settles it rather than taste: colour names entities, a line at 0.5 is no entity, and
-    the palette refuses a ninth hue outright, so the neutral is the correct instrument
-    and the lever for "more visible" is brightness. It moves up the neutral ramp from
-    the dimmest ink in the set to :data:`_REFERENCE` at 85%, which is legible against
-    the surface without competing with a series for attention.
-
-    Still dotted and still a hairline, since it is chrome: a reference a reader checks
-    a mark against, never a value in its own right.
-    """
-    fig.add_hline(
-        y=0.5, line=dict(color=_rgba(_REFERENCE, 0.85), width=1, dash="dot")
-    )
-
-
-# Plotly's own figure height, for the charts that state none.
-_PLOTLY_DEFAULT_HEIGHT = 450
-
-
-# How deep the range strip is drawn, on every chart that carries one: the landscape
-# and the three finish timelines. The maintainer picked it at the #335 prototype,
-# where a 12px strip was too easy to miss and the 44px slab the control used to be
-# was more than a control needs.
-_RANGE_STRIP_DEPTH = 24
-
-
-def _range_strip(fig: pgo.Figure) -> None:
-    """The range control under the x axis: a plain neutral strip, the same everywhere.
-
-    One control, one look (issue #366). The strip says nothing and takes no hue: its
-    handles and its place under the axis say it is a control. It was a 44px slab in
-    the app's accent with an instruction written across it, on the timelines until
-    #335 and on the landscape until #366. Its depth and its ink are stated here and
-    nowhere else, so two charts cannot drift apart again.
-
-    The depth is in pixels because a control is furniture, and furniture does not
-    scale with the data it sits under. Plotly takes `thickness` as a fraction of the
-    plot the margins leave, which fattens the strip as a chart grows (one fraction
-    drew 44px at Plotly's 450 default and 75 at the landscape's 640), so the fraction
-    is derived from this chart's own plot height. Read off the figure, which is why
-    the callers state their height and top margin before calling.
-
-    The slider's mini-axis is fixed to an off-data band (every chart carrying this plots
-    a 0-1 score, so 10-11 is empty), which parks the trace preview out of view: the
-    slider stays a plain control instead of a second copy of the data that reads as a
-    bug.
-
-    The bottom margin is left to Plotly's own autoexpand, which sizes it to the strip,
-    the tick labels and the axis title exactly. Do not reserve room by hand: a request
-    of 90px (which the landscape held until it was resized) is a floor autoexpand then
-    adds its own content to, and the 55px of empty card it left under the axis title read
-    as a broken card rather than as breathing room.
-    """
-    margin = fig.layout.margin
-    plot = (fig.layout.height or _PLOTLY_DEFAULT_HEIGHT) - margin.t - margin.b
-    fig.update_xaxes(rangeslider=dict(
-        visible=True, thickness=_RANGE_STRIP_DEPTH / plot,
-        bgcolor=_rgba(_REFERENCE, 0.14), bordercolor=_rgba(_REFERENCE, 0.6),
-        borderwidth=1, yaxis=dict(rangemode="fixed", range=[10, 11]),
-    ))
-
-
-def _confidence_size(events: int) -> float:
-    """Marker diameter growing with the events a year's mean is taken over.
-
-    A two-event mean and a twenty-event one sit on the same line and read alike;
-    sizing the ring by its event count puts the sample size the reader must weight
-    into the marker itself, not only its printed label, so a thin year draws as a
-    small dot the eye discounts on sight. Area (not diameter) tracks the count, the
-    honest mapping, so the diameter goes as the square root; clamped so the thinnest
-    year stays visible and the fattest does not swamp the plot.
-    """
-    return min(28.0, max(11.0, 8.0 + 3.2 * events ** 0.5))
 
 
 # A figure carrying its legend below the plot is taller than Plotly's 450px default by
@@ -3208,118 +3044,203 @@ def _with_example(name: str, pick: DeckExample | None) -> parts.Markup:
     return parts.Markup(f"{html.escape(name)} <span class='deck-example'>({link})</span>")
 
 
-def _share_list(
-    series: Series, pages: Pages, examples: Mapping[str, DeckExample] = _NO_EXAMPLES,
+def _field_listed(landscape: Series) -> list[LandscapeCell]:
+    """The archetypes of a year's landscape with a row on Metagame's table: each
+    one holding at least :data:`trends.MIN_LISTED_SHARE` of that year's decks, most
+    played first, archetypes on as many decks in tag order. For the latest year
+    these are :func:`trends.most_played`'s, which a test holds."""
+    return sorted((cell for cell in landscape.cells if cell.share >= MIN_LISTED_SHARE),
+                  key=lambda cell: (-cell.n, cell.tag))
+
+
+def _finish_state(cell: LandscapeCell) -> str:
+    """Which side of the middle of the field an archetype's year finished on, read
+    from the 90% range of its mean and never from the mean alone (issue #441):
+    ``above`` when the whole range is, ``below`` when the whole range is, and
+    otherwise nothing. A range that ends on the middle has not cleared it, and a
+    mean with no range settles nothing (issue #175). The landscape's numbers are
+    from the top, so its high bound is the range's worse end."""
+    if cell.mean_high is not None and cell.mean_high < 0.5:
+        return "above"
+    if cell.mean_low is not None and cell.mean_low > 0.5:
+        return "below"
+    return ""
+
+
+# The mark before a mean that is clear of the middle, so the state is not said in
+# colour alone.
+_FINISH_MARKS = {"above": "\u25b2 ", "below": "\u25bc "}
+
+
+def _field_card(
+    landscape: Series, shares: Series, pages: Pages,
+    examples: Mapping[str, DeckExample] = _NO_EXAMPLES, in_progress: bool = False,
 ) -> str:
-    """Metagame's lead card: the most played archetypes of the latest year, as a list.
+    """Metagame's one card: the field in a year, a row an archetype (issue #441).
 
-    One row per archetype (:func:`trends.most_played`): its rank by decks, its share
-    of that year's decks as a bar and a number over the count pair, the change from
-    the year before beside the share it started from (§4), and its share in every
-    year on record as a column each. Archetypes on as many decks share a rank, as
-    they do on the tile of each one's own page (:func:`_archetype_tiles`), so the
-    list never places one of several equals ahead of the others. It answers "who is
-    played" by reading a row. It was a chart of up to thirty-five dashed lines over
-    four yearly points, and the reader traced a colour to a legend to learn who led
-    (issue #334).
+    ``landscape`` is the picked year's (:func:`trends.archetype_landscape`) and
+    ``shares`` the meta-share matrix, which holds every year's share of each.
 
-    Two scales, each one for the whole list, so any two rows compare. A bar's track
-    is the leader's share, so the first row's bar fills it. A year's column is as
-    tall as the largest share any listed archetype took in any year. The latest
-    year is in the charts' blue in both, and the years before it are set back.
+    The head is the year in the title and two captions. The reading first, with
+    both of its counts, because either alone misleads (issue #175): how many of
+    the listed archetypes with a finish sit above the middle of the field, which
+    is what the eye counts, and how many do by more than their 90% range, which is
+    all the evidence carries. "None" where that is zero, the common case, since a
+    bare 0 reads as a number that went missing. Then, set back, the sample: the
+    cut as the rule it is, of how many archetypes the year held, and the season,
+    which says "so far" while ``in_progress``, for the year still filling.
 
-    A column carries its year, its share and the decks behind it on hover, and the
-    history states its shares to a reader who cannot see it. On a narrow screen the
-    count pair's column is left out and the decks fold in under the share.
+    One number a column. The rank by decks that year, where archetypes on as many
+    share a rank, as they do on the tile of each one's own page
+    (:func:`_archetype_tiles`). The name, as the way to the archetype's page. Its
+    share of the year's decks as a bar and a number, its decks, and the change from
+    the year before the picked one, as :func:`numfmt.share_change` writes it. Then
+    the share trend, a bar a year on record with the picked year's lit.
+
+    Two scales, each one for the whole table, so any two rows compare. A share's
+    track is the leader's share, so the first row's bar fills it. A year's bar is
+    as tall as the largest share any listed archetype took in any year.
+
+    Then how it did. The mean of its scored decks' finishes, flipped so 1 is first,
+    as :func:`numfmt.score` writes it; the mean as a dot and its 90% range as a bar
+    on a track from last (0) to first (1), the same track in every year; and the
+    distinct events the finishes were read from, which is what the range's width
+    is. The finish is said in three states (:func:`_finish_state`): above the
+    middle of the field, below it, or neither, in the mark before the figure and
+    the ink of the figure and its range. An archetype with no finish that year
+    reads "n/a" and draws nothing.
 
     The last column links each archetype's ``examples`` pick, its best recent deck
-    (:func:`graph7ph.query.deck_examples`, issue #430). It is left out on a narrow
-    screen: the archetype's page, one tap away through its name, carries the link.
+    (:func:`graph7ph.query.deck_examples`, issue #430), whatever year is picked.
 
-    A record of one year has no year before, so no change is stated; one with no
-    archetype deck says so where the list would be.
+    The first year on record has no year before, so no change column. On a narrow
+    screen the decks, the trend, the drawn range, the events and the deck example
+    are left out: the decks go under the share and the range, in words, under the
+    mean, and the archetype's page, one tap away through its name, carries the link.
+
+    A heading sorts the rows by its column (``theme.STANDINGS_JS``, as the
+    standings are): each cell of a sorting column carries what it sorts by in
+    ``data-v`` and each row its place in the opening order, which rows level on a
+    column keep. A change
+    sorts as written, so two rows that print alike are level.
     """
-    tags = most_played(series)
-    if not tags:
-        return _chart_heading("Meta share", caption_html=parts.caption(
-            "No archetypes to list yet."))
-    latest = latest_deck_year(series)
-    years = sorted({cell.year for cell in series.cells})
-    earlier = [year for year in years if year < latest]
+    listed = _field_listed(landscape)
+    year = landscape.cells[0].year
+    years = sorted({cell.year for cell in shares.cells})
+    earlier = [at for at in years if at < year]
     before = earlier[-1] if earlier else None
-    by_tag: dict[str, dict[int, SeriesCell]] = {tag: {} for tag in tags}
-    for cell in series.cells:
-        if cell.tag in by_tag:
-            by_tag[cell.tag][cell.year] = cell
-    leader = by_tag[tags[0]][latest].share
-    decks = [by_tag[tag][latest].n for tag in tags]
-    tallest = max(cell.share for cells in by_tag.values() for cell in cells.values())
+    tags = {cell.tag for cell in listed}
+    history = {(cell.tag, cell.year): cell for cell in shares.cells if cell.tag in tags}
+    leader = listed[0].share
+    tallest = max(cell.share for cell in history.values())
+    decks = [cell.n for cell in listed]
 
-    def history(cells: dict[int, SeriesCell]) -> parts.Markup:
-        said = ", ".join(f"{year} {numfmt.share(cells[year].share)}" for year in years)
-        columns = "".join(
-            f"<span class='share-year{' now' if year == latest else ''}' "
-            f"style='--share:{cells[year].share:.5f}' title='{year}: "
-            f"{numfmt.share(cells[year].share)}, "
-            f"{numfmt.count_of(cells[year].n, cells[year].year_total, 'decks')}'></span>"
-            for year in years
-        )
-        return parts.Markup(
-            f"<span class='share-history' role='img' aria-label='{said}'>{columns}</span>"
-        )
+    cell = _sorted_cell
 
-    def row(tag: str) -> list[str]:
-        cells = by_tag[tag]
-        now = cells[latest]
-        change = [] if before is None else [parts.Markup(
-            f"{numfmt.share_change(now.share, cells[before].share)}"
-            f"<span class='share-from'>from {numfmt.share(cells[before].share)}</span>"
-        )]
-        return [
-            str(1 + sum(n > now.n for n in decks)),
-            pages.link("archetype", tag, now.archetype),
-            parts.Markup(
-                f"<span class='share-track' aria-hidden='true' "
-                f"style='--share:{now.share:.5f}'><span class='share-bar'></span></span>"
-                f"<span class='share-now'>{numfmt.share(now.share)}</span>"
-                f"<span class='sub'>{_counted(now.n, 'deck')}</span>"
-            ),
-            numfmt.count_of(now.n, now.year_total),
-            *change,
-            history(cells),
-            _deck_example(examples.get(tag)),
-        ]
+    def drawn(shown: str, classes: str) -> str:
+        """A cell of a column no heading sorts."""
+        return f"<td class={classes!r}>{shown}</td>"
 
-    # The two ends of the history, named over it. The century is left out on a
-    # narrow screen, where the two years did not fit side by side over four columns.
-    ends = "".join(
-        f"<span><span class='century'>{str(year)[:2]}</span>{str(year)[2:]}</span>"
-        for year in (years[0], years[-1])
-    )
-    table = parts.table(
-        [
-            parts.Column("#", numeric=True, quiet=True),
-            parts.Column("Archetype"),
-            parts.Column(f"Share of {latest} decks", numeric=True),
-            parts.Column("Decks", numeric=True, quiet=True, wide_only=True),
-            *([] if before is None
-              else [parts.Column(f"Change from {before}", numeric=True)]),
-            parts.Column(parts.Markup(f"<span class='share-years'>{ends}</span>"),
-                         numeric=True),
-            parts.Column("Deck example", wide_only=True),
-        ],
-        [row(tag) for tag in tags],
-    )
-    caption = parts.caption(
-        f"The {{}} archetypes with at least {numfmt.share(MIN_LISTED_SHARE)} of "
-        f"{latest}'s decks, most played first.",
-        str(len(tags)),
-    )
+    def heading(label: str, kind: str | None = None, classes: str = "",
+                first: str = "high", sorted_now: bool = False) -> str:
+        names = f" class={classes!r}" if classes else ""
+        if kind is None:
+            return f"<th{names}>{label}</th>"
+        return (f"<th{names} data-sort='{kind}' data-first='{first}'"
+                f"{' aria-sort=' + repr('descending') if sorted_now else ''}>"
+                f"<button type='button'>{label}</button></th>")
+
+    def trend(tag: str) -> str:
+        said = ", ".join(f"{at} {numfmt.share(history[tag, at].share)}" for at in years)
+        bars = "".join(
+            f"<span class='share-year{' now' if at == year else ''}' "
+            f"style='--share:{history[tag, at].share:.5f}' title='{at}: "
+            f"{numfmt.share(history[tag, at].share)}, "
+            f"{numfmt.count_of(history[tag, at].n, history[tag, at].year_total, 'decks')}'>"
+            "</span>" for at in years)
+        return f"<span class='share-history' role='img' aria-label='{said}'>{bars}</span>"
+
+    def finish(one: LandscapeCell) -> str:
+        if one.mean_norm is None:
+            return cell(-1, "n/a", "num quiet") + drawn("", "range wide-only")
+        state, score = _finish_state(one), 1 - one.mean_norm
+        states = f" {state}" if state else ""
+        mean = numfmt.score(score, sense=False)
+        said, between, bar = f"Mean finish {mean}", "", ""
+        if one.mean_low is not None:
+            # Flipped, as the mean is: the raw high bound is the worse end.
+            low, high = 1 - one.mean_high, 1 - one.mean_low
+            between = f"{low:.2f} to {high:.2f}"
+            said += f", 90% range {between}"
+            bar = f"<i style='--lo:{low:.4f};--hi:{high:.4f}'></i>"
+        return (
+            cell(repr(score),
+                 f"<span class='finish{states}'>{_FINISH_MARKS.get(state, '')}{mean}</span>"
+                 f"<span class='sub'>{between}</span>", "num")
+            + drawn(f"<span class='finish-range{states}' role='img' "
+                    f"aria-label='{said}' title='{said}'>{bar}"
+                    f"<b style='--at:{score:.4f}'></b></span>", "range wide-only"))
+
+    def row(at: int, one: LandscapeCell) -> str:
+        rank = 1 + sum(n > one.n for n in decks)
+        change = ""
+        if before is not None:
+            was = history[one.tag, before].share
+            change = cell(numfmt.percent(one.share) - numfmt.percent(was),
+                          numfmt.share_change(one.share, was), "num")
+        return (
+            f"<tr data-at='{at}'>"
+            + cell(rank, str(rank), "num quiet")
+            + cell(one.archetype.casefold(),
+                   pages.link("archetype", one.tag, one.archetype))
+            + cell(one.n,
+                   "<span class='share-track' aria-hidden='true' "
+                   f"style='--share:{one.share:.5f}'><span class='share-bar'></span></span>"
+                   f"<span class='share-now'>{numfmt.share(one.share)}</span>"
+                   f"<span class='sub'>{_counted(one.n, 'deck')}</span>", "num")
+            + cell(one.n, f"{one.n:,}", "num quiet wide-only")
+            + change
+            + drawn(trend(one.tag), "trend wide-only")
+            + finish(one)
+            + cell(one.events, f"{one.events:,}", "num wide-only")
+            + drawn(_deck_example(examples.get(one.tag)), "wide-only")
+            + "</tr>")
+
+    head = (
+        "<tr>"
+        + heading("#", "num", "num quiet", first="low")
+        + heading("Archetype", "text", first="low")
+        + heading("Share of decks", "num", "num", sorted_now=True)
+        + heading("Decks", "num", "num quiet wide-only")
+        + (heading(f"Change from {before}", "num", "num") if before is not None else "")
+        + heading(f"Share trend <span class='sense'>{years[0]} to {years[-1]}</span>",
+                  classes="trend wide-only")
+        + heading("Mean finish <span class='sense'>1 = first</span>", "num", "num")
+        # The range's name over the middle of its track, between the track's ends.
+        + heading("<span class='range-ends'><span>last</span><span>90% range</span>"
+                  "<span>first</span></span>", classes="range wide-only")
+        + heading("Events", "num", "num wide-only")
+        + heading("Deck example", classes="wide-only")
+        + "</tr>")
+    scored = [one for one in listed if one.mean_norm is not None]
+    above = sum(one.mean_norm < 0.5 for one in scored)
+    clear = sum(_finish_state(one) == "above" for one in scored)
+    season = landscape.cells[0]
+    reading = parts.caption(
+        f"{above} of the {len(scored)} most played archetypes finished above the "
+        "middle of the field, {} by more than their 90% range.",
+        str(clear) if clear else "none")
+    sample = parts.caption(
+        f"The archetypes with at least {numfmt.share(MIN_LISTED_SHARE)} of the year's "
+        f"decks, of {len(landscape.cells):,} played. "
+        f"{year}{' so far' if in_progress else ''}: {season.year_events:,} events, "
+        f"{season.year_total:,} decks.")
     return (
-        f"{_chart_heading('Meta share', caption_html=caption)}"
-        f"<div class='share-list' style='--leader:{leader:.5f};--tallest:{tallest:.5f}'>"
-        f"{table}</div>"
-    )
+        _chart_heading(f"The field in {year}", caption_html=reading + sample,
+                       measured="faq-meta")
+        + f"<div class='field' style='--leader:{leader:.5f};--tallest:{tallest:.5f}'>"
+        f"<table class='data-table'><thead>{head}</thead><tbody>"
+        f"{''.join(row(at, one) for at, one in enumerate(listed))}</tbody></table></div>")
 
 
 def _adoption_figure(cards: list[tuple[str, Series]]) -> pgo.Figure:
@@ -3567,9 +3488,9 @@ def _standings_head(ranked: int, rows: int, pilots: int) -> str:
     table lists at most, and ``pilots`` every pilot on record.
 
     The first caption is how much of the board the table holds, stated as the rule
-    it applied, the two readings :func:`_landscape_caption` keeps apart: a field
-    larger than the cap is its top, and a field smaller than the cap was never cut
-    and must not claim a ranking it did not apply. Then what the drawing in the
+    it applied, in one of two readings kept apart: a field larger than the cap is
+    its top, and a field smaller than the cap was never cut and must not claim a
+    ranking it did not apply. Then what the drawing in the
     fourth column is, and the reading ADR 0017 asks for.
 
     The second, set back, is who is ranked at all, what a major event is, and how
@@ -3587,219 +3508,6 @@ def _standings_head(ranked: int, rows: int, pilots: int) -> str:
         f"{MAJOR_FIELD_SIZE} and published its standings. {pilots - ranked:,} other "
         "pilots are not ranked yet.")
     return _chart_heading("Standings", caption_html=listed + who)
-
-
-def _landscape_caption(
-    series: Series, drawn: list[LandscapeCell], top_n: int, in_progress: bool
-) -> str:
-    """The landscape's caption: one claim about the 0.5 line, then the sample (§14).
-
-    The reading first with its number in the accent, the sample quiet behind it, the
-    field-standing form. The line leads,
-    because "above 0.5" is only a reading if the reader is told what it means (above it,
-    an archetype beat the middle of the field) and because more dots sit above it than
-    below, so the count is stated rather than left to be noticed. Counted on the drawn
-    dots, not asserted.
-
-    That skew is a property of the drawn set, not of the source, and the FAQ said the
-    opposite until #142 measured it: the top 25 by play average 0.4405 / 0.4756 / 0.4764
-    / 0.4762 raw for 2023-2026 against 0.5408 / 0.5652 / 0.5812 / 0.5613 for the
-    archetypes the cut leaves out, while the whole field sits 0.007 off the middle once
-    ``_cut_only_events`` is dropped. The most-played archetypes really do finish better
-    than the fringe, so the residual incompleteness is an order of magnitude too small
-    to be the cause and the old wording told a reader to discount a real signal.
-
-    **Two counts, because either alone misleads (issue #175).** The dots are means of a
-    handful of decks, so counting the ones that merely sit above the line sells a
-    reading the evidence does not carry: 14 to 19 of 25 land above it in each corpus
-    year, but only 0 to 2 have an interval that clears it. Reporting only the settled
-    count was tried first and was worse, for a reason that shows up only on the drawn
-    chart: a reader looking at nineteen dots above the line was told "0 of 25", which is
-    2026 today, and the caption lost an argument with the picture it was captioning. So
-    the plain count
-    leads, agreeing with what the eye does, and the settled count follows in the same
-    breath as the qualifier it always was. The bars beside the dots are what makes the
-    second number checkable, and explaining what a bar *is* is now ``faq-finish``'s job,
-    with the reading of the two counts in ``faq-landscape-certainty``, rather than a
-    third clause here (§14, issue #156).
-
-    The tail is the sample, one clause: the cut and the season, the two things that
-    decide what a reader may generalise from. The cut is stated as the rule it is
-    (``top_n`` of the field), not as the number of dots that survived it, so it stays
-    true of a year where an unscored archetype leaves a gap, and a year small enough
-    that nothing was cut says so rather than claiming a ranking it never applied. The
-    season says "so far" while the latest year is still filling (the corpus ends
-    mid-year), so a partial year is never silently compared against a full one. All
-    app-built numerics and no user free text, so it is returned as trusted markup for
-    :func:`_chart_heading`'s ``caption_html``.
-    """
-    year = series.cells[0]
-    # The flip is the chart's, so above the line reads as a raw norm below 0.5. Settled
-    # is the stronger claim: an interval whose worse end is still better than the middle
-    # of the field. A dot with no interval (a slice too thin to fit a spread over)
-    # settles nothing, so it is counted as above but never as settled (#175).
-    above = sum(1 for cell in drawn if cell.mean_norm < 0.5)
-    settled = sum(
-        1 for cell in drawn if cell.mean_high is not None and cell.mean_high < 0.5
-    )
-    field = len(series.cells)
-    cut = (f"top {top_n} of {field} archetypes by share" if field > top_n
-           else f"all {field} archetypes the year held")
-    season = f"{year.year_events:,} events, {year.year_total:,} decks"
-    season = (
-        f"{year.year} so far: {season}" if in_progress
-        else f"{year.year}: {season}"
-    )
-    return (
-        f"<div class='t-fieldstat'><span class='pct'>{above} of {len(drawn)}</span> "
-        "beat the middle of the field, the 0.5 line, and "
-        # "none" rather than a bare "0", which is the common case here and reads as a
-        # dropped number rather than as the answer it is.
-        f"<span class='pct'>{settled or 'none'}</span> by more than their error bar"
-        f"<span class='sample'> · {cut}, {season}</span></div>"
-    )
-
-
-# The page script that decides which of the landscape's names are drawn and fills the
-# last field of each dot's hover (:func:`_landscape_figure`, issue #337), for the card
-# the app draws the landscape in. The words are the hover's, so they are kept beside
-# the rest of that line: a dot standing in for Grixis ends "· also on this spot: Grixis".
-_LANDSCAPE_NAMES_JS = theme.chart_names_js("landscape-result", " · also on this spot: ")
-
-
-def _landscape_figure(cells: list[LandscapeCell]) -> pgo.Figure:
-    """One year's metagame as a scatter: meta share against mean finish.
-
-    One dot per archetype, and the quadrants are the point: popular and winning, niche
-    and winning, popular and losing. A ranked table cannot show that trade-off, which
-    is why this is a scatter and not a leaderboard. The x axis is the archetype's share
-    of the year's decks, linear (at 25 dots the share range is only 6 to 11x and steps
-    down smoothly, so a log axis crowds the left in two of the four corpus years and
-    helps in one, while linear keeps the axis truthful and needs no caveat). The y axis
-    is the finish inverted to a higher-is-better score, the same scale and the same 0.5
-    reference the other finish charts use, so they read alike while the tool keeps the raw
-    ``placementNorm`` (0 a win) the agent reads.
-
-    Every dot is sent with its archetype name, and the page decides which are drawn
-    (:func:`theme.chart_names_js`, issue #337). Plotly has no collision avoidance, and
-    a real year is past any rule that only moves names about: 2026 puts twenty of its
-    twenty-five drawn archetypes between 1% and 3% of share, and the names printed
-    over each other at every width. Which of them fit is a matter of pixels (how wide
-    a name is set, where its dot lands at this width), so it is settled in the
-    browser, which knows both: the most played archetypes keep their names, and a
-    name that would land on another name, on another archetype's dot or outside the
-    plot is left to the hover, which every dot has. Each name is sent to the right of
-    its dot, where the page starts from; it moves a name to the left, above or below
-    where the right is not free (#382). Until #337 the sides alternated along the
-    share axis (``_label_sides``), which kept neighbours apart and no more, and with
-    the page placing the names it kept none the page does not keep without it.
-
-    The hover is what makes leaving a name out safe, so it has to reach every dot,
-    and Plotly's answers for one dot at a time: where two overlap, the smaller. In
-    2024 Grixis and Boros Moonshine are 1px apart and the pointer finds Boros
-    Moonshine on all of Grixis but a rim half a pixel wide. So each dot's hover ends
-    in a field the page fills: the archetypes whose dots this one answers the
-    pointer for. It is sent empty.
-
-    The share axis is a control as well: this chart takes :func:`_range_strip`, and
-    a reader who pulls the crowded end open is given the names the room now allows. The ring's
-    size carries the archetype's distinct events, not its decks: within a year share is
-    monotone in decks, so sizing by decks would say the same thing the x axis already
-    does, while the events are the independent trials the finish rests on. One colour
-    throughout, the palette's first slot: the dots are one series (archetypes), so hue
-    would encode nothing (§5 tops out at eight hues, and this draws 25).
-    """
-    scores = [1 - cell.mean_norm for cell in cells]
-    colour = palette.CATEGORICAL[0]
-    fig = pgo.Figure()
-    fig.add_trace(pgo.Scatter(
-        x=[cell.share for cell in cells],
-        y=scores,
-        mode="markers+text",
-        text=[cell.archetype for cell in cells],
-        textposition="middle right",
-        textfont=dict(color=_AXIS, size=11),
-        marker={**_observation_marker(colour),
-                "size": [_confidence_size(cell.events) for cell in cells]},
-        # Each dot's own 90% interval (#175). Uncapped: 25 dots and their names
-        # already fill this frame, and a crossbar on each would read as a grid.
-        error_y=_interval_bars(cells, colour),
-        customdata=[
-            [cell.archetype, numfmt.share(cell.share),
-             numfmt.count_of(cell.n, cell.year_total, "decks"),
-             # The axis below already carries the sense (:data:`_SCORE_DIRECTION`), and
-             # a "(1 = 1st)" inside a named half would read as part of the label.
-             # The last field is the page's (see the docstring), empty as sent.
-             numfmt.score(score, sense=False), cell.scored, cell.events, ""]
-            for cell, score in zip(cells, scores)
-        ],
-        # Let a dot at the edge of the field draw over the axis rather than being
-        # clipped out of the plot.
-        cliponaxis=False,
-        # Named halves, because the dot's two axes are taken over different decks (ADR
-        # 0022): every deck of the archetype places it horizontally, and only the ones
-        # played at an event that published a field place it vertically. Each count sits
-        # inside the half it belongs to, so "238 / 2,095 decks" and "224 scored" cannot
-        # read as one number stated twice, or as a rounding error between them.
-        hovertemplate=(
-            "%{customdata[0]} · share %{customdata[1]} (%{customdata[2]}) · "
-            "finish %{customdata[3]} (%{customdata[4]} scored at "
-            "%{customdata[5]} events)%{customdata[6]}<extra></extra>"
-        ),
-        showlegend=False,
-    ))
-    _style_trend_chart(fig, f"Mean finish ({_SCORE_DIRECTION})")
-    # A linear share axis overriding the shared styler's category-Year axis, from zero
-    # (a share reads against its whole, so the origin is not optional) and in the one
-    # share format the meta chart's axis carries.
-    fig.update_xaxes(
-        title="Share of the year's decks", type="linear", categoryorder=None,
-        tickformat=numfmt.SHARE_TICKFORMAT, rangemode="tozero",
-    )
-    # The one chart that states its own height (:data:`_LANDSCAPE_HEIGHT`), and it does
-    # so before the strip, whose depth is a share of the plot's own height.
-    fig.update_layout(height=_LANDSCAPE_HEIGHT)
-    # The names crowd the low-share end and most of them are not drawn there, so the
-    # reader gets the axis: the strip under it opens that end up.
-    _range_strip(fig)
-    # The 0-1 score, but ranged to the dots rather than pinned to the full scale:
-    # a year's finishes span as little as 0.43 to 0.62, which
-    # a 0-to-1 axis would squash into a fifth of the height with 25 labels on top of
-    # each other. The range always covers 0.5, so the reference line the caption
-    # explains cannot autorange out of frame, and the headroom above is double, since
-    # each dot's name is drawn over it.
-    # Clamped to the ends of the score, since it is bounded: 2023's best archetype
-    # finishes at 0.93, and unclamped headroom carried the axis to 1.09, which is axis
-    # no dot could ever occupy. A dot at the very top draws over the edge instead
-    # (`cliponaxis` above), rather than the axis growing to hold it.
-    # Ranged over the whiskers and not only the dots (#175): an interval drawn past the
-    # top of the frame would show a narrower claim than the dot actually carries, which
-    # is the overclaim this ticket removes, inverted. Both bounds are already clamped to
-    # the ends of the score, so this can only widen the frame as far as the scale goes.
-    #
-    # It is paid for in exactly the currency the paragraph above spends: the dots'
-    # own span drops from 62-79% of the frame to 28-56% across the corpus years, 2026
-    # being the worst, because the frame is set by the widest whisker on the chart and
-    # that whisker belongs to the least-evidenced dot (a one-event archetype carries a
-    # half-width near 0.48). So the squashing this range was written to avoid is partly
-    # reintroduced here, knowingly, and the labels sit closer together for it. The
-    # trade is taken because a clipped interval misstates the evidence while a crowded
-    # one only reads worse, and because the strip under the share axis gives the reader a way
-    # out of the crowding that no axis rule can give them out of a wrong bar.
-    bounds = [b for cell in cells for b in (cell.mean_low, cell.mean_high)
-              if b is not None]
-    edges = [*scores, *(1 - b for b in bounds), 0.5]
-    low, high = min(edges), max(edges)
-    pad = 0.02 + (high - low) * 0.1
-    fig.update_yaxes(
-        tickformat=numfmt.SCORE_TICKFORMAT, autorange=False,
-        range=[max(0.0, low - pad), min(1.0, high + pad * 2)],
-    )
-    # The reference line at 0.5: above it an archetype beat the middle of the field.
-    # Unlabelled, as on the pilot charts; the caption above the plot says what crossing
-    # it means, and this chart's headline is a count of dots against it.
-    _midpoint_line(fig)
-    return fig
 
 
 def _archetype_timeline_caption(name_a: str, name_b: str | None, series: Series) -> str:
@@ -3937,7 +3645,7 @@ def build_app(artifact: Path) -> gr.Blocks:
 
     # That year's landscape, read once: an archetype's page states its cell of it in
     # tiles (#332). None for a graph with no archetype deck, and for a year too thin
-    # to place on a landscape, where there is no finish to state.
+    # to table, where there is no finish to state.
     try:
         latest_landscape = (run_series(catalogue, ArchetypeLandscape(latest_year))
                             if latest_year else None)
@@ -3948,25 +3656,24 @@ def build_app(artifact: Path) -> gr.Blocks:
     # head states them side by side (#340).
     events_played, year_events = (archetype_events_played(catalogue, latest_year)
                                   if latest_year else ({}, 0))
-    # Each archetype's best recent deck, which the Meta share table and an
+    # Each archetype's best recent deck, which Metagame's table and an
     # archetype's page link (#430). The same for every visitor, so read once here.
     best_decks = deck_examples(catalogue)
 
-    # Every year the graph holds, newest first: the landscape's year selector's
+    # Every year the graph holds, newest first: Metagame's year selector's
     # choices and its default. Read off the meta-share matrix already in hand, which is
     # rectangular over every year with decks, so the selector costs no query of its own.
     # Empty only for a graph with no archetype at all, which still has to build (a
     # deckless artifact and one whose decks carry no engine tag both build today), so
-    # the default year is optional the way `latest_deck_year` is for the list.
+    # the default year is optional the way `latest_deck_year` is.
     corpus_years = sorted({c.year for c in trend_series.cells}, reverse=True)
     latest_landscape_year = corpus_years[0] if corpus_years else None
 
-    def _landscape_view(year: int):
-        # The landscape's heading, figure, and refusal note for one year, as plain
-        # values rather than `gr.update`s, so the card can be drawn at build time
-        # from the same code path the year selector re-draws through (a Plotly
-        # aggregate needs no Draw button). Exactly one of the figure and the note is
-        # ever set.
+    def _field_view(year: int) -> tuple[str | None, str | None]:
+        # Metagame's card for one year: its table, or the one line that stands in
+        # for it, as plain values rather than `gr.update`s, so the card can be drawn
+        # at build time from the same code path the year selector re-draws through.
+        # Exactly one of the two is ever set.
         try:
             series = run_series(ladybug.Connection(db), ArchetypeLandscape(year))
         except NotEnoughHistory as e:
@@ -3975,50 +3682,40 @@ def build_app(artifact: Path) -> gr.Blocks:
             # differently from a year with none.
             had = ("no archetype" if not e.found
                    else f"only {e.found} archetype" + ("" if e.found == 1 else "s"))
-            return None, None, f"{year} has {had} with a finish to place on a landscape."
-        drawn = _landscape_top(series, _LANDSCAPE_TOP_N)
-        return (
-            _chart_heading(
-                "Metagame landscape",
-                # The corpus's latest year is the year still filling: a snapshot cannot
-                # hold decks from after it was taken, so its newest year is partial
-                # unless the snapshot happened to land on a 31 December. Read off the
-                # data rather than a calendar, so it follows the graph forward.
-                caption_html=_landscape_caption(
-                    series, drawn, _LANDSCAPE_TOP_N,
-                    in_progress=year == latest_landscape_year,
-                ),
-            ),
-            _landscape_figure(drawn),
-            None,
-        )
+            return None, f"{year} has {had} with a finish to list."
+        # The corpus's latest year is the year still filling: a snapshot cannot hold
+        # decks from after it was taken, so its newest year is partial unless the
+        # snapshot happened to land on a 31 December. Read off the data rather than
+        # a calendar, so it follows the graph forward.
+        return _field_card(series, trend_series, pages, best_decks,
+                           in_progress=year == latest_landscape_year), None
 
     def landscape_drawing():
-        """The landscape card as the running line while its query runs (§8).
+        """Metagame's card as the running line while its query runs (§8).
 
-        The year dropdown has no Draw button to carry the running state, so it speaks
-        here, in the note line the tab's refusals already use. The old figure is taken
-        down rather than left sitting under a spinner: a stale plot beside a new year in
+        The year control has no Draw button to carry the running state, so it speaks
+        here, in the note line the card's refusal already uses. The old table is taken
+        down rather than left sitting under a spinner: a stale one beside a new year in
         the control reads as the answer to the new year, which is the very thing #114's
         running state exists to prevent.
         """
         return (
-            gr.update(visible=False),                               # heading
-            gr.update(visible=False),                               # plot
+            gr.update(visible=False),                               # table
             gr.update(value=DRAWING_LABEL, visible=True),           # note
         )
 
     def draw_landscape(year):
-        heading, fig, note = _landscape_view(int(year))
+        # Named for the year's landscape it reads, which the usage record counts
+        # draws by; what it draws has been the table since #441.
+        table, note = _field_view(int(year))
         return (
-            gr.update(value=heading, visible=heading is not None),
-            gr.update(value=fig, visible=fig is not None),
+            gr.update(value=table, visible=table is not None),
             gr.update(value=note, visible=note is not None),
         )
 
     # The Archetypes picker's catalogue, offering every archetype that can draw a
     # finishes line (137 of 143 today) with its count in the label: the page is the
-    # escape hatch for everything the landscape's top 25 hides, so the offer is
+    # escape hatch for everything Metagame's table leaves out, so the offer is
     # filtered by drawability alone. `_distinguish` still runs over the finished
     # labels, since two archetypes can share a display name and would then share a
     # label even with the count on it.
@@ -4429,8 +4126,8 @@ def build_app(artifact: Path) -> gr.Blocks:
         # The race sits after Pilots and asks the question that tab cannot: not how one
         # pilot did, but who the leading pilots are (#135). It is field-wide, so it
         # takes the Metagame tab's shape rather than the Pilots one: no subject picker
-        # and no Draw. Everything on it is fixed at build time, so unlike the landscape
-        # it needs no callbacks at all.
+        # and no Draw. Everything on it is fixed at build time, so unlike Metagame's
+        # table it needs no callbacks at all.
         with gr.Tab("Player leaderboard"):
             # Held inside the 62ch reading measure (`theme.MEASURE_CH`) so it sits on
             # one row: the measure is repo-wide.
@@ -4474,26 +4171,18 @@ def build_app(artifact: Path) -> gr.Blocks:
             with gr.Group(elem_classes="insight-card", visible=race_note is not None):
                 gr.Markdown(value=race_note)
 
-        # Metagame is the whole field (#332): who is played, then the metagame
-        # landscape. It was "Meta" and held the share chart alone, with the landscape
-        # on Archetypes (#145: who is played, against who wins); the two tabs are cut
-        # by level now, the field here and one archetype there. No subject entity and
-        # no view picker, and both cards are drawn at build time, so the tab opens
-        # on a drawn answer.
+        # Metagame is the whole field (#332): what is played and what wins, as one
+        # table of the year picked (#441). It was a list of the latest year's shares
+        # over a scatter of share against finish, and before #332 "Meta", with the
+        # scatter on Archetypes; the two tabs are cut by level, the field here and
+        # one archetype there. No subject entity and no view picker, and the card is
+        # drawn at build time, so the tab opens on a drawn answer.
         with gr.Tab("Metagame"):
             gr.Markdown(
                 "What the field plays, how that has moved, and what wins.",
                 elem_classes="t-lede",
             )
-            # Who is played, as a list (#334). It was a chart of dashed lines under a
-            # cut control and a focus picker; a list is read without either, so the
-            # tab's one control is the landscape's year.
-            with gr.Group(elem_classes="insight-card"):
-                gr.HTML(value=_share_list(trend_series, pages, best_decks), padding=False)
-
-            # The year governs the landscape alone, so it sits beside it (#332): in a
-            # panel of its own directly over the landscape's card, under the list it
-            # has no say in.
+            # The year is the tab's one control, over the card it governs whole.
             with gr.Group(elem_classes="control-panel"):
                 landscape_year = gr.Radio(
                     choices=[(str(y), y) for y in corpus_years],
@@ -4501,29 +4190,31 @@ def build_app(artifact: Path) -> gr.Blocks:
                 )
             # A graph with no archetype at all has no year to open on, so the card shows
             # the same shape of refusal a thin year does rather than failing to build.
-            _ls_heading, _ls_fig, _ls_note = (
-                _landscape_view(latest_landscape_year) if latest_landscape_year
-                else (None, None, "No archetypes to place on a landscape yet.")
+            _field_table, _field_note = (
+                _field_view(latest_landscape_year) if latest_landscape_year
+                else (None, "No archetypes to list yet.")
             )
-            with gr.Group(elem_classes="insight-card", elem_id="landscape-result"):
-                landscape_heading = gr.HTML(
-                    value=_ls_heading, visible=_ls_heading is not None, padding=False,
+            with gr.Group(elem_classes=["insight-card", "field-card"],
+                          elem_id="field-result"):
+                # A heading sorts its column in the page, as the standings' do.
+                field_table = gr.HTML(
+                    value=_field_table, visible=_field_table is not None, padding=False,
+                    js_on_load=theme.STANDINGS_JS,
                 )
-                landscape_note = gr.Markdown(
-                    value=_ls_note, visible=_ls_note is not None,
+                field_note = gr.Markdown(
+                    value=_field_note, visible=_field_note is not None,
                 )
-                landscape_plot = gr.Plot(value=_ls_fig, visible=_ls_fig is not None)
 
             # The year's query shows the running state first and then fills (§8).
             # Chained with `.then`, which unlike `.success` runs whether the query
             # returned or raised, so a refusal cannot leave the card stuck reading
             # "Drawing…".
-            landscape_outputs = [landscape_heading, landscape_plot, landscape_note]
+            field_outputs = [field_table, field_note]
             landscape_year.change(
-                landscape_drawing, outputs=landscape_outputs,
+                landscape_drawing, outputs=field_outputs,
             ).then(
-                draw_landscape, inputs=landscape_year, outputs=landscape_outputs,
-            ).then(fn=None, js=theme.into_view_js("landscape-result"))
+                draw_landscape, inputs=landscape_year, outputs=field_outputs,
+            ).then(fn=None, js=theme.into_view_js("field-result"))
 
         # Archetypes is one archetype's page (#332), working like Cards and Pilots:
         # pick one and its head, its share over time and its finishes over time draw,
@@ -4887,7 +4578,6 @@ def build_app(artifact: Path) -> gr.Blocks:
         gr.HTML(_provenance_html(cov, built), padding=False)
 
         demo.load(fn=None, js=theme.placeholders_js(placeholders))
-        demo.load(fn=None, js=_LANDSCAPE_NAMES_JS)
 
         # The one block that answers a click on a link to another tab (#333): a
         # name, or a link to an FAQ entry. Hidden, and in the page all the same,

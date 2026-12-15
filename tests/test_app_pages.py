@@ -7,7 +7,9 @@ own files, and on the real record to a second, independent reading.
 """
 
 import html
+import math
 import re
+import statistics
 from collections import Counter
 from datetime import date, datetime, timedelta
 from itertools import combinations
@@ -25,9 +27,8 @@ from graph7ph.app import (
     _coin_range,
     _archetype_pair_tiles,
     _example_archetypes,
+    _field_card,
     _archetype_tiles,
-    _landscape_figure,
-    _landscape_top,
     _leaderboard_box,
     _card_tiles,
     _finishes_card,
@@ -40,7 +41,6 @@ from graph7ph.app import (
     _running_count,
     _running_count_card,
     _shared_events,
-    _share_list,
     _specialisation_card,
     _trend_figure,
     _usage_card,
@@ -2725,25 +2725,26 @@ def test_the_running_counts_band_agrees_with_the_headlines_hedge_on_the_real_rec
     assert graded["alone"] >= 90 and graded["pairs"] >= 700 and graded["level"] > 0, graded
 
 
-def test_every_archetypes_tiles_agree_with_the_landscape_and_its_timeline(live_graph):
-    # AC (#332): each tile agrees with the landscape and the timeline for the same
-    # archetype and year. Three readings of the record's latest year, each by a query
-    # of its own, for every archetype the picker offers. The tiles state the
-    # landscape's cell. The timeline is the second reading of the finish: that
+def test_every_archetypes_tiles_agree_with_metagames_table_and_its_timeline(live_graph):
+    # AC (#332, #441): each tile agrees with Metagame's table and the timeline for
+    # the same archetype and year. Three readings of the record's latest year, each
+    # by a query of its own, for every archetype the picker offers. The tiles state
+    # the landscape's cell. The timeline is the second reading of the finish: that
     # year's points, the events counted and the mean weighted by the decks each
-    # rests on. And where the landscape draws the archetype's dot, the tiles are the
-    # strings its hover prints and the ends of the bar it draws.
+    # rests on. And where the table lists the archetype, the tiles are what its
+    # row states: the rank, the share and its decks, the mean and both ends of its
+    # range, and the row's events are the timeline's points.
     shares = meta_share_over_time(live_graph)
     year = latest_deck_year(shares)
     landscape = archetype_landscape(live_graph, year)
     cells = {cell.tag: cell for cell in landscape.cells}
     by_decks = sorted((cell.n for cell in cells.values()), reverse=True)
-    drawn = _landscape_top(landscape, 25)
-    dots = _landscape_figure(drawn).data[0]
-    printed = {cell.tag: (hover, score + up, score - down) for cell, hover, score, up, down
-               in zip(drawn, dots.customdata, dots.y, dots.error_y.array,
-                      dots.error_y.arrayminus)}
     offered = archetypes_with_history(live_graph)
+    tabled = {
+        re.search(r"data-key='(.*?)'", row["Archetype"])[1]: row
+        for row in _field_rows(_field_card(
+            landscape, shares, Pages(archetypes={tag: name for name, tag, _ in offered})))
+        if "data-key" in row["Archetype"]}
     # The events played, read a second way (issue #340): every deck of the year
     # with its primary archetype and its event, grouped here rather than counted
     # by the query, over the year's events counted off the Event nodes.
@@ -2787,23 +2788,31 @@ def test_every_archetypes_tiles_agree_with_the_landscape_and_its_timeline(live_g
         assert rank.note.startswith(f"of {len(cells)} archetypes by share"), tag
         mean = sum(point.mean_norm_a * point.decks_a for point in points) / scored
         assert finish.value == f"{1 - mean:.2f}", tag
-        if tag in printed:
-            (_, hover_share, hover_decks, hover_finish, hover_scored, hover_events, _), \
-                best, worst = printed[tag]
-            assert (share.value, share.note, finish.value) == (
-                hover_share, hover_decks, hover_finish), tag
-            assert (hover_events, hover_scored) == (len(points), scored), tag
-            assert finish.note == f"90% range {worst:.2f} to {best:.2f}, 1 = first", tag
+        if tag in tabled:
+            row = tabled[tag]
+
+            def said(heading: str) -> str:
+                return row["text"](row[heading])
+
+            assert rank.value.rstrip("stndrh") == said("#"), tag
+            now, decks = re.findall(r"class='(?:share-now|sub)'>(.*?)<",
+                                    row["Share of decks"])
+            assert (share.value, f"{cell.n:,} decks") == (now, decks), tag
+            assert share.note == f"{said('Decks')} / {cell.year_total:,} decks", tag
+            mean, between = re.findall(r"class='(?:finish[ a-z]*|sub)'>(.*?)<", row[_MEAN])
+            assert finish.value == mean.lstrip("\u25b2\u25bc "), tag
+            assert finish.note == f"90% range {between}, 1 = first", tag
+            assert said("Events") == str(len(points)), tag
 
     # Every branch graded: some archetypes sat the year out, every offered archetype
-    # with a deck that year was scored there, and every drawn dot of the landscape
-    # is an archetype the picker offers. The picker offers 96 once families are
+    # with a deck that year was scored there, and all but a few rows of the table
+    # are an archetype the picker offers. The picker offers 96 once families are
     # served and ruled (issues #381, #382): the 135 the frozen main of #380 offered,
     # less the 40 of them now filed under a family (the 41st, Ketramose, played too
     # few events to be offered), plus Ascendancy, which only its versions' decks put
     # on the record.
     assert len(offered) > 90 and absent
-    assert set(printed) <= {tag for _, tag, _ in offered} and len(printed) == 25
+    assert len(tabled) > 20
 
 
 # --- The pages as the app draws them: each tab's own callback, over the fixture ---
@@ -3193,8 +3202,8 @@ def test_every_caption_on_the_pilot_and_card_pages_follows_the_caption_rule(demo
         assert caption.count("class='figure'") <= 1, said
         assert "·" not in said and not re.search(r"\bnodes?\b", said), said
         assert said.endswith("."), said
-    # And none is left in either of the roles a card sets in the accent.
-    assert "t-caption" not in pages and "t-fieldstat" not in pages
+    # And none is left in the role a card set in the accent.
+    assert "t-caption" not in pages
 
 
 # --- A name opens its page (issue #333) ---
@@ -3257,167 +3266,536 @@ def test_the_built_page_answers_a_clicked_name_on_the_controls_that_draw_its_pag
     assert answer.fn(gr.EventData(source, {"kind": "archetype", "key": "grixis"})) == [same] * 6
 
 
-# --- Metagame's list of the most played (issue #334) ---
+# --- Metagame's one card: the field in a year (issue #441) ---
 
 
-def _listed(markup: str) -> list[dict]:
-    """Each row of the most-played list as what it states, read off its markup."""
+def _field_rows(markup: str) -> list[dict]:
+    """Each row of the field's table as what it states, by its column's heading,
+    read off its markup. A heading is its words, the note in it included."""
     def text(cell: str) -> str:
-        return html.unescape(re.sub(r"<[^>]+>", "", cell))
+        return html.unescape(re.sub(r"<[^>]+>", "", cell)).strip()
 
-    rows = []
-    for row in re.findall(r"<tr>(.*?)</tr>", markup.split("<tbody>")[1]):
-        # The last cell is the deck example (#430), read by `_examples_listed`.
-        cells = re.findall(r"<td[^>]*>(.*?)</td>", row)[:-1]
-        rank, name, share, decks = cells[:4]
-        rows.append({
-            "rank": text(rank), "name": text(name),
-            "opens": re.findall(r"data-key='(.*?)'", name),
-            "share": text(re.search(r"<span class='share-now'>(.*?)</span>", share)[1]),
-            "decks": text(decks),
-            "change": text(cells[4].split("<span")[0]) if len(cells) == 6 else None,
-            "from": (text(re.search(r"<span class='share-from'>(.*?)</span>", cells[4])[1])
-                     if len(cells) == 6 else None),
-            "years": re.findall(r"title='(.*?)'", cells[-1]),
-        })
-    return rows
+    head, body = markup.split("<thead>")[1].split("</thead>")
+    headings = [text(heading) for heading in re.findall(r"<th[^>]*>(.*?)</th>", head)]
+    listed = []
+    for row in re.findall(r"<tr[^>]*>(.*?)</tr>", body.split("<tbody>")[1]):
+        cells = re.findall(r"<td([^>]*)>(.*?)</td>", row)
+        assert len(cells) == len(headings)
+        listed.append(
+            {heading: shown for heading, (_, shown) in zip(headings, cells)}
+            | {"text": text,
+               # What each cell sorts by, and the classes it is set in.
+               "v": {heading: (re.search(r"data-v='(.*?)'", attrs) or [None, None])[1]
+                     for heading, (attrs, _) in zip(headings, cells)},
+               "set": {heading: (re.search(r"class='(.*?)'", attrs) or ["", ""])[1]
+                       for heading, (attrs, _) in zip(headings, cells)}})
+    return listed
 
 
-def test_the_list_states_each_archetypes_share_its_change_and_its_years():
-    # Worked by hand off the rows above. 2024 is the latest year, of 200 decks: Storm
-    # 30 (15%), Grixis and Lands 12 each (6%), Zoo 3 (1.5%, written 2%), Jund none.
-    # In 2023, of 50 decks, Grixis had 5 (10%) and the other three listed had none.
-    # So Storm is up 15 from nothing and Grixis is down 4 from 10. Jund is not
-    # listed: it has no deck in 2024, whatever it had before. Grixis and Lands are
-    # level on 12 decks, so both are 2nd, in tag order, and Zoo after them is 4th:
-    # the rank an archetype's own page states (#332), which never places one of
-    # several equals ahead.
-    markup = _share_list(_shares(*_SHARES), Pages(archetypes={"grixis": "Grixis"}))
+# Two years on record. 2023 held 50 decks: Grixis 5 (10%) and Jund 9, and none of
+# the others. 2024 held 200: Storm 30 (15%), Grixis and Lands 12 each (6%), Zoo 3
+# (1.5%, written 2%) and Elves 1 (0.5%).
+_FIELD_SHARES = (
+    ("grixis", 2023, 5, 50), ("storm", 2023, 0, 50), ("lands", 2023, 0, 50),
+    ("zoo", 2023, 0, 50), ("elves", 2023, 0, 50), ("jund", 2023, 9, 50),
+    ("grixis", 2024, 12, 200), ("storm", 2024, 30, 200), ("lands", 2024, 12, 200),
+    ("zoo", 2024, 3, 200), ("elves", 2024, 1, 200), ("jund", 2024, 0, 200),
+)
+# 2024's landscape, a row an archetype played that year: its decks, its mean
+# finish from the top, the scored decks and the events behind it, and the better
+# and worse ends of the mean's 90% interval.
+_FIELD_2024 = (
+    ("storm", 30, 0.40, 20, 6, 0.30, 0.48), ("grixis", 12, 0.30, 4, 2, 0.20, 0.45),
+    ("lands", 12, 0.60, 9, 4, 0.52, 0.70), ("zoo", 3, 0.45, 3, 3, 0.35, 0.55),
+    ("elves", 1, 0.10, 1, 1, 0.02, 0.30),
+)
 
-    assert [(row["rank"], row["name"], row["share"], row["decks"], row["change"],
-             row["from"]) for row in _listed(markup)] == [
-        ("1", "Storm", "15%", "30 / 200", "+15%", "from 0%"),
-        ("2", "Grixis", "6%", "12 / 200", "\u22124%", "from 10%"),
-        ("2", "Lands", "6%", "12 / 200", "+6%", "from 0%"),
-        ("4", "Zoo", "2%", "3 / 200", "+2%", "from 0%"),
+
+def _field(year=2024, total=200, rows=_FIELD_2024, shares=_FIELD_SHARES, **more) -> str:
+    return _field_card(_landscape(year, total, *rows), _shares(*shares),
+                       more.pop("pages", Pages()), **more)
+
+
+def test_a_row_is_an_archetypes_rank_share_decks_change_and_trend_that_year():
+    # Worked by hand off the rows above. Storm leads 2024 on 30 of 200 decks, up 15
+    # from nothing. Grixis and Lands are level on 12, so both are 2nd, in tag order,
+    # and Zoo after them is 4th: the rank an archetype's own page states (#332).
+    # Grixis is down 4 from the 10% it held in 2023. Elves, on half a percent, has
+    # no row, and nor has Jund, which had no deck in 2024 whatever it had before.
+    markup = _field(pages=Pages(archetypes={"grixis": "Grixis"}))
+    listed = _field_rows(markup)
+
+    assert [tuple(row["text"](row[heading]) for heading in
+                  ("#", "Archetype", "Decks", "Change from 2023"))
+            for row in listed] == [
+        ("1", "Storm", "30", "+15%"),
+        ("2", "Grixis", "12", "\u22124%"),
+        ("2", "Lands", "12", "+6%"),
+        ("4", "Zoo", "3", "+2%"),
     ]
-    # Every year on record, each with the decks it rests on.
-    assert _listed(markup)[1]["years"] == ["2023: 10%, 5 / 50 decks",
-                                           "2024: 6%, 12 / 200 decks"]
+    # The share is a bar on the leader's scale and a number, with the decks under
+    # it for a narrow screen, where their own column is left out.
+    assert [re.findall(r"class='(?:share-now|sub)'>(.*?)<", row["Share of decks"])
+            for row in listed] == [["15%", "30 decks"], ["6%", "12 decks"],
+                                   ["6%", "12 decks"], ["2%", "3 decks"]]
+    assert "--leader:0.15000" in markup
+    assert [re.search(r"--share:([\d.]+)", row["Share of decks"])[1]
+            for row in listed] == ["0.15000", "0.06000", "0.06000", "0.01500"]
+    # The trend is a bar a year on record, each with the decks it rests on, the
+    # picked year's lit, and every row's on the scale of the tallest: Storm's 15%.
+    trend = listed[1]["Share trend 2023 to 2024"]
+    assert re.findall(r"class='(share-year(?: now)?)'.*?title='(.*?)'", trend) == [
+        ("share-year", "2023: 10%, 5 / 50 decks"),
+        ("share-year now", "2024: 6%, 12 / 200 decks")]
+    assert "--tallest:0.15000" in markup
     # A name is the way to its page where the archetype has one (#333).
-    assert [row["opens"] for row in _listed(markup)] == [[], ["grixis"], [], []]
-    # The columns say which years they compare, and the caption how many are listed
-    # and by what rule.
-    assert "Share of 2024 decks" in markup and "Change from 2023" in markup
-    assert ("<div class='caption'>The <span class='figure'>4</span> archetypes with at "
-            "least 1% of 2024's decks, most played first.</div>") in markup
+    assert [re.findall(r"data-key='(.*?)'", row["Archetype"]) for row in listed] == [
+        [], ["grixis"], [], []]
 
 
-def test_a_listed_archetype_links_its_deck_example_dated_by_its_event():
-    # #430: the Meta share table's last column, "Deck example", links the
-    # archetype's best recent deck on Moxfield and reads its event's month and year,
-    # which is how old the link is. An archetype with no deck to offer is left
-    # empty. The column is left out on a narrow screen, where the archetype's page,
-    # one tap away through its name, carries the link.
-    markup = _share_list(_shares(*_SHARES), Pages(), {
+_MEAN, _RANGE = "Mean finish 1 = first", "last90% rangefirst"
+# The mark before a mean, by its state.
+_MARKS = {"above": "\u25b2 ", "below": "\u25bc ", "": ""}
+
+
+def test_a_row_states_its_mean_finish_its_range_and_the_events_behind_them():
+    # Worked by hand off 2024's landscape above. A finish is flipped, so 1 is
+    # first: Storm's 0.40 from the top is 0.60, and its interval of 0.30 to 0.48
+    # is a range of 0.52 to 0.70, the worse end first. Grixis is 0.70 over 0.55
+    # to 0.80, Lands 0.40 over 0.30 to 0.48, and Zoo 0.55 over 0.45 to 0.65.
+    listed = _field_rows(_field())
+
+    assert [(row["text"](row["Archetype"]), row["text"](row[_MEAN]),
+             row["text"](row["Events"])) for row in listed] == [
+        ("Storm", "\u25b2 0.600.52 to 0.70", "6"),
+        ("Grixis", "\u25b2 0.700.55 to 0.80", "2"),
+        ("Lands", "\u25bc 0.400.30 to 0.48", "4"),
+        ("Zoo", "0.550.45 to 0.65", "3"),
+    ]
+    # The range under the mean is for a narrow screen, where the drawn one is
+    # left out.
+    assert "<span class='sub'>0.52 to 0.70</span>" in listed[0][_MEAN]
+    # Drawn on a track from last (0) to first (1): the range as a bar between its
+    # two ends and the mean as a dot, and said in words for a reader who cannot
+    # see it.
+    assert re.search(r"--lo:([\d.]+);--hi:([\d.]+)", listed[0][_RANGE]).groups() == (
+        "0.5200", "0.7000")
+    assert "--at:0.6000" in listed[0][_RANGE]
+    assert "aria-label='Mean finish 0.60, 90% range 0.52 to 0.70'" in listed[0][_RANGE]
+    assert "wide-only" in listed[0]["set"][_RANGE]
+
+
+def _states(*rows: tuple) -> list[tuple]:
+    """Each row's name, the state its mean is set in and the state its range is
+    drawn in, for a year of these landscape rows."""
+    total = sum(row[1] for row in rows)
+    shares = tuple((row[0], 2024, row[1], total) for row in rows)
+
+    def state(markup: str, part: str) -> str:
+        return re.search(rf"class='{part}( above| below)?'", markup)[1] or ""
+
+    return [(row["text"](row["Archetype"]), state(row[_MEAN], "finish"),
+             state(row[_RANGE], "finish-range"))
+            for row in _field_rows(_field(2024, total, rows, shares))]
+
+
+def test_a_finish_is_above_or_below_the_middle_only_when_its_whole_range_is():
+    # Three states, read from the range and never from the mean alone. Above the
+    # middle of the field when the whole range is above 0.50, below when the whole
+    # range is below, otherwise neither. Written from the top, as the landscape
+    # holds them: a worse end of 0.48 is a range that starts at 0.52.
+    assert _states(
+        ("above", 10, 0.40, 9, 5, 0.30, 0.48),      # 0.52 to 0.70
+        ("below", 10, 0.60, 9, 5, 0.52, 0.70),      # 0.30 to 0.48
+        ("crosses", 10, 0.45, 9, 5, 0.35, 0.55),    # 0.45 to 0.65
+        # An end on the middle exactly has not cleared it.
+        ("ends on it", 10, 0.40, 9, 5, 0.30, 0.50),    # 0.50 to 0.70
+        ("starts on it", 10, 0.60, 9, 5, 0.50, 0.70),  # 0.30 to 0.50
+        # Clear of the middle by less than the two decimals a range is written
+        # to: it reads "0.50 to 0.62", and it is above (Grixis in 2026).
+        ("just above", 10, 0.44, 9, 5, 0.38, 0.4988),
+    ) == [
+        ("Above", " above", " above"),
+        ("Below", " below", " below"),
+        ("Crosses", "", ""),
+        ("Ends On It", "", ""),
+        ("Just Above", " above", " above"),
+        ("Starts On It", "", ""),
+    ]
+
+
+def test_a_mean_with_no_range_is_a_dot_alone_and_one_with_no_finish_reads_na():
+    # A year with nothing to fit a spread over states a mean and no range: a dot
+    # on the track, no bar, and neither above nor below however high it sits. An
+    # archetype scored nowhere that year has no finish to state and draws nothing.
+    listed = _field_rows(_field(2024, 20, (
+        ("bare", 10, 0.20, 3, 1, None, None), ("unscored", 10, None, 0, 0, None, None),
+    ), (("bare", 2024, 10, 20), ("unscored", 2024, 10, 20))))
+
+    bare, unscored = listed
+    assert bare["text"](bare[_MEAN]) == "0.80"
+    assert "class='finish'" in bare[_MEAN] and "\u25b2" not in bare[_MEAN]
+    assert "--at:0.8000" in bare[_RANGE] and "--lo" not in bare[_RANGE]
+    assert "aria-label='Mean finish 0.80'" in bare[_RANGE]
+    assert (unscored["text"](unscored[_MEAN]), unscored[_RANGE]) == ("n/a", "")
+    assert unscored["text"](unscored["Events"]) == "0"
+
+
+def test_a_mean_sorts_unrounded_and_a_change_as_written():
+    # Two means that print alike, 0.60, sort by what they are: 0.5988 and 0.5951.
+    # A change sorts by the number it reads, so two rows that print alike are level.
+    listed = _field_rows(_field(2024, 100, (
+        ("first", 60, 0.4012, 9, 5, 0.30, 0.45), ("second", 40, 0.4049, 9, 5, 0.30, 0.45),
+    ), (("first", 2023, 30, 100), ("second", 2023, 55, 100),
+        ("first", 2024, 60, 100), ("second", 2024, 40, 100))))
+
+    assert [row["text"](row[_MEAN])[:6] for row in listed] == ["\u25b2 0.60"] * 2
+    assert [float(row["v"][_MEAN]) for row in listed] == [
+        pytest.approx(0.5988), pytest.approx(0.5951)]
+    assert [(row["text"](row["Change from 2023"]), float(row["v"]["Change from 2023"]))
+            for row in listed] == [("+30%", 30.0), ("\u221215%", -15.0)]
+
+
+def test_the_card_is_titled_by_its_year_and_captioned_with_both_counts_and_the_cut():
+    # Worked by hand off 2024's landscape above. Four archetypes are listed, and
+    # three of them finished above the middle: Storm (0.60), Grixis (0.70) and Zoo
+    # (0.55), where Lands is on 0.40. Two are clear of it by their whole range,
+    # Storm and Grixis: Zoo's runs from 0.45. The year held five archetypes, Elves
+    # under the cut, over 9 events and 200 decks.
+    markup = _field()
+
+    assert ("<div class='titled'><div class='t-result-title'>The field in 2024</div>"
+            "<a class='measured' href='#faq-meta'>How this is measured</a></div>") in markup
+    assert _captions(markup) == [
+        "3 of the 4 most played archetypes finished above the middle of the field, "
+        "<span class='figure'>2</span> by more than their 90% range.",
+        "The archetypes with at least 1% of the year's decks, of 5 played. "
+        "2024: 9 events, 200 decks.",
+    ]
+    # The latest year on record is still filling, and says so. No other year does.
+    assert _captions(_field(in_progress=True))[1].endswith(
+        "of 5 played. 2024 so far: 9 events, 200 decks.")
+
+
+def test_the_caption_says_none_when_no_range_clears_the_middle():
+    # Both sit above the middle and neither by its whole range, the common case
+    # in a thin year: "none", where a bare 0 reads as a number that went missing.
+    # The first count is of the listed archetypes with a finish, so an archetype
+    # scored nowhere that year is in neither of its numbers. And a mean on the
+    # middle exactly, Lands's, is not above it.
+    markup = _field(2024, 40, (
+        ("grixis", 10, 0.45, 9, 5, 0.35, 0.55), ("storm", 10, 0.40, 9, 5, 0.30, 0.50),
+        ("zoo", 10, None, 0, 0, None, None), ("lands", 10, 0.50, 9, 5, 0.40, 0.60),
+    ), (("grixis", 2024, 10, 40), ("storm", 2024, 10, 40), ("zoo", 2024, 10, 40),
+        ("lands", 2024, 10, 40)))
+
+    assert _captions(markup)[0] == (
+        "2 of the 3 most played archetypes finished above the middle of the field, "
+        "<span class='figure'>none</span> by more than their 90% range.")
+
+
+def _lit(row: dict, trend: str) -> list[str]:
+    """The years of a row's trend whose bar is lit."""
+    return [title[:4] for lit, title in re.findall(
+        r"class='share-year( now)?'.*?title='(.*?)'", row[trend]) if lit]
+
+
+def test_the_first_year_on_record_has_no_change_column_and_lights_its_own_bar():
+    # 2023 is the first year the record holds: Jund on 9 of its 50 decks and Grixis
+    # on 5. There is no year before it to move from, so the column is left out,
+    # where a dash in every row would be a column of nothing. The trend still
+    # spans the record, and the bar it lights is 2023's.
+    markup = _field(2023, 50, (
+        ("jund", 9, 0.45, 5, 3, 0.30, 0.60), ("grixis", 5, 0.50, 4, 2, 0.35, 0.65)))
+    listed = _field_rows(markup)
+
+    assert "Change" not in markup
+    assert [(row["text"](row["#"]), row["text"](row["Archetype"]),
+             re.search(r"class='share-now'>(.*?)<", row["Share of decks"])[1])
+            for row in listed] == [("1", "Jund", "18%"), ("2", "Grixis", "10%")]
+    assert [_lit(row, "Share trend 2023 to 2024") for row in listed] == [["2023"]] * 2
+    assert "The field in 2023" in markup
+
+
+def test_the_change_is_against_the_year_before_the_picked_one():
+    # Three years: 40%, then 10%, then 25%. Picked, 2023 is down 30 from 2022 and
+    # lights its own bar, the middle one; 2024 is up 15 from 2023, not down 15
+    # from the first year on record.
+    shares = (("grixis", 2022, 40, 100), ("grixis", 2023, 10, 100),
+              ("grixis", 2024, 25, 100))
+
+    (middle,) = _field_rows(_field(2023, 100, (("grixis", 10, 0.4, 5, 3, 0.3, 0.5),), shares))
+    latest = _field(2024, 100, (("grixis", 25, 0.4, 5, 3, 0.3, 0.5),), shares)
+    (last,) = _field_rows(latest)
+
+    trend = "Share trend 2022 to 2024"
+    assert (middle["text"](middle["Change from 2022"]), _lit(middle, trend)) == (
+        "\u221230%", ["2023"])
+    assert (last["text"](last["Change from 2023"]), _lit(last, trend)) == ("+15%", ["2024"])
+    # The two scales are apart: a share's bar is on the leader's share that year,
+    # 25%, and a year's bar on the largest share of any year, 2022's 40%.
+    assert "--leader:0.25000;--tallest:0.40000" in latest
+
+
+def test_a_row_links_its_archetypes_deck_example_whatever_year_is_picked():
+    # #430: the last column, "Deck example", links the archetype's best recent
+    # deck on Moxfield and reads its event's month and year, which is how old the
+    # link is. It is the archetype's, not the year's: 2024's row links a deck of
+    # 2026. An archetype with no deck to offer is left empty. The column is left
+    # out on a narrow screen, where the archetype's page, one tap away through its
+    # name, carries the link.
+    listed = _field_rows(_field(examples={
         "grixis": DeckExample("grixis-deck", datetime(2026, 11, 20, 8, 0)),
         "storm": DeckExample("storm-deck", datetime(2025, 2, 1)),
-    })
+    }))
 
-    assert "<th class='wide-only'>Deck example</th>" in markup
-    assert _examples_listed(markup) == [
+    def example(row: dict) -> tuple:
+        href = re.search(r"href='(.*?)'", row["Deck example"])
+        return (row["text"](row["Archetype"]), row["text"](row["Deck example"]),
+                href[1] if href else None)
+
+    assert [example(row) for row in listed] == [
         ("Storm", "Feb 2025 \u2197", "https://moxfield.com/decks/storm-deck"),
         ("Grixis", "Nov 2026 \u2197", "https://moxfield.com/decks/grixis-deck"),
         ("Lands", "", None),
         ("Zoo", "", None),
     ]
+    assert {row["set"]["Deck example"] for row in listed} == {"wide-only"}
 
 
-def _examples_listed(markup: str) -> list[tuple]:
-    """Each row's name, then what its last cell reads and where it links, if it does.
-    The cell is the wide-only one."""
-    listed = []
-    for row in re.findall(r"<tr>(.*?)</tr>", markup.split("<tbody>")[1]):
-        cells = re.findall(r"<td([^>]*)>(.*?)</td>", row)
-        attrs, last = cells[-1]
-        assert "wide-only" in attrs
-        href = re.search(r"href='(.*?)'", last)
-        listed.append((html.unescape(re.sub(r"<[^>]+>", "", cells[1][1])),
-                       html.unescape(re.sub(r"<[^>]+>", "", last)),
-                       href[1] if href else None))
-    return listed
+def test_a_heading_sorts_its_column_and_the_drawn_ones_do_not():
+    # The table opens most played first, which its share's heading says. A first
+    # click on a heading puts the end a reader is after first: the lowest rank,
+    # the first name, and the highest of every other figure. The trend, the range
+    # and the deck example are not figures to sort by.
+    head = _field().split("<thead>")[1].split("</thead>")[0]
+    headings = {
+        html.unescape(re.sub(r"<[^>]+>", "", label)): (
+            re.findall(r"data-sort='(\w+)' data-first='(\w+)'", attrs),
+            "aria-sort='descending'" in attrs, "<button" in label)
+        for attrs, label in re.findall(r"<th([^>]*)>(.*?)</th>", head)}
+
+    assert headings == {
+        "#": ([("num", "low")], False, True),
+        "Archetype": ([("text", "low")], False, True),
+        "Share of decks": ([("num", "high")], True, True),
+        "Decks": ([("num", "high")], False, True),
+        "Change from 2023": ([("num", "high")], False, True),
+        "Share trend 2023 to 2024": ([], False, False),
+        _MEAN: ([("num", "high")], False, True),
+        _RANGE: ([], False, False),
+        "Events": ([("num", "high")], False, True),
+        "Deck example": ([], False, False),
+    }
 
 
-def test_an_archetype_under_one_percent_of_the_latest_year_is_not_listed():
-    # 1 of 200 decks is half a percent; 2 of 200 is 1% exactly, and is listed.
-    shares = _shares(("grixis", 2024, 197, 200), ("zoo", 2024, 2, 200),
-                     ("jund", 2024, 1, 200))
+def _field_read_apart(conn, year: int) -> dict:
+    """A year's field read straight off the graph, sharing nothing with the card
+    or with :func:`trends.archetype_landscape` but the list of events that
+    published only a bracket: every deck of the year with its primary archetype,
+    its event and its finish, grouped and averaged here.
 
-    assert [row["name"] for row in _listed(_share_list(shares, Pages()))] == [
-        "Grixis", "Zoo"]
+    ``played`` is each archetype's name and decks, and ``norms`` the finishes of
+    its scored decks at events that published a field. ``finish`` is, for each with a
+    finish, the mean from the top over its scored decks at events that published
+    a field, the distinct events among them, and the two ends of the mean's 90%
+    range, flipped so 1 is first: the mean give or take 1.645 standard errors,
+    the error being the year's spread of a deck about its own archetype's mean,
+    pooled over every archetype with two scored decks, over the root of the
+    events.
+    """
+    from graph7ph.trends import _cut_only_events
+
+    brackets = set(_cut_only_events(conn))
+    ((decks, events),) = rows(conn.execute(
+        "MATCH (d:Deck)-[:PLAYED_AT]->(e:Event)-[:IN_YEAR]->(:Year {year: $year}) "
+        "RETURN count(DISTINCT d), count(DISTINCT e)", {"year": year}))
+    played: dict[str, list] = {}
+    norms: dict[str, list[float]] = {}
+    at: dict[str, set] = {}
+    for tag, name, deck, event, norm in rows(conn.execute(
+        "MATCH (d:Deck)-[r:HAS_ARCHETYPE]->(a:Archetype), "
+        "(d)-[:PLAYED_AT]->(e:Event)-[:IN_YEAR]->(y:Year) "
+        "WHERE r.isPrimary AND y.year = $year "
+        "RETURN a.tag, a.name, d.deckId, e.event, d.placementNorm", {"year": year},
+    )):
+        played.setdefault(tag, [name, set()])[1].add(deck)
+        if norm is not None and event not in brackets:
+            norms.setdefault(tag, []).append(norm)
+            at.setdefault(tag, set()).add(event)
+    squares = sum(statistics.variance(sorted(own)) * (len(own) - 1)
+                  for own in norms.values() if len(own) > 1)
+    spread = math.sqrt(squares / sum(len(own) - 1 for own in norms.values()))
+    finish = {}
+    for tag, own in norms.items():
+        mean = statistics.fmean(sorted(own))
+        half = 1.645 * spread / math.sqrt(len(at[tag]))
+        finish[tag] = (mean, len(at[tag]),
+                       1 - min(1.0, mean + half), 1 - max(0.0, mean - half))
+    return {"decks": decks, "events": events, "finish": finish, "norms": norms,
+            "played": {tag: (name, len(own)) for tag, (name, own) in played.items()}}
 
 
-def test_a_record_of_one_year_lists_shares_with_no_change_to_state():
-    # A change is against the year before, and a record of one year has none: the
-    # column is left out, where a dash in every row would be a column of nothing.
-    markup = _share_list(_shares(("grixis", 2024, 6, 10), ("zoo", 2024, 4, 10)), Pages())
-
-    assert "Change" not in markup
-    assert [(row["name"], row["share"], row["change"]) for row in _listed(markup)] == [
-        ("Grixis", "60%", None), ("Zoo", "40%", None)]
-
-
-def test_a_record_with_no_archetype_deck_says_so_where_the_list_would_be():
-    markup = _share_list(Series(cells=[]), Pages())
-
-    assert "<table" not in markup
-    assert "No archetypes to list yet." in markup
-
-
-def test_every_listed_share_and_change_is_the_one_the_share_chart_draws(live_graph):
-    # AC (#334): every share and change in the list agrees with the yearly shares
-    # the share chart draws. The second reading is the chart on each archetype's own
-    # page, point by point: what it prints over a year's point is what the list's
-    # column for that year states, the latest year's is the row's share, and the
-    # change is the gap between the last two as written (design doc, section 4). And
-    # a row's rank is the one the rank tile of that archetype's page states.
+def test_every_years_table_and_captions_are_the_record_read_a_second_way(live_graph):
+    # AC (#441): the rows and the counts of every year on record, held to a
+    # reading of the graph that shares nothing with the card. On the 2026-12
+    # record, 6,805 decks, that reading gives what the issue states:
+    #
+    #   year  events  decks  played  listed  above  clear above           clear below
+    #   2023       8    192      47      31     16  1 (Walks)             2 (Elves, Legends)
+    #   2024      16    941      77      28     15  1 (Rakdos)            0
+    #   2025      51  2,096      86      24     14  1 (Storm)             0
+    #   2026      95  3,576      95      28     16  3 (Grixis, Oracle,    1 (Rogue)
+    #                                                  Cradlehoof)
+    #
+    # and the rows Grixis 2026 (262 decks, 0.56, 0.50 to 0.62, 69 events, above),
+    # Lands 2026 (222, 0.51, 0.44 to 0.57, 54, neither), Rogue 2026 (44, 0.39, 0.29
+    # to 0.48, 27, below) and Walks 2023 (4 of 192, 0.91, 0.56 to 1.00, 2, above).
     shares = meta_share_over_time(live_graph)
-    listed = _listed(_share_list(shares, Pages()))
-    tags = most_played(shares)
-    # Who is listed, counted a second way: straight off the graph.
-    year = latest_deck_year(shares)
-    ((total,),) = rows(live_graph.execute(
-        "MATCH (d:Deck)-[:PLAYED_AT]->(:Event)-[:IN_YEAR]->(y:Year {year: $year}) "
-        "RETURN count(DISTINCT d)", {"year": year}))
-    counted = [tag for tag, decks in rows(live_graph.execute(
-        "MATCH (d:Deck)-[:HAS_ARCHETYPE {isPrimary: true}]->(a:Archetype), "
-        "(d)-[:PLAYED_AT]->(:Event)-[:IN_YEAR]->(y:Year {year: $year}) "
-        "RETURN a.tag, count(DISTINCT d)", {"year": year})) if decks * 100 >= total]
-    assert sorted(tags) == sorted(counted) and len(listed) == len(tags) > 1
+    years = sorted({cell.year for cell in shares.cells})
+    rows_read, states = 0, Counter()
 
-    for row, tag in zip(listed, tags, strict=True):
-        (line,) = _trend_figure(shares, [tag]).data
-        printed = [f"{at}: {share}, {decks}" for at, (share, decks)
-                   in zip(line.x, line.customdata)]
-        assert row["years"] == printed, tag
-        assert line.name == row["name"], tag
-        _, rank, _, _ = _archetype_tiles(tag, shares, None, 0, 1)
-        assert re.match(r"\d+", rank.value).group() == row["rank"], tag
-        now, before = line.customdata[-1][0], line.customdata[-2][0]
-        assert row["share"] == now and row["from"] == f"from {before}", tag
-        moved = round(float(now.rstrip("%")) - float(before.rstrip("%")), 2)
-        sign = "+" if moved > 0 else "\u2212" if moved < 0 else ""
-        assert row["change"] == f"{sign}{abs(moved):.2f}".rstrip("0").rstrip(".") + "%", tag
+    for year in years:
+        apart = _field_read_apart(live_graph, year)
+        markup = _field_card(archetype_landscape(live_graph, year), shares, Pages(),
+                             in_progress=year == years[-1])
+        # The cut in whole numbers, so 1% exactly is listed. Most decks first,
+        # level ones by tag.
+        cut = sorted((tag for tag, (_, n) in apart["played"].items()
+                      if n * 100 >= apart["decks"]),
+                     key=lambda tag: (-apart["played"][tag][1], tag))
+        listed = _field_rows(markup)
+        by_decks = sorted((apart["played"][tag][1] for tag in cut), reverse=True)
+        above = clear = 0
+        for tag, row in zip(cut, listed, strict=True):
+            name, n = apart["played"][tag]
+            mean, events, low, high = apart["finish"][tag]
+            state = "above" if low > 0.5 else "below" if high < 0.5 else ""
+            above += mean < 0.5
+            clear += state == "above"
+            states[state] += 1
+            assert (row["text"](row["Archetype"]), row["text"](row["Decks"]),
+                    row["text"](row["Events"])) == (name, f"{n:,}", f"{events:,}"), tag
+            assert row["text"](row["#"]) == str(by_decks.index(n) + 1), tag
+            assert re.search(r"class='share-now'>(.*?)<", row["Share of decks"])[1] == (
+                numfmt.share(n / apart["decks"])), tag
+            # The mean sorts by what it is and reads as that to two places, under
+            # the mark of its state; the range is set in the same state.
+            assert float(row["v"][_MEAN]) == pytest.approx(1 - mean, abs=1e-9), tag
+            written, between = re.fullmatch(
+                r"<span class='finish(?: \w+)?'>(.*?)</span><span class='sub'>(.*?)</span>",
+                row[_MEAN]).groups()
+            assert written == _MARKS[state] + f"{1 - mean:.2f}", tag
+            assert f"class='finish-range{' ' + state if state else ''}'" in row[_RANGE], tag
+            said_low, said_high = map(float, between.split(" to "))
+            assert said_low == pytest.approx(low, abs=0.005 + 1e-9), tag
+            assert said_high == pytest.approx(high, abs=0.005 + 1e-9), tag
+        rows_read += len(listed)
+
+        reading, sample = (html.unescape(re.sub(r"<[^>]+>", "", caption))
+                           for caption in _captions(markup))
+        assert reading == (
+            f"{above} of the {len(cut)} most played archetypes finished above the "
+            f"middle of the field, {clear or 'none'} by more than their 90% range."), year
+        assert sample == (
+            f"The archetypes with at least 1% of the year's decks, of "
+            f"{len(apart['played'])} played. {year}{' so far' if year == years[-1] else ''}: "
+            f"{apart['events']:,} events, {apart['decks']:,} decks."), year
+
+    # Every branch graded: each year lists a field and not a handful, and the
+    # record holds all three states.
+    assert rows_read > 20 * len(years) and len(years) > 1
+    assert states["above"] and states["below"] and states[""] > states["above"]
 
 
-def test_the_change_is_against_the_year_before_not_the_first_on_record():
-    # Three years: 40%, then 10%, then 25%. The row is up 15 from 10, not down 15
-    # from 40, and each year keeps its own column.
-    shares = _shares(("grixis", 2022, 40, 100), ("grixis", 2023, 10, 100),
-                     ("grixis", 2024, 25, 100))
+def test_the_latest_years_rows_are_the_most_played_in_their_order(live_graph):
+    # AC (#441): for the record's latest year the table lists what
+    # `trends.most_played` names, in its order, which is the cut the Archetypes
+    # tab's examples and the picker's ordering read too.
+    shares = meta_share_over_time(live_graph)
+    names = {cell.tag: cell.archetype for cell in shares.cells}
+    listed = _field_rows(_field_card(
+        archetype_landscape(live_graph, latest_deck_year(shares)), shares, Pages()))
 
-    (row,) = _listed(_share_list(shares, Pages()))
+    assert len(listed) > 20
+    assert [row["text"](row["Archetype"]) for row in listed] == [
+        names[tag] for tag in most_played(shares)]
 
-    assert (row["share"], row["change"], row["from"]) == ("25%", "+15%", "from 10%")
-    assert row["years"] == ["2022: 40%, 40 / 100 decks", "2023: 10%, 10 / 100 decks",
-                            "2024: 25%, 25 / 100 decks"]
+
+def test_an_archetype_under_one_percent_of_the_year_is_not_listed():
+    # 1 of 200 decks is half a percent; 2 of 200 is 1% exactly, and is listed.
+    rows = (("grixis", 197, 0.4, 9, 3, 0.3, 0.5), ("zoo", 2, 0.4, 2, 2, 0.3, 0.5),
+            ("jund", 1, 0.4, 1, 1, 0.3, 0.5))
+    shares = tuple((tag, 2024, decks, 200) for tag, decks, *_ in rows)
+
+    listed = _field_rows(_field(2024, 200, rows, shares))
+
+    assert [row["text"](row["Archetype"]) for row in listed] == ["Grixis", "Zoo"]
+
+
+def test_every_share_and_change_of_the_table_is_the_one_the_share_chart_draws(live_graph):
+    # AC (#334): every share and change in the table agrees with the yearly shares
+    # the share chart draws. The second reading is the chart on each archetype's own
+    # page, point by point: what it prints over a year's point is what the trend's
+    # bar for that year states, the picked year's is the row's share, and the
+    # change is the gap between it and the year before as written (design doc,
+    # section 4). Held for every year on record (#441). And in the latest year a
+    # row's rank is the one the rank tile of that archetype's page states.
+    shares = meta_share_over_time(live_graph)
+    years = sorted({cell.year for cell in shares.cells})
+    trend = f"Share trend {years[0]} to {years[-1]}"
+    names = {cell.tag: cell.archetype for cell in shares.cells}
+    graded = 0
+
+    for at, year in enumerate(years):
+        landscape = archetype_landscape(live_graph, year)
+        listed = _field_rows(_field_card(landscape, shares, Pages(archetypes=names)))
+        assert len(listed) > 20
+        for row in listed:
+            tag = re.search(r"data-key='(.*?)'", row["Archetype"])[1]
+            (line,) = _trend_figure(shares, [tag]).data
+            printed = [f"{point}: {share}, {decks}" for point, (share, decks)
+                       in zip(line.x, line.customdata)]
+            assert re.findall(r"title='(.*?)'", row[trend]) == printed, (year, tag)
+            assert line.name == row["text"](row["Archetype"]), (year, tag)
+            now = line.customdata[at][0]
+            assert re.search(r"class='share-now'>(.*?)<", row["Share of decks"])[1] == now
+            if year == years[-1]:
+                _, rank, _, _ = _archetype_tiles(tag, shares, None, 0, 1)
+                assert re.match(r"\d+", rank.value).group() == row["text"](row["#"]), tag
+            if not at:
+                assert not [heading for heading in row if heading.startswith("Change")]
+                continue
+            before = line.customdata[at - 1][0]
+            moved = round(float(now.rstrip("%")) - float(before.rstrip("%")), 2)
+            sign = "+" if moved > 0 else "\u2212" if moved < 0 else ""
+            assert row["text"](row[f"Change from {years[at - 1]}"]) == (
+                f"{sign}{abs(moved):.2f}".rstrip("0").rstrip(".") + "%"), (year, tag)
+            graded += 1
+
+    assert graded > 60
+
+
+def test_the_listed_archetypes_finish_better_than_those_the_cut_leaves_out(live_graph):
+    # The FAQ's claim (`faq-landscape-certainty`), held to the record in hand: in
+    # every year, the scored decks of the archetypes the table lists finish better
+    # than the scored decks of those its cut leaves out, and the whole field's
+    # average is within a hundredth of the middle, so the tilt of the table above
+    # the middle is the cut's and not the source's. A finish here is raw, from the
+    # top, so lower is better. On the 2026-12 record: 0.485 / 0.475 / 0.478 / 0.475
+    # listed against 0.557 / 0.576 / 0.547 / 0.542 left out, and 0.491 overall.
+    shares = meta_share_over_time(live_graph)
+    field: list[float] = []
+
+    for year in sorted({cell.year for cell in shares.cells}):
+        apart = _field_read_apart(live_graph, year)
+        listed = {tag for tag, (_, decks) in apart["played"].items()
+                  if decks * 100 >= apart["decks"]}
+        inside = [norm for tag in listed for norm in apart["norms"].get(tag, ())]
+        outside = [norm for tag, own in apart["norms"].items() if tag not in listed
+                   for norm in own]
+        assert len(inside) > 100 and len(outside) > 10, year
+        assert statistics.fmean(inside) < statistics.fmean(outside), year
+        field += inside + outside
+
+    assert abs(statistics.fmean(field) - 0.5) < 0.01

@@ -112,9 +112,8 @@ def score(value: float, places: int = 2, sense: bool = True, imputed: bool = Fal
 
     ``sense=False`` drops the parenthetical for a readout whose own axis already
     carries it (``app._SCORE_DIRECTION``), which is the same rule stated from the
-    other side: once, and in the place a reader is already looking. The landscape's
-    hover takes it, since it labels its two halves and repeating the sense inside
-    one of them costs the label its shape.
+    other side: once, and in the place a reader is already looking. A table takes
+    it, since the column's heading says the sense once for every row under it.
 
     ``imputed`` marks the number as one the project decided (:data:`IMPUTED_MARK`,
     issue #166), which for a finish means the norm behind it was minted or rescaled

@@ -34,7 +34,7 @@ def test_the_accents_clear_the_ui_contrast_floor_on_the_ground():
 
 
 def test_the_highlighted_figure_is_readable_on_both_grounds():
-    # The field-standing line's figure is body-sized text carrying the reading, so it is
+    # A caption's figure is body-sized text carrying the reading, so it is
     # held to AA body contrast (4.5:1), not the 3:1 UI floor: it is set in a hue chosen
     # for chart marks, and a slot re-ordered in the palette must not quietly dim it.
     for ground in (theme.TOKENS["bg"], theme.TOKENS["surface"]):

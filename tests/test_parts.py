@@ -108,7 +108,7 @@ def _rows(markup: str) -> list[str]:
 def test_a_table_sets_its_numbers_apart_and_escapes_its_names():
     out = table(
         [Column("Archetype"), Column("Decks", numeric=True),
-         Column("Rank range", numeric=True, quiet=True)],
+         Column("Rank range", numeric=True)],
         [["Grixis <Tempo>", "12 / 48", "1 to 4"], ["Storm", "3 / 9", "2 to 9"]],
     )
 
@@ -120,7 +120,7 @@ def test_a_table_sets_its_numbers_apart_and_escapes_its_names():
     assert "<th>Archetype</th>" in header
     assert "<th class='num'>Decks</th>" in header
     assert "<td class='num'>12 / 48</td>" in first
-    assert "<td class='num quiet'>2 to 9</td>" in second
+    assert "<td class='num'>2 to 9</td>" in second
 
 
 def test_a_table_header_is_text_or_markup_the_app_has_built():
@@ -137,16 +137,13 @@ def test_a_table_header_is_text_or_markup_the_app_has_built():
     assert "<th class='num'><span class='scale'>1st</span>Range</th>" in header
 
 
-def test_a_table_cell_can_carry_a_link_and_a_column_can_leave_a_phone():
+def test_a_table_cell_can_carry_a_link():
     out = table(
-        [Column("Event"), Column("Date", wide_only=True), Column("Decklist")],
-        [["SSWam", "12 Mar 2025", link("Open", "https://moxfield.com/decks/a&b")]],
+        [Column("Event"), Column("Decklist")],
+        [["SSWam", link("Open", "https://moxfield.com/decks/a&b")]],
     )
 
-    header, row = _rows(out)
-    # The date has a column of its own on a wide screen, left out on a narrow one.
-    assert "<th class='wide-only'>Date</th>" in header
-    assert "<td class='wide-only'>12 Mar 2025</td>" in row
+    _, row = _rows(out)
     # A link is markup the table leaves alone, with its address escaped.
     assert "<a href='https://moxfield.com/decks/a&amp;b'" in row and ">Open</a>" in row
     assert "target='_blank'" in row and "rel='noopener'" in row
@@ -162,9 +159,8 @@ def test_every_class_the_parts_emit_is_one_the_stylesheet_draws():
         + page_head("Ada", "Pilot.", lead=Lead("Player leaderboard", Markup("")))
         + card_head("Archetypes", caption("{} archetypes.", "3"))
         + table(
-            [Column("Event"), Column("Date", wide_only=True),
-             Column("Finish", numeric=True, quiet=True), Column("Decklist")],
-            [["SSWam", "12 Mar 2025", "3 / 24", link("Open", "#")]],
+            [Column("Event"), Column("Finish", numeric=True), Column("Decklist")],
+            [["SSWam", "3 / 24", link("Open", "#")]],
         )
     )
     css = theme.build_css()

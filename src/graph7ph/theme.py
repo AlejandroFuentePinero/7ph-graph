@@ -129,9 +129,9 @@ def ink_on(fill: str) -> str:
     return max((TOKENS["bg"], "#ffffff"), key=lambda ink: contrast_ratio(ink, fill))
 
 
-# The highlighted figure in a caption (`.caption .figure`) and in a field-standing line
-# (`.t-fieldstat .pct`), taken from the shared categorical set rather than named again
-# here, so the number the eye lands on is the same blue the charts draw a series in.
+# The highlighted figure in a caption (`.caption .figure`), taken from the shared
+# categorical set rather than named again here, so the number the eye lands on is
+# the same blue the charts draw a series in.
 FIGURE_BLUE = palette.CATEGORICAL[0]
 
 
@@ -287,17 +287,6 @@ def build_css() -> str:
    plot would sit, so it reads the same as the Markdown refusal notes (`.prose p`). This
    retires the inline-styled divs' `padding:1rem;font-family:sans-serif`. */
 .t-state {{ padding: 0.75rem 0; }}
-/* Field-standing line: the one-sentence read of a performance chart, promoted above a
-   plain caption so it lands as the answer rather than fine print. In a card it *is* the
-   subtitle (no plain caption sits beside it), so it takes the same accent, below. The
-   figure is set apart so the eye catches the number first, and takes the shared palette's
-   slot-1 blue rather than a stronger orange: a highlight in the sentence's own hue would
-   read as more of the sentence. The blue is the one the charts already draw with (§5),
-   and it clears WCAG AA on both grounds, which `test_theme` holds it to. The sample size
-   trails quiet, so the line reads sentence first, figure first inside it, source last. */
-.t-fieldstat {{ font-size: 14.5px; font-weight: 400; line-height: 1.5; color: var(--text-dim); }}
-.t-fieldstat .pct {{ color: {FIGURE_BLUE}; font-weight: 650; font-variant-numeric: tabular-nums; }}
-.t-fieldstat .sample {{ color: var(--text-mute); font-size: 13px; }}
 /* Numeric readout (§3): the sans's tabular figures where digits align in a column.
    `.tabular` opts any run of digits back into alignment. */
 .t-numeric {{ font-size: 14px; font-weight: 550; color: var(--text); font-variant-numeric: tabular-nums; }}
@@ -446,11 +435,8 @@ def build_css() -> str:
    reading the plot rather than fine print about it, so it is set in the text colour
    rather than in the caption's mute. It was in the accent until #333, when a name
    became a link: the accent is kept for what can be clicked (the caption rule,
-   #329), and an orange sentence over a table of orange names read as one more link.
-   Both classes appear in that slot (a caption where the subtitle names a bound, a
-   field-standing line where it states a reading), and a subtitle should not change
-   colour with which of the two a plot happens to use. */
-.insight-card .t-caption, .insight-card .t-fieldstat {{ color: var(--text); }}
+   #329), and an orange sentence over a table of orange names read as one more link. */
+.insight-card .t-caption {{ color: var(--text); }}
 /* A chart's title with the way to how it is measured (#333): the title, and at the
    far end of its line a small link to the chart's FAQ entry. Where the two do not
    fit one line, on a phone, the link goes under the title. */
@@ -672,15 +658,16 @@ a[data-opens]:hover {{ text-decoration: underline; }}
 }}
 /* A heading sorts its column: a button, so it is reached and pressed from the
    keyboard, set as the heading it is. The sorted column's says which way. A card's
-   Usage table (#432) and its Played with table (#436, below) sort the same way. */
-:is(.standings, .usage-table, .played-table) th button {{
+   Usage table (#432), its Played with table (#436, below) and Metagame's table
+   (#441) sort the same way. */
+:is(.standings, .usage-table, .played-table, .field) th button {{
   margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit;
   letter-spacing: inherit; text-transform: inherit; text-align: inherit;
   white-space: nowrap; cursor: pointer;
 }}
-:is(.standings, .usage-table, .played-table) th button:hover {{ color: var(--text); }}
-:is(.standings, .usage-table, .played-table) th[aria-sort="ascending"] button::after {{ content: " ↑"; }}
-:is(.standings, .usage-table, .played-table) th[aria-sort="descending"] button::after {{ content: " ↓"; }}
+:is(.standings, .usage-table, .played-table, .field) th button:hover {{ color: var(--text); }}
+:is(.standings, .usage-table, .played-table, .field) th[aria-sort="ascending"] button::after {{ content: " ↑"; }}
+:is(.standings, .usage-table, .played-table, .field) th[aria-sort="descending"] button::after {{ content: " ↓"; }}
 /* What the last four columns are counted over, said once over them, with a rule
    under it as wide as the four. */
 .standings tr.over > * {{ border-bottom: 0; padding-bottom: 0; }}
@@ -691,7 +678,7 @@ a[data-opens]:hover {{ text-decoration: underline; }}
    back beside it: the sense of the score in its heading, how often a best finish
    was reached, and the events an archetype was played at. */
 .standings td.score {{ font-weight: 650; }}
-.standings .sense {{
+:is(.standings, .field) .sense {{
   margin-left: 0.35rem; font-weight: 400; letter-spacing: 0; text-transform: none;
   color: inherit;
 }}
@@ -719,8 +706,9 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   display: inline-flex; align-items: center; gap: 0.5rem; margin-left: 0.75rem;
   font-size: 13px; color: var(--text-dim); vertical-align: middle;
 }}
-/* The card's second caption, who is ranked at all, is set back under its first. */
-.standings-card .caption + .caption {{
+/* The card's second caption, who is ranked at all, is set back under its first.
+   So is Metagame's, the cut and the season (#441). */
+:is(.standings-card, .field-card) .caption + .caption {{
   margin-top: 0.15rem; font-size: 13px; color: var(--text-mute);
 }}
 /* The finder takes the width of its panel, where the panel is a row. On a phone the
@@ -732,60 +720,103 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   .standings {{ --track: 6rem; --rank-column: 2.4rem; }}
   .standings td.short {{ text-align: left; }}
 }}
-/* Metagame's list of the most played (#334). A row draws its share twice: as a bar
-   on a track, and as the last of a column per year on record. Both are placed by
-   what the markup states (`--share` on each bar and column), on two scales set
-   once on the element the table sits in, so every row is on the same ones:
-   `--leader`, the first row's share, is a full track, and `--tallest`, the largest
-   share any listed archetype took in any year, is a full column. The latest year is
-   in the blue the charts draw with, in the bar and in its column, and the years
-   before it are set back. The columns stand on a hairline, so a year with no deck
+/* Metagame's one table, the field in a year (#441). A row draws its share twice: as
+   a bar on a track, and as the lit one of a bar per year on record, the share
+   trend. Both are placed by what the markup states (`--share` on each), on two
+   scales set once on the element the table sits in, so every row is on the same
+   ones: `--leader`, the first row's share, is a full track, and `--tallest`, the
+   largest share any listed archetype took in any year, is a full bar. The picked
+   year is in the blue the charts draw with, in the track and in its bar, and the
+   other years are set back. The bars stand on a hairline, so a year with no deck
    reads as an empty place and not as a missing one; it is a shadow and not a
-   border, so the frame's height is the columns' own scale. The header names the
-   first and last year over the columns' two ends (`.share-years`, as wide as the
-   columns), in its own ink (see `.rank-ends` above). */
-.share-list {{ --track: clamp(4rem, 26vw, 24rem); margin-top: 0.6rem; }}
-.share-list td {{ vertical-align: middle; }}
-.share-list .share-track {{
+   border, so the frame's height is the bars' own scale.
+   Every heading is on one line, and a note in one ("1 = first", the years the
+   trend spans) is in the heading's own ink (`.sense`, with the standings'). */
+.field {{ --track: clamp(3rem, 8vw, 6.5rem); margin-top: 0.6rem; }}
+.field td {{ vertical-align: middle; }}
+.field th {{ white-space: nowrap; }}
+/* A name breaks between its words and never inside one. The one table breaks a
+   name anywhere so as never to be wider than its card; this one has the room at
+   every width (measured over the four years on record at 1280, 1440 and 1920px:
+   the range's track gives up 4.5px, and at 390px the five columns left fit). */
+.field a[data-opens] {{ overflow-wrap: normal; }}
+.field .share-track {{
   display: inline-block; vertical-align: middle; position: relative;
   width: var(--track); height: 8px; margin-right: 0.7rem;
   border-radius: 2px; background: var(--border);
 }}
-.share-list .share-bar {{
+.field .share-bar {{
   position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px;
   width: calc(var(--share) / var(--leader) * 100%); background: {FIGURE_BLUE};
 }}
 /* The share takes a set width, or the tracks would end at a different point in each
-   row. So does the share a change started from, set back beside it. */
-.share-list .share-now {{ display: inline-block; min-width: 3.4rem; }}
-.share-list .share-from {{
-  display: inline-block; min-width: 6.2rem; margin-left: 0.6rem; text-align: left;
-  color: var(--text-mute);
+   row. */
+.field .share-now {{ display: inline-block; min-width: 3.4rem; }}
+.field :is(th, td).trend {{ text-align: left; padding-left: 1.4rem; }}
+.field .share-history {{
+  display: inline-flex; width: 6rem; height: 28px; align-items: flex-end; gap: 4px;
+  vertical-align: middle; box-shadow: 0 1px 0 var(--border);
 }}
-.share-list .share-history, .share-list .share-years {{ display: inline-flex; width: 6rem; }}
-.share-list .share-years {{ justify-content: space-between; letter-spacing: 0; }}
-.share-list .share-years, .share-list .share-years span {{ color: inherit; }}
-.share-list .share-history {{
-  height: 28px; align-items: flex-end; gap: 4px; vertical-align: middle;
-  box-shadow: 0 1px 0 var(--border);
-}}
-.share-list .share-year {{
+.field .share-year {{
   flex: 1 1 0; border-radius: 1px 1px 0 0; background: var(--text-mute);
   height: calc(var(--share) / var(--tallest) * 100%);
 }}
-.share-list .share-year.now {{ background: {FIGURE_BLUE}; }}
-/* On a narrow screen the track sits over its share, as wide as the cell, and the
-   share a change started from goes under the change. The header's two years lose
-   their century: at four digits each they ran into one another over the columns. */
+.field .share-year.now {{ background: {FIGURE_BLUE}; }}
+/* How an archetype finished, in three states read from its range: above the middle
+   of the field in the palette's third hue, below it in the eighth, and otherwise in
+   the inks of the table, the figure's own and the range set back. The figure
+   states its ink, since Gradio gives every element inside an HTML block the main
+   one. The mark before a figure in a state says it without the hue. */
+.field .finish {{ color: inherit; }}
+.field .finish.above {{ color: {palette.CATEGORICAL[2]}; font-weight: 650; }}
+.field .finish.below {{ color: {palette.CATEGORICAL[7]}; font-weight: 650; }}
+/* A mean and its 90% range on a track from last, at its left edge, to first, the
+   same in every row and every year. The middle of the field is a line down the
+   track, the range a bar between the two ends its markup states (`--lo`, `--hi`),
+   and the mean a dot (`--at`), ringed in the card's surface so it reads over its
+   bar. A mean with no range is the dot alone. The heading names the track's two
+   ends over them, and the range over its middle (`.range-ends`, as wide as a
+   track), in its own ink. */
+.field .finish-range {{
+  position: relative; display: block; height: 20px; min-width: 10rem;
+  background: linear-gradient(var(--text-mute), var(--text-mute)) 50% 0 / 1px 100% no-repeat;
+  --ink: var(--text-mute); --dot: var(--text-dim);
+}}
+.field .finish-range.above {{ --ink: {palette.CATEGORICAL[2]}; --dot: var(--ink); }}
+.field .finish-range.below {{ --ink: {palette.CATEGORICAL[7]}; --dot: var(--ink); }}
+.field .finish-range i {{
+  position: absolute; top: 50%; height: 6px; margin-top: -3px; border-radius: 3px;
+  left: calc(var(--lo) * 100%); width: calc((var(--hi) - var(--lo)) * 100%);
+  background: var(--ink); opacity: 0.45;
+}}
+.field .finish-range b {{
+  position: absolute; top: 50%; left: calc(var(--at) * 100%);
+  width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%;
+  background: var(--dot); box-shadow: 0 0 0 1.5px var(--surface);
+}}
+.field :is(th, td).range {{ padding-left: 0.75rem; padding-right: 0.75rem; }}
+.field th.range {{ width: 22%; min-width: 11rem; }}
+.field .range-ends {{
+  display: flex; justify-content: space-between; align-items: baseline; min-width: 10rem;
+  font-weight: 400; letter-spacing: 0; text-transform: none;
+}}
+.field .range-ends, .field .range-ends span {{ color: inherit; }}
+.field .range-ends > span {{ flex: 1 1 0; text-align: center; }}
+.field .range-ends > span:first-child {{ text-align: left; }}
+.field .range-ends > span:last-child {{ text-align: right; }}
+.field .range-ends > span:nth-child(2) {{
+  font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+}}
+/* On a narrow screen five columns are left: the rank, the name, the share, the
+   change and the mean. The track sits over its share, as wide as the cell, and
+   a heading may take two lines with its note under it. */
 @media (max-width: 640px) {{
-  .share-list .share-track {{ display: block; width: 100%; margin: 0 0 4px; }}
-  .share-list .share-now {{ min-width: 0; }}
-  .share-list .share-from {{
-    display: block; min-width: 0; margin: 0; text-align: right; font-size: 12px;
-  }}
-  .share-list .share-history, .share-list .share-years {{ width: 2.75rem; }}
-  .share-list .share-history {{ height: 22px; gap: 2px; }}
-  .share-list .century {{ display: none; }}
+  .field .share-track {{ display: block; width: 100%; margin: 0 0 4px; }}
+  .field .share-now {{ min-width: 0; }}
+  .field th {{ letter-spacing: 0.02em; white-space: normal; }}
+  .field th button {{ white-space: normal; text-align: right; }}
+  .field th:nth-child(2) button {{ text-align: left; }}
+  .field .sense {{ display: block; margin-left: 0; }}
 }}
 /* A cell's second line, and a column left out, both for a narrow screen (below). */
 .data-table .sub {{ display: none; }}
@@ -2174,145 +2205,5 @@ def into_view_js(*ids: str) -> str:
     window.scrollBy({{top: top - middle, behavior: still ? 'auto' : 'smooth'}});
   }};
   requestAnimationFrame(look);
-}}
-"""
-
-
-def chart_names_js(card: str, also: str) -> str:
-    """The page script that decides which names a chart of named dots draws, and
-    makes its hover reach every dot (issue #337).
-
-    ``card`` is the element id of the card holding the chart, and ``also`` the words
-    that open the list of archetypes a dot stands in for, in the hover's own voice
-    (the figure writes the rest of that line). Plotly prints a name
-    beside every dot and cannot keep two apart, and the landscape's printed over each
-    other at every width: 8 to 21 pairs a year at 390px and 2 to 11 at 1440, with the
-    most played archetype's name cut off at the right edge of a phone. What fits is a
-    matter of pixels, so it is settled here, on the drawn chart, each time the chart
-    library draws it: on load, on a new year, on a resize, and on a drag of the range
-    filter, which is how a reader opens a crowd and gets its names back.
-
-    The names are taken most played first, by the dot's place on the share axis. Each
-    is set to the right of its dot, or failing that to its left, above it or below
-    it, and is not drawn where none of the four is free. Above and below came with
-    archetype families (issue #382): on a phone the 2025 field crowds into a few
-    archetypes and the rest into a strip, every name the two sides left out was
-    blocked there by another dot or the plot's edge, and above or below had room for
-    two more names in every year. A spot is free when the name stays inside the
-    plot, clear of every name already set and of every other archetype's dot: a name
-    across a neighbour's ring reads as neither's. A name not drawn is hidden, not
-    removed, so the next drawing starts from all of them. The chart library sets
-    every name to the right; a name moved above or below keeps where that was, since
-    its own offset no longer says.
-
-    A name left out is on the hover, so the hover has to reach every dot. The chart
-    library answers for one dot, the smallest the pointer is inside, and of equal
-    ones the later, so a dot whose middle is inside a smaller one may never answer
-    for itself. Each dot that answers at another's middle is told so: the last field
-    of its hover row, which the figure sends empty, is filled with ``also`` and the
-    names of the archetypes it stands in for, and its box names them after its own.
-    A dot outside a filtered range is not drawn and stands in for nothing. Which dot
-    answers is worked out as the library works it out (plotly.js 3.8.2, scatter
-    hover): each dot is as far from the pointer as the pointer is outside it, and
-    never nearer than one less three over its radius, which is what lets a smaller
-    dot win inside a larger and a fraction of a pixel outside its own edge; the
-    nearest answers, and the later of two as near.
-
-    The chart is found again whenever the page changes, since a hidden chart is not
-    in the page and is built afresh when shown, and the names are set once more when
-    the fonts have loaded, which changes how wide they are.
-    """
-    return f"""
-() => {{
-  const card = {json.dumps(card)};
-  const also = {json.dumps(also)};
-  const GAP = 2;
-  const drawn = (chart, selector) => [...chart.querySelectorAll(selector)]
-    .filter(mark => !mark.closest('.rangeslider-container')
-      && getComputedStyle(mark.closest('.textpoint') || mark).display !== 'none');
-  const tellStandIns = (chart, dots) => {{
-    const trace = chart.data[0];
-    const hidden = new Map();
-    for (const own of dots) {{
-      const far = dot => Math.max(
-        Math.hypot(own.x - dot.x, own.y - dot.y) - dot.r, 1 - 3 / dot.r);
-      const answers = dots.reduce((best, dot) => far(dot) <= far(best) ? dot : best);
-      if (answers !== own) {{
-        hidden.set(answers.index,
-          [...(hidden.get(answers.index) || []), trace.text[own.index]]);
-      }}
-    }}
-    trace.customdata.forEach((row, index) => {{
-      row[row.length - 1] = hidden.has(index) ? also + hidden.get(index).join(', ') : '';
-    }});
-  }};
-  const placeNames = (chart, dots, plot) => {{
-    const hit = (a, b) => a.left < b.right + GAP && b.left < a.right + GAP
-                       && a.top < b.bottom + GAP && b.top < a.bottom + GAP;
-    const placed = [];
-    const names = drawn(chart, '.scatterlayer .textpoint text')
-      .sort((a, b) => b.__data__.x - a.__data__.x || a.__data__.i - b.__data__.i);
-    for (const name of names) {{
-      const group = name.parentElement;
-      const offset = group.transform.baseVal.getItem(0).matrix;
-      const box = name.getBoundingClientRect();
-      const w = box.width, h = box.height;
-      const anchor = name.getAttribute('text-anchor');
-      const own = dots.find(dot => dot.index === name.__data__.i);
-      // Where the library set the name: `reach` to the right of the dot's middle,
-      // `rise` down from it.
-      const [reach, rise] = anchor === 'middle' ? JSON.parse(name.dataset.home)
-        : [Math.abs(offset.e), offset.f];
-      name.dataset.home = JSON.stringify([reach, rise]);
-      // The name's top, measured from where its offset puts it, and its left edge
-      // and top when it sits beside the dot on the right.
-      const ascent = box.top - own.y - offset.f;
-      const atRight = {{start: box.left, end: box.left + 2 * reach + w,
-                       middle: own.x + reach}}[anchor];
-      const top = own.y + rise + ascent;
-      const spots = [
-        {{anchor: 'start', e: reach, f: rise, left: atRight, top}},
-        {{anchor: 'end', e: -reach, f: rise, left: atRight - 2 * reach - w, top}},
-        {{anchor: 'middle', e: 0, f: -reach - h - ascent, left: own.x - w / 2,
-         top: own.y - reach - h}},
-        {{anchor: 'middle', e: 0, f: reach - ascent, left: own.x - w / 2,
-         top: own.y + reach}},
-      ].map(spot => ({{...spot, right: spot.left + w, bottom: spot.top + h}}));
-      const spot = spots.find(spot =>
-        spot.left >= plot.left && spot.right <= plot.right
-        && spot.top >= plot.top && spot.bottom <= plot.bottom
-        && !placed.some(other => hit(spot, other))
-        && !dots.some(dot => dot !== own && hit(spot, dot.box)));
-      name.style.visibility = spot ? '' : 'hidden';
-      if (!spot) continue;
-      placed.push(spot);
-      group.setAttribute('transform', `translate(${{spot.e}},${{spot.f}})`);
-      name.setAttribute('text-anchor', spot.anchor);
-    }}
-  }};
-  const find = () => document.querySelector(`#${{card}} .js-plotly-plot`);
-  const draw = () => {{
-    const chart = find();
-    const plot = chart?.querySelector('.nsewdrag')?.getBoundingClientRect();
-    if (!plot?.width) return;
-    const dots = drawn(chart, '.scatterlayer .points path.point').map(dot => {{
-      const box = dot.getBoundingClientRect();
-      return {{index: dot.__data__.i, box, r: dot.__data__.mrc,
-              x: box.left + box.width / 2, y: box.top + box.height / 2}};
-    }});
-    tellStandIns(chart, dots);
-    placeNames(chart, dots, plot);
-  }};
-  let tended = null;
-  const tend = () => {{
-    const chart = find();
-    if (!chart || !chart.on || chart === tended) return;
-    tended = chart;
-    chart.on('plotly_afterplot', draw);
-    draw();
-  }};
-  tend();
-  new MutationObserver(tend).observe(document.body, {{childList: true, subtree: true}});
-  document.fonts.ready.then(draw);
 }}
 """
