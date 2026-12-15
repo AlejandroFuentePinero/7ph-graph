@@ -11,20 +11,24 @@ import math
 import re
 import statistics
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from itertools import combinations
 
 import pytest
 
-from graph7ph import numfmt
+from graph7ph import numfmt, palette
 from graph7ph.app import (
     AtMajors,
     _at_majors,
     Pages,
+    _archetype_count_card,
+    _archetype_steps,
+    _archetype_timeline_caption,
+    _coin_range,
     _archetype_pair_tiles,
     _example_archetypes,
     _field_card,
     _archetype_tiles,
-    _archetype_timeline_figure,
     _leaderboard_box,
     _card_tiles,
     _finishes_card,
@@ -2443,101 +2447,188 @@ def test_two_archetypes_tiles_keep_both_sides_of_each_figure_and_count_the_meeti
     # of 200 decks (6%) and Storm 30 (15%). Grixis's four scored decks at two events
     # average 0.3 from the top, a finish of 0.70 with a 90% interval of 0.55 to
     # 0.80; Storm's twenty at six events average 0.5, a finish of 0.50 between 0.40
-    # and 0.60. They were both scored at five events: Grixis finished nearer the top
-    # at three (a lower norm is a better finish), Storm at one, and they were level
-    # at one. A sixth event scored Grixis alone and bounds nothing, so it is no
-    # meeting. Grixis was played at three events and Storm at seven. Every value
+    # and 0.60. Grixis was played at three events and Storm at seven. Every value
     # reads Grixis first, the order the two were given in, and says only what it is
-    # (the maintainer's ruling, 2026-11-18): no deck counts, no intervals. The
-    # meetings name who finished better more often: Grixis, 3 of 5, which a fair
-    # coin produces, so the note says so (issue #175).
+    # (the maintainer's ruling, 2026-11-18): no deck counts, no intervals. Who
+    # finished better is the running count's headline since #442, not a tile.
     landscape = _landscape(2024, 200, *_PAIR_LANDSCAPE)
     played = {"grixis": 3, "storm": 7}
-    finishes = _meetings((0.1, 0.4), (0.2, 0.6), (0.3, 0.3), (0.5, 0.2), (0.25, 0.9),
-                         (0.4, None))
 
     tiles = _archetype_pair_tiles([("grixis", "Grixis"), ("storm", "Storm")],
-                                  _shares(*_SHARES), landscape, played, finishes)
+                                  _shares(*_SHARES), landscape, played)
 
     assert _facts(tiles) == [
         ("Share in 2024", "6% vs 15%", None),
         ("Mean finish in 2024", "0.70 vs 0.50", "First place = 1"),
         ("Events played in 2024", "3 vs 7", None),
-        ("Finished better", "Grixis",
-         "Ahead of Storm at 60% of shared events (3 of 5), a split a coin could produce"),
     ]
-    # Two means that are level are level, whatever their last bit: on the real
-    # record one deck 38th of 77 met two at 37th and 39th, whose mean came out 5e-17
-    # under it, and that is no win for either side.
-    level = _archetype_pair_tiles(
-        [("grixis", "Grixis"), ("storm", "Storm")], _shares(*_SHARES), landscape, played,
-        _meetings((38 / 77, (37 / 77 + 39 / 77) / 2), (0.1, 0.4)))
-    assert 38 / 77 != (37 / 77 + 39 / 77) / 2
-    assert _facts(level)[3] == (
-        "Finished better", "Grixis",
-        "Ahead of Storm at 50% of shared events (1 of 2), a split a coin could produce")
-    # The other way round is the same comparison read from the other side: the
-    # values swap, and the one ahead is still Grixis.
+    # The other way round is the same comparison read from the other side.
     swapped = _archetype_pair_tiles(
-        [("storm", "Storm"), ("grixis", "Grixis")], _shares(*_SHARES), landscape, played,
-        _meetings((0.4, 0.1), (0.6, 0.2), (0.3, 0.3), (0.2, 0.5), (0.9, 0.25)))
-    assert [tile.value for tile in swapped] == [
-        "15% vs 6%", "0.50 vs 0.70", "7 vs 3", "Grixis"]
-    assert swapped[3].note == _facts(tiles)[3][2]
-    # Twelve meetings all to Storm is no split a coin produces, so no hedge; and
-    # one each is no lead at all.
-    swept = _archetype_pair_tiles(
-        [("grixis", "Grixis"), ("storm", "Storm")], _shares(*_SHARES), landscape, played,
-        _meetings(*[(0.6, 0.1)] * 12))
-    assert _facts(swept)[3] == (
-        "Finished better", "Storm", "Ahead of Grixis at 100% of shared events (12 of 12)")
-    even = _archetype_pair_tiles(
-        [("grixis", "Grixis"), ("storm", "Storm")], _shares(*_SHARES), landscape, played,
-        _meetings((0.1, 0.4), (0.4, 0.1)))
-    assert _facts(even)[3] == (
-        "Finished better", "Level", "Each ahead at 1 of 2 shared events")
+        [("storm", "Storm"), ("grixis", "Grixis")], _shares(*_SHARES), landscape, played)
+    assert [tile.value for tile in swapped] == ["15% vs 6%", "0.50 vs 0.70", "7 vs 3"]
 
 
 def test_two_archetypes_tiles_say_what_one_side_or_the_pair_has_no_figure_for():
     # Zoo was played in 2024, at one event, and scored nowhere: it has a share and
     # events, and no finish to set beside Grixis's. Jund sat the year out, so it has
-    # a real zero share, no events and nothing else. And a pair the timeline
-    # refused has no meetings to count: it says how many events the two share,
-    # which is why (one, or none at all).
+    # a real zero share, no events and nothing else.
     landscape = _landscape(2024, 200, *_PAIR_LANDSCAPE)
     shares = _shares(*_SHARES)
     played = {"grixis": 3, "storm": 7, "zoo": 1}
 
     with_zoo = _archetype_pair_tiles([("grixis", "Grixis"), ("zoo", "Zoo")],
-                                     shares, landscape, played, None, met=1)
+                                     shares, landscape, played)
     assert _facts(with_zoo) == [
         ("Share in 2024", "6% vs 2%", None),
         ("Mean finish in 2024", "0.70 vs n/a", "First place = 1"),
         ("Events played in 2024", "3 vs 1", None),
-        ("Finished better", "n/a", "Both placed at only 1 event"),
     ]
     neither = _archetype_pair_tiles([("zoo", "Zoo"), ("jund", "Jund")],
-                                    shares, landscape, played, None)
+                                    shares, landscape, played)
     assert _facts(neither) == [
         ("Share in 2024", "2% vs 0%", None),
         ("Mean finish in 2024", "n/a vs n/a", "No scored deck in 2024"),
         ("Events played in 2024", "1 vs 0", None),
-        ("Finished better", "n/a", "Never both placed at one event"),
     ]
     # A year too thin to place on a landscape has no finish for either side.
     assert _facts(_archetype_pair_tiles(
-        [("grixis", "Grixis"), ("storm", "Storm")], shares, None, played, None))[1:3] == [
+        [("grixis", "Grixis"), ("storm", "Storm")], shares, None, played))[1:3] == [
         ("Mean finish in 2024", "n/a vs n/a", "No scored deck in 2024"),
         ("Events played in 2024", "3 vs 7", None),
     ]
 
 
-def test_two_archetypes_tiles_agree_with_each_ones_own_and_with_the_chart(live_graph):
+# --- An archetype's running count (issue #442) ---
+
+
+def _corners(card: str) -> list[tuple[str, str, str]]:
+    """Each corner of a running count: its side, its text, and its swatch's hue."""
+    return [(side, _text(body), re.search(r"background:(#\w+)", body)[1])
+            for side, body in re.findall(r"<div class='count-who (\w+)'>(.*?)</div>", card)]
+
+
+def _band_ends(card: str) -> tuple[float, float]:
+    """The coin's band's two edges at the plot's right end, in the plot's units."""
+    polygon = re.search(r"<polygon class='count-coin' points='([^']+)'", card)[1]
+    points = [tuple(map(float, point.split(","))) for point in polygon.split()]
+    right = max(x for x, _ in points)
+    edges = sorted(y for x, y in points if x == right)
+    return edges[0], edges[-1]
+
+
+def test_a_pairs_running_count_names_both_counts_in_its_corners():
+    # Worked by hand, oldest first: Grixis better (up), Storm better (down), level
+    # (flat), Grixis better twice (up, up). Grixis was ahead at 3, Storm at 1: each
+    # corner names a side and its count, never the gap alone (ruled 2026-11-17).
+    card = _archetype_count_card("Grixis", "Storm", _meetings(
+        (0.1, 0.4), (0.5, 0.2), (0.3, 0.3), (0.2, 0.6), (0.25, 0.9)))
+
+    assert "<div class='t-result-title'>Running count</div>" in card
+    assert "href='#faq-archetype-timeline'>How this is measured</a>" in card
+    # Today's headline, word for word, then the key.
+    assert ("Grixis finished better at 3 of 5 shared events, a split a coin could "
+            "produce. Counted over every year in the data.") in _text(card)
+    assert "A fair coin's range, nine times in ten" in _text(card)
+    assert "▽" not in card
+    assert _corners(card) == [
+        ("first", "Grixis ahead at 3", palette.CATEGORICAL[0]),
+        ("second", "Storm ahead at 1", palette.CATEGORICAL[1]),
+    ]
+    assert "<div class='fin-ytitle'>Events ahead</div>" in card
+    assert "<div class='fin-xtitle'>Shared events, oldest to newest</div>" in card
+    plot = _attributes(re.search(r"<svg[^>]*>", card)[0])
+    assert plot["aria-label"] == "Running count over 5 shared events: Grixis 2 ahead"
+    # After 5 events, 1 level, the band is 1.645 * sqrt(5) + 1 + 1 = 5.678 either side,
+    # further from level than the line's 2, so the scale reaches 6 and the plot is 12
+    # high, level at 6.
+    assert _scale(card) == ["+6", "Level", "+6"]
+    assert plot["viewBox"] == "0 0 5 12"
+    assert _band_ends(card) == pytest.approx((6 - 5.678, 6 + 5.678), abs=1e-3)
+
+
+def test_an_archetype_alone_counts_against_the_middle_in_the_hues_above_and_below_it():
+    # Better than the middle (up), worse (down), exactly the middle (flat), better (up),
+    # and an event with no scored deck, which is no step.
+    card = _archetype_count_card("Grixis", None, _meetings(
+        (0.2, None), (0.8, None), (0.5, None), (0.1, None), (None, None)))
+
+    assert "Grixis beat the middle of the field at 2 of 4 events" in _text(card)
+    assert _corners(card) == [
+        ("first", "Above the middle at 2", palette.CATEGORICAL[2]),
+        ("second", "Below the middle at 1", palette.CATEGORICAL[7]),
+    ]
+    assert "<div class='fin-xtitle'>Events, oldest to newest</div>" in card
+    plot = _attributes(re.search(r"<svg[^>]*>", card)[0])
+    assert plot["aria-label"] == "Running count over 4 events: 1 above the middle"
+    # After 4 events, 1 level, alone: from -(4.29 - 1) to +(4.29 + 1), scale 6.
+    assert _scale(card) == ["+6", "Level", "+6"]
+    assert _band_ends(card) == pytest.approx((6 - 5.29, 6 + 3.29), abs=1e-3)
+
+
+def test_a_bounded_meeting_carries_a_triangle_on_its_step_and_its_key_line_only_then():
+    # ADR 0024: at the second event Grixis has no finish, bounded at 0.7, and Storm's
+    # 0.3 took it. The triangle sits on that step: the middle of the second of three
+    # columns, at the count after it, 0, which is level, the middle of the plot.
+    bounded = Series(cells=[
+        ArchetypeTimelinePoint(event="E0", date=datetime(2024, 1, 1), mean_norm_a=0.1,
+                               decks_a=1, mean_norm_b=0.4, decks_b=1),
+        ArchetypeTimelinePoint(event="E1", date=datetime(2024, 1, 2), mean_norm_a=None,
+                               decks_a=0, mean_norm_b=0.3, decks_b=1, bound_a=0.7),
+        ArchetypeTimelinePoint(event="E2", date=datetime(2024, 1, 3), mean_norm_a=0.2,
+                               decks_a=1, mean_norm_b=0.6, decks_b=1),
+    ])
+    card = _archetype_count_card("Grixis", "Storm", bounded)
+
+    marks = re.findall(r"<span class='count-bound' style='([^']+)'>▽</span>", card)
+    assert marks == ["left:50.000%;top:50.000%"]
+    assert "▽ Drawn at the best it could have been" in _text(card)
+    # The headline counts it to Storm as before: Grixis 2, Storm 1.
+    assert _corners(card)[1][1] == "Storm ahead at 1"
+
+    # A bound with no scored side to stand against is no step, so no triangle and no
+    # key line.
+    unsettled = Series(cells=[bounded.cells[0], bounded.cells[2], ArchetypeTimelinePoint(
+        event="E3", date=datetime(2024, 1, 4), mean_norm_a=None, decks_a=0,
+        mean_norm_b=None, decks_b=0, bound_a=0.7, bound_b=0.7)])
+    plain = _archetype_count_card("Grixis", "Storm", unsettled)
+    assert "▽" not in plain and "count-bound" not in plain
+
+
+@pytest.mark.parametrize("met, said", [
+    (1, "Grixis and Storm were both placed at only 1 event, so there is no run to "
+        "compare."),
+    (0, "Grixis and Storm were never both placed at the same event, so there is no "
+        "run to compare."),
+])
+def test_a_pair_placed_together_at_under_two_events_is_said_and_not_drawn(met, said):
+    card = _archetype_count_card("Grixis", "Storm", None, met=met)
+
+    assert "<div class='t-result-title'>Running count</div>" in card
+    assert said in _text(card)
+    assert "<svg" not in card and "count-chart" not in card
+
+
+def test_every_class_an_archetypes_running_count_emits_is_one_the_stylesheet_draws():
+    from graph7ph import theme
+
+    css = theme.build_css()
+    markup = _archetype_count_card("Grixis", "Storm", Series(cells=[
+        ArchetypeTimelinePoint(event="E0", date=datetime(2024, 1, 1), mean_norm_a=None,
+                               decks_a=0, mean_norm_b=0.3, decks_b=1, bound_a=0.7),
+        ArchetypeTimelinePoint(event="E1", date=datetime(2024, 1, 2), mean_norm_a=0.2,
+                               decks_a=1, mean_norm_b=0.6, decks_b=1),
+    ]))
+    classes = {name for group in re.findall(r"class='([^']+)'", markup)
+               for name in group.split()}
+    assert {"count-chart", "count-coin", "count-bound", "count-key"} <= classes
+    for name in classes:
+        assert f".{name}" in css, name
+
+
+def test_two_archetypes_tiles_agree_with_each_ones_own(live_graph):
     # Issue #340, over the real record's ten most played archetypes, every pair of
-    # them in both orders. The first three tiles are each side's own tile's figure,
-    # the two side by side. The fourth is read a second way, off the chart drawn
-    # under the head: the events at which one line is over the other, a higher
-    # point being a better finish, of the events both lines have a point at.
+    # them in both orders: each tile is each side's own tile's figure, the two side
+    # by side. (A fourth, who finished better, is the running count's since #442.)
     shares = meta_share_over_time(live_graph)
     landscape = archetype_landscape(live_graph, latest_deck_year(shares))
     played, year_events = archetype_events_played(live_graph, latest_deck_year(shares))
@@ -2546,52 +2637,92 @@ def test_two_archetypes_tiles_agree_with_each_ones_own_and_with_the_chart(live_g
     own = {tag: _archetype_tiles(tag, shares, landscape, played.get(tag, 0), year_events)
            for tag in top}
 
-    drew = refused = level = 0
+    assert len(top) == 10
     for a in top:
         for b in top:
             if a == b:
                 continue
-            try:
-                finishes, met = archetype_timeline(live_graph, a, b), 0
-            except NotEnoughHistory as refusal:
-                finishes, met = None, refusal.found
-                refused += 1
-            share, finish, events, meetings = _archetype_pair_tiles(
-                [(a, names[a]), (b, names[b])], shares, landscape, played, finishes, met)
+            share, finish, events = _archetype_pair_tiles(
+                [(a, names[a]), (b, names[b])], shares, landscape, played)
             assert share.value == f"{own[a][0].value} vs {own[b][0].value}", (a, b)
             assert finish.value == f"{own[a][2].value} vs {own[b][2].value}", (a, b)
             assert finish.note == "First place = 1", (a, b)
             assert events.value == " vs ".join(
                 own[side][3].value.split()[0] for side in (a, b)), (a, b)
             assert share.note is None and events.note is None, (a, b)
-            if finishes is None:
-                assert meetings.value == "n/a", (a, b)
-                continue
-            drew += 1
-            figure = _archetype_timeline_figure(names[a], names[b], finishes)
-            line = {trace.name: dict(zip(trace.x, trace.y)) for trace in figure.data
-                    if trace.name in (names[a], names[b]) and trace.mode
-                    and "markers" in trace.mode}
-            both = [at for at, y in line[names[a]].items()
-                    if y is not None and line[names[b]].get(at) is not None]
-            gaps = [line[names[a]][at] - line[names[b]][at] for at in both]
-            ahead = sum(gap > 1e-9 for gap in gaps)
-            behind = sum(gap < -1e-9 for gap in gaps)
-            level += len(both) - ahead - behind
-            if ahead == behind:
-                assert meetings.value == "Level", (a, b)
-                continue
-            leader, other, led = ((names[a], names[b], ahead) if ahead > behind
-                                  else (names[b], names[a], behind))
-            assert meetings.value == leader, (a, b)
-            assert meetings.note.startswith(
-                f"Ahead of {other} at {numfmt.share(led / len(both))} of shared events "
-                f"({led} of {len(both)})"), (a, b)
 
-    # Both branches graded, and the level meetings that keep the two counts from
-    # adding up to the total are in what was graded.
-    assert drew >= 60 and len(top) == 10
-    assert drew + refused == 90
+
+def test_the_running_count_draws_the_issues_four_cases_on_the_real_record(live_graph):
+    # Issue #442's table, measured on the 2026-12 record by the prototype and quoted
+    # here: events, up, down, level, where the line ends, the band at the end, and
+    # where the line is outside it. Counted again by hand off the timeline's means,
+    # apart from the steps.
+    quoted = {
+        ("grixis", None): (120, 72, 46, 2, 26, (-17.0, 21.0), (76, date(2026, 7, 12))),
+        ("wheels", None): (20, 11, 9, 0, 2, (-8.4, 8.4), None),
+        ("grixis", "walks"): (87, 38, 48, 1, -10, (-17.3, 17.3), None),
+        ("grixis", "aluren"): (2, 0, 2, 0, -2, (-3.3, 3.3), None),
+    }
+    names = {tag: name for name, tag, _ in archetypes_with_history(live_graph)}
+    for (a, b), (events, up, down, level, end, band, outside) in quoted.items():
+        series = archetype_timeline(live_graph, a, b)
+        if b is None:
+            means = [c.mean_norm_a for c in series.cells if c.mean_norm_a is not None]
+            assert (len(means), sum(m < 0.5 for m in means),
+                    sum(m > 0.5 for m in means)) == (events, up, down), a
+        steps = _archetype_steps(series, paired=b is not None)
+        moves = [step.move for step in steps]
+        assert (len(moves), moves.count(1), moves.count(-1), moves.count(0),
+                sum(moves)) == (events, up, down, level, end), (a, b)
+        running, out = 0, []
+        for k, step in enumerate(steps, 1):
+            running += step.move
+            low, high = _coin_range(k, moves[:k].count(0), paired=b is not None)
+            out.append(not low <= running <= high)
+        assert tuple(round(edge, 1) for edge in _coin_range(
+            events, level, paired=b is not None)) == band, (a, b)
+        if outside is None:
+            assert not out[-1], (a, b)
+        else:
+            first = next(at for at in range(len(out)) if all(out[at:]))
+            assert (first + 1, steps[first].cell.date.date()) == outside, (a, b)
+        corners = re.findall(r"<div class='count-who \w+'>(.*?)</div>",
+                             _archetype_count_card(names[a], names.get(b), series))
+        assert [_text(corner).rsplit(" at ", 1)[1] for corner in corners] == [
+            str(up), str(down)], (a, b)
+
+
+def test_the_running_counts_band_agrees_with_the_headlines_hedge_on_the_real_record(
+        live_graph):
+    # Issue #442: a line outside the coin's band is exactly a count the headline does
+    # not hedge (a tie claims no lead, so it hedges nothing and sits inside). Over
+    # every archetype the picker offers, and every pair among the 40 with the most
+    # events that the timeline draws: on the 2026-12 record, 96 archetypes and 780
+    # pairs, with a level meeting among them so the level edges are graded.
+    offered = archetypes_with_history(live_graph)
+    top = sorted(offered, key=lambda row: -row[2])[:40]
+    graded = {"alone": 0, "pairs": 0, "level": 0}
+    cases = [((name, tag), None) for name, tag, _ in offered] + [
+        ((na, ta), (nb, tb)) for (na, ta, _), (nb, tb, _) in combinations(top, 2)]
+    for (name_a, a), second in cases:
+        try:
+            series = archetype_timeline(live_graph, a, second and second[1])
+        except NotEnoughHistory:
+            continue
+        name_b = second and second[0]
+        steps = _archetype_steps(series, paired=second is not None)
+        moves = [step.move for step in steps]
+        low, high = _coin_range(len(moves), moves.count(0), paired=second is not None)
+        caption = _text(_archetype_timeline_caption(name_a, name_b, series))
+        # A tie names both ("Lands and Breach each finished better at"), and "Breach
+        # finished better" holds the words "each finished better" too.
+        tie = name_b is not None and caption.startswith(
+            f"{name_a} and {name_b} each finished better")
+        claims = "coin could produce" not in caption and not tie
+        assert (not low <= sum(moves) <= high) == claims, (a, second)
+        graded["pairs" if second else "alone"] += 1
+        graded["level"] += moves.count(0) > 0
+    assert graded["alone"] >= 90 and graded["pairs"] >= 700 and graded["level"] > 0, graded
 
 
 def test_every_archetypes_tiles_agree_with_metagames_table_and_its_timeline(live_graph):

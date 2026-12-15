@@ -24,6 +24,7 @@ import shutil
 from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime, timedelta
+from itertools import combinations
 from pathlib import Path
 
 import gradio as gr
@@ -32,9 +33,7 @@ import pytest
 from graph7ph import community, numfmt, palette, parts
 from graph7ph.app import (
     _FAQ_ENTRIES,
-    _FIT_EVENTS_JS,
     Pages,
-    _archetype_timeline_figure,
     _distinguish,
     _finishes_card,
     _head_to_head,
@@ -77,9 +76,10 @@ from graph7ph.theme import (
     specialisation_js,
 )
 from graph7ph.trends import (
-    ArchetypeTimelinePoint,
+    NotEnoughHistory,
     RaceCell,
-    Series,
+    archetype_timeline,
+    archetypes_with_history,
     latest_deck_year,
     meta_share_over_time,
 )
@@ -981,13 +981,14 @@ def test_no_chart_shows_the_chart_librarys_toolbar(chromium, explorer, width):
 
 
 # The same walk over the real record, which draws the charts the suite's snapshot
-# cannot: an archetype's share and its timeline. Pilots is walked
+# cannot: an archetype's share (its running count is drawn by the page itself
+# since #442, not by the library). Pilots is walked
 # twice as Cards is, though neither of its views draws a plot of the library's: a
 # pilot's page none since #411, the head-to-head none since #422, and the
 # leaderboard none since #396. The picks are the acceptance script's own.
 RECORD_WALK = [
     ("Metagame", [], 0),
-    ("Archetypes", [("Archetype", shots.ARCHETYPE)], 2),
+    ("Archetypes", [("Archetype", shots.ARCHETYPE)], 1),
     ("Cards", [("Card", shots.CARD)], 1),
     ("Cards", [("View", "Co-occurrence"), ("Card", shots.CARD),
                ("Second card (optional)", shots.CARD_B)], 1),
@@ -1699,7 +1700,7 @@ def test_archetypes_offers_the_most_played_to_try_and_two_picked_are_the_compari
         assert len(listed) == 5 and names == listed
 
         _example_chips(page).first.click()
-        _card_titled(page, "Finishes over time").wait_for(timeout=30_000)
+        _card_titled(page, "Running count").wait_for(timeout=30_000)
         head = page.locator("#archetype-page .page-head").locator("visible=true")
         assert _name_of(head.locator(".page-name")) == names[0]
         assert shots.field(page, "Archetype").input_value().startswith(names[0] + " (")
@@ -1708,13 +1709,13 @@ def test_archetypes_offers_the_most_played_to_try_and_two_picked_are_the_compari
 
         shots.pick(page, "Second archetype (optional)", names[1])
         _named_pair(page, names[0], names[1])
-        _card_titled(page, "Finishes over time").wait_for(timeout=30_000)
+        _card_titled(page, "Running count").wait_for(timeout=30_000)
         labels = head.locator(".tile-label").all_inner_texts()
         values = head.locator(".tile-value").all_inner_texts()
+        # Three: who finished better is the running count's headline since #442.
         assert [label.upper() for label in labels] == [
-            alone[0].upper(), alone[2].upper(), alone[3].upper(), "FINISHED BETTER"]
-        assert all(re.fullmatch(r"\S+ vs \S+", value) for value in values[:3]), values
-        assert values[3] in (names[0], names[1], "Level"), values
+            alone[0].upper(), alone[2].upper(), alone[3].upper()]
+        assert all(re.fullmatch(r"\S+ vs \S+", value) for value in values), values
         # No tile runs out of the head, at this width or a phone's.
         for width in (1440, 390):
             page.set_viewport_size({"width": width, "height": 900})
@@ -1920,7 +1921,7 @@ def test_a_pick_brings_its_result_into_view_on_the_real_record(chromium, record)
     try:
         shots.tab(page, "Archetypes")
         shots.pick(page, "Archetype", shots.ARCHETYPE)
-        _card_titled(page, "Finishes over time").wait_for(timeout=30_000)
+        _card_titled(page, "Running count").wait_for(timeout=30_000)
         archetype = _settled_top(page, page.locator(
             ".view-body", has=page.locator(".page-head")).locator("visible=true").first)
 
@@ -2310,9 +2311,9 @@ def test_a_pilot_who_is_not_ranked_is_drawn_a_pip_for_each_major_event_of_the_fi
 def test_a_drawn_archetype_page_runs_head_then_share_then_finishes(chromium, record):
     # Issue #332: everything about one archetype was split across two tabs, two picks
     # and no numbers. One pick draws its page: the name in the display face, a
-    # descriptor and four tiles, then its share over time and its finishes over
-    # time, with the page's top brought into view. A second archetype is compared
-    # on both charts and named in the descriptor. The suite's snapshot has no
+    # descriptor and four tiles, then its share over time and its running count
+    # (#442), with the page's top brought into view. A second archetype is compared
+    # on both cards and named in the descriptor. The suite's snapshot has no
     # archetype with a timeline, so this is the real record's.
     page = _loaded(chromium, record)
     try:
@@ -2322,24 +2323,26 @@ def test_a_drawn_archetype_page_runs_head_then_share_then_finishes(chromium, rec
                  .filter(part => part.getBoundingClientRect().height > 0).length"""
         )
         shots.pick(page, "Archetype", shots.ARCHETYPE)
-        _card_titled(page, "Finishes over time").wait_for(timeout=30_000)
+        _card_titled(page, "Running count").wait_for(timeout=30_000)
         read = page.evaluate(_PAGE_FROM_THE_TOP)
         name = _name_of(page.locator(".page-name").locator("visible=true"))
         alone = _lines_named(page)
 
         shots.pick(page, "Second archetype (optional)", shots.ARCHETYPE_B)
         _named_pair(page, shots.ARCHETYPE, shots.ARCHETYPE_B)
-        _card_titled(page, "Finishes over time").wait_for(timeout=30_000)
+        _card_titled(page, "Running count").wait_for(timeout=30_000)
         compared = _lines_named(page)
     finally:
         page.close()
 
     # It opens on its picker and nothing else: no head and no card.
     assert opened_on == 0
-    assert read["order"] == [*_HEAD, "Share over time", "Finishes over time"]
+    assert read["order"] == [*_HEAD, "Share over time", "Running count"]
     assert read["tiles"] == 4 and _display_face(read) and name == shots.ARCHETYPE
-    assert alone == [[shots.ARCHETYPE]] * 2
-    assert compared == [[shots.ARCHETYPE, shots.ARCHETYPE_B]] * 2
+    # The share chart is the one chart the library draws; the running count is the
+    # page's own.
+    assert alone == [[shots.ARCHETYPE]]
+    assert compared == [[shots.ARCHETYPE, shots.ARCHETYPE_B]]
 
 
 def _lines_named(page) -> list[list[str]]:
@@ -2362,8 +2365,8 @@ def test_the_acceptance_scripts_refused_state_is_a_refusal_on_the_real_record(
     # grouped one of the two names under a family (#382), and the pass stopped at its
     # sixth state with no such archetype to pick. The state is driven here as the
     # script drives it. It ends on a pair the page names in its head, the sentence
-    # saying the two cannot be compared, and one chart, their share: the finishes
-    # card draws none.
+    # saying the two cannot be compared, and one chart, their share: the running
+    # count card holds its title and that sentence, and draws nothing.
     refused = next(shot for shot in shots.recipes() if shot.name == "archetypes-refused")
     page = _loaded(chromium, record, on=None)
     try:
@@ -2372,7 +2375,8 @@ def test_the_acceptance_scripts_refused_state_is_a_refusal_on_the_real_record(
         said = page.locator("#archetype-page").get_by_text(
             "so there is no run to compare").locator("visible=true").all_inner_texts()
         charts = _lines_named(page)
-        finishes = _card_titled(page, "Finishes over time").count()
+        count = _card_titled(page, "Running count")
+        finishes, plots = count.count(), count.locator("svg").count()
     finally:
         page.close()
 
@@ -2380,7 +2384,7 @@ def test_the_acceptance_scripts_refused_state_is_a_refusal_on_the_real_record(
     assert len(said) == 1 and re.fullmatch(
         re.escape(f"{first} and {second} ") + "were (never both placed at the same event"
         "|both placed at only 1 event), so there is no run to compare.", said[0]), said
-    assert charts == [[first, second]] and finishes == 0
+    assert charts == [[first, second]] and (finishes, plots) == (1, 0)
 
 
 def test_the_acceptance_script_says_when_a_build_has_no_pair_to_refuse(suite_bundle):
@@ -2389,6 +2393,133 @@ def test_the_acceptance_script_says_when_a_build_has_no_pair_to_refuse(suite_bun
     # the picker with nothing to type.
     with pytest.raises(SystemExit, match="no two archetypes .* refuses to compare"):
         shots.refused_pair(suite_bundle)
+
+
+# An archetype's running count read off the page (issue #442): its plot, its corners'
+# text and boxes, its key, each ▽ with its box and size, its x title, and whether the
+# page scrolls sideways.
+_ARCHETYPE_COUNT_DRAWN = """() => {
+    const box = el => { const r = el.getBoundingClientRect();
+      return {left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+              height: r.height}; };
+    const card = [...document.querySelectorAll('#archetype-page .count-chart')]
+      .find(el => el.getBoundingClientRect().height > 0).closest('.insight-card');
+    return {plot: box(card.querySelector('.count-plot')),
+            names: [...card.querySelectorAll('.count-who')].map(name => (
+              {text: name.innerText, ...box(name)})),
+            key: card.querySelector('.count-key').innerText,
+            bounds: [...card.querySelectorAll('.count-bound')].map(mark => (
+              {...box(mark), size: getComputedStyle(mark).fontSize})),
+            coin: card.querySelectorAll('polygon.count-coin').length,
+            xtitle: card.querySelector('.fin-xtitle').innerText,
+            sideways: document.documentElement.scrollWidth
+                      - document.documentElement.clientWidth}; }"""
+
+
+def _count_drawn(page, corners: tuple[str, str]) -> dict:
+    """The running count once its corners read ``corners``."""
+    page.wait_for_function(
+        "(want) => { const shown = [...document.querySelectorAll('#archetype-page .count-who')]"
+        ".filter(el => el.getBoundingClientRect().height > 0).map(el => el.innerText);"
+        " return JSON.stringify(shown) === JSON.stringify(want); }",
+        arg=list(corners), timeout=30_000)
+    page.locator("#archetype-page .count-plot").locator("visible=true").scroll_into_view_if_needed()
+    return page.evaluate(_ARCHETYPE_COUNT_DRAWN)
+
+
+def _assert_count_frame(drawn: dict, width: str) -> None:
+    """The frame every archetype running count keeps: the head-to-head's plot height
+    at the width, both corners inside the plot at its right, the coin's band, and no
+    sideways scroll."""
+    plot = drawn["plot"]
+    assert plot["height"] == pytest.approx(160 if width == "phone" else 200, abs=0.5)
+    first, second = drawn["names"]
+    assert first["top"] - plot["top"] < 12 and plot["bottom"] - second["bottom"] < 12
+    for name in (first, second):
+        assert name["left"] > plot["left"] and name["right"] <= plot["right"], name
+        assert plot["top"] <= name["top"] and name["bottom"] <= plot["bottom"], name
+    assert drawn["coin"] == 1
+    assert drawn["key"].startswith("A fair coin's range, nine times in ten")
+    assert drawn["sideways"] <= 0
+
+
+@pytest.mark.parametrize("width", ["desktop", "phone"])
+def test_an_archetypes_running_count_draws_the_issues_four_cases_on_the_real_record(
+        chromium, record, width):
+    # Issue #442's four cases, picked as a reader picks them, with each corner's count
+    # quoted from the issue's table of the 2026-12 record.
+    page = _loaded(chromium, record, width)
+    try:
+        shots.tab(page, "Archetypes")
+        drawn = {}
+        shots.pick(page, "Archetype", "Wheels")
+        drawn["Wheels"] = _count_drawn(
+            page, ("Above the middle at 11", "Below the middle at 9"))
+        shots.pick(page, "Archetype", "Grixis")
+        drawn["Grixis"] = _count_drawn(
+            page, ("Above the middle at 72", "Below the middle at 46"))
+        shots.pick(page, "Second archetype (optional)", "Walks")
+        drawn["Walks"] = _count_drawn(page, ("Grixis ahead at 38", "Walks ahead at 48"))
+        shots.pick(page, "Second archetype (optional)", "Aluren")
+        drawn["Aluren"] = _count_drawn(page, ("Grixis ahead at 0", "Aluren ahead at 2"))
+    finally:
+        page.close()
+
+    for case, read in drawn.items():
+        _assert_count_frame(read, width)
+        assert read["xtitle"] == ("Events, oldest to newest" if case in ("Wheels", "Grixis")
+                                  else "Shared events, oldest to newest").upper(), case
+        # The key names the ▽ only where one is drawn.
+        assert ("Drawn at the best it could have been" in read["key"]) == bool(
+            read["bounds"]), case
+
+
+def _bounded_pair() -> tuple[str, str, int]:
+    """Two archetypes of the real record whose running count draws a ▽, as the picker
+    names them, and how many: the pair of the most played archetypes with the most
+    bounded meetings. Picked by count, never by name."""
+    conn = open_for_reading(artifact_path())
+    offered = sorted(archetypes_with_history(conn), key=lambda row: -row[2])[:25]
+    best = None
+    for (name_a, a, _), (name_b, b, _) in combinations(offered, 2):
+        try:
+            cells = archetype_timeline(conn, a, b).cells
+        except NotEnoughHistory:
+            continue
+        bounded = sum(any(is_bound for _, is_bound in cell.drawn()) for cell in cells)
+        if bounded and (best is None or bounded > best[2]):
+            best = (name_a, name_b, bounded)
+    assert best, "no pair of the 25 most played draws a bound"
+    return best
+
+
+@pytest.mark.parametrize("width", ["desktop", "phone"])
+def test_a_bounded_meeting_draws_its_triangle_at_a_fixed_size_on_the_real_record(
+        chromium, record, width):
+    # ADR 0024, on one of the pairs the record bounds: each bounded meeting is a ▽ on
+    # its step, at the key's own type size at every width, and the key names it.
+    name_a, name_b, bounded = _bounded_pair()
+    page = _loaded(chromium, record, width)
+    try:
+        shots.tab(page, "Archetypes")
+        shots.pick(page, "Archetype", name_a)
+        shots.pick(page, "Second archetype (optional)", name_b)
+        _named_pair(page, name_a, name_b)
+        page.locator("#archetype-page .count-bound").locator("visible=true").first.wait_for(
+            timeout=30_000)
+        corners = page.locator("#archetype-page .count-who").locator(
+            "visible=true").all_inner_texts()
+        read = _count_drawn(page, tuple(corners))
+    finally:
+        page.close()
+
+    _assert_count_frame(read, width)
+    assert len(read["bounds"]) == bounded
+    assert "▽ Drawn at the best it could have been" in read["key"]
+    plot = read["plot"]
+    for mark in read["bounds"]:
+        assert mark["size"] == "12px" and mark["height"] < 20, mark
+        assert plot["left"] < mark["left"] and mark["right"] < plot["right"] + 8, mark
 
 
 # What a card's view holds besides its cards: anything that draws a graph, and the
@@ -2774,7 +2905,7 @@ def test_the_standings_open_an_archetypes_page_and_how_they_are_measured_on_the_
         archetype = link.inner_text()
         link.click()
         _assert_opened(page, "Archetypes", archetype, address)
-        _card_titled(page, "Finishes over time").wait_for(timeout=30_000)
+        _card_titled(page, "Running count").wait_for(timeout=30_000)
     finally:
         page.close()
 
@@ -3029,7 +3160,8 @@ def _assert_each_chart_opens_its_entry(page, walk, entries: dict) -> None:
         # and the Specialisation card under it where the pilot has one (#419), and
         # the head-to-head's card of finishes at shared events (#422) and, for a
         # pair with three or more, its running count (#433). And a card's Usage
-        # card, a table beside a box (#432), and its Played with card (#436).
+        # card, a table beside a box (#432), and its Played with card (#436). And an
+        # archetype's running count (#442), drawn by the page rather than the library.
         finishes = name == "Pilots" and [label for label, _ in picks] == ["Pilot"]
         carded = finishes and "Specialisation" in entries
         shared = name == "Pilots" and ("View", "Head-to-head") in picks
@@ -3038,8 +3170,9 @@ def _assert_each_chart_opens_its_entry(page, walk, entries: dict) -> None:
         played = name == "Cards" and ("View", "Co-occurrence") in picks
         tabled = name == "Metagame" and any(
             title.startswith("The field in") for title in entries)
+        stepped = name == "Archetypes" and bool(picks)
         linked = (charts + tabled + finishes + carded + shared + counted + usage
-                  + played)
+                  + played + stepped)
         if not linked:
             continue
         _walked(page, [(name, picks, charts)])
@@ -3096,7 +3229,7 @@ def test_each_chart_opens_how_it_is_measured_on_the_real_record(chromium, record
     try:
         _assert_each_chart_opens_its_entry(page, RECORD_WALK, {
             f"The field in {year}": "faq-meta", "Share over time": "faq-meta",
-            "Finishes over time": "faq-archetype-timeline",
+            "Running count": "faq-archetype-timeline",
             "Adoption over time": "faq-adoption", "Usage": "faq-usage",
             "Played with": "faq-cooccurrence",
             "Finishes": "faq-pilot-page", "Specialisation": "faq-affinity",
@@ -3556,7 +3689,7 @@ def test_a_finishes_archetype_and_its_decklist_each_open_on_the_real_record(
         name.click()
 
         _assert_opened(page, "Archetypes", archetype, address)
-        _card_titled(page, "Finishes over time").wait_for(timeout=30_000)
+        _card_titled(page, "Running count").wait_for(timeout=30_000)
         assert shots.field(page, "Archetype").input_value().startswith(archetype + " (")
         assert shots.field(page, "Second archetype (optional)").input_value() == ""
         assert _name_of(page.locator("#archetype-page .page-name").locator(
@@ -4262,177 +4395,6 @@ def test_on_a_phone_a_tapped_dot_keeps_its_value_up_until_the_next_tap(chromium,
 
     assert tapped is not None and tapped[0].endswith(" players")
     assert after is None
-
-
-@contextmanager
-def _timeline_of(chromium, figure, width: str = "desktop"):
-    """A page holding one finish timeline in the card the app draws it in, with the
-    page script the app loads, at one of the three widths."""
-    with gr.Blocks() as demo:
-        with gr.Group(elem_classes="insight-card", elem_id="timeline"):
-            gr.Plot(value=figure)
-        demo.load(fn=None, js=_FIT_EVENTS_JS)
-    _, url, _ = demo.launch(prevent_thread_lock=True, **launch_kwargs())
-    tab = chromium.new_page(**shots.VIEWPORTS[width])
-    try:
-        tab.goto(url, wait_until="networkidle")
-        tab.locator("#timeline .scatterlayer .point").first.wait_for(
-            state="attached", timeout=30_000)
-        tab.wait_for_timeout(1000)
-        yield tab
-    finally:
-        tab.close()
-        demo.close()
-
-
-def _timeline(events: int, second: bool = True) -> Series:
-    """An archetype's finishes at ``events`` events a day apart, the last of them
-    today's, beside a second archetype's unless ``second`` is off."""
-    return Series(cells=[
-        ArchetypeTimelinePoint(
-            event=f"E{at}", date=datetime(2026, 1, 1) + timedelta(days=at),
-            mean_norm_a=0.2 + 0.6 * (at % 3) / 2, decks_a=1,
-            mean_norm_b=0.5 if second else None, decks_b=int(second),
-        )
-        for at in range(events)
-    ])
-
-
-# What a timeline draws, read off the running page: the stretch of its x axis on
-# show, how wide its plot is, the range control under it, every word it sets, and
-# the lines and fills it paints.
-_TIMELINE_AS_DRAWN = """() => {
-  const chart = document.querySelector('#timeline .js-plotly-plot');
-  const strip = chart.querySelector('.rangeslider-bg');
-  const painted = selector => [...chart.querySelectorAll('.cartesianlayer ' + selector)]
-    .filter(path => (path.getAttribute('d') || '').length > 1).length;
-  return {
-    range: chart._fullLayout.xaxis.range,
-    plot: chart._fullLayout._size.w,
-    strip: {height: strip.getBoundingClientRect().height,
-            fill: getComputedStyle(strip).fill, edge: getComputedStyle(strip).stroke},
-    words: [...chart.querySelectorAll('text')].map(text => text.textContent),
-    lines: painted('.js-line'), fills: painted('.js-fill'),
-    points: chart.querySelectorAll('.cartesianlayer .point').length,
-    sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  };
-}"""
-
-
-@pytest.mark.parametrize("width", ["phone", "desktop", "wide"])
-def test_a_long_pair_opens_on_as_many_of_its_latest_events_as_the_plot_has_room_for(
-    chromium, width
-):
-    # AC (#335): evenly spaced, forty shared events still do not fit a phone, where the
-    # two lines were unreadable in the prototype with every event on screen. A plot
-    # too narrow to give each event 10px opens on the latest that fit, and the strip
-    # under it reaches the rest. A desktop has the room and opens on them all.
-    figure = _archetype_timeline_figure("Storm", "Lands", _timeline(40))
-    with _timeline_of(chromium, figure, width) as page:
-        read = page.evaluate(_TIMELINE_AS_DRAWN)
-
-    first, last = read["range"]
-    # Whatever it opens on ends at the latest event, three quarters of a slot past
-    # its ring: event 39.
-    assert last == pytest.approx(39.75)
-    if width == "phone":
-        # As many as fit: each event on show has its 10px, and one more would not.
-        on_show = last - first
-        assert on_show < 40
-        assert read["plot"] / on_show >= 10 > read["plot"] / (on_show + 1)
-    else:
-        assert read["plot"] > 400
-        assert first == pytest.approx(-0.75)
-    assert read["sideways"] == 0
-
-
-@pytest.mark.parametrize("second", [True, False], ids=["pair", "solo"])
-def test_a_timelines_range_control_is_drawn_as_a_plain_strip(chromium, second):
-    # AC (#335): the range control carries no instruction text and no accent tint, on
-    # the running page.
-    figure = _archetype_timeline_figure(
-        "Storm", "Lands" if second else None, _timeline(6, second))
-    with _timeline_of(chromium, figure) as page:
-        read = page.evaluate(_TIMELINE_AS_DRAWN)
-
-    _assert_a_plain_strip(read["strip"], read["words"])
-
-
-@pytest.mark.parametrize("width", ["phone", "desktop"])
-def test_a_solo_timeline_paints_its_events_as_points_and_nothing_else(chromium, width):
-    # AC (#335): the single timeline shows points and the 0.5 line, with no fill and no
-    # smoothed line. On the running page: a point for every event, and no line and no
-    # filled area drawn for the series.
-    figure = _archetype_timeline_figure("Storm", None, _timeline(40, second=False))
-    with _timeline_of(chromium, figure, width) as page:
-        read = page.evaluate(_TIMELINE_AS_DRAWN)
-
-    assert read["points"] == 40
-    assert (read["lines"], read["fills"]) == (0, 0)
-    assert read["sideways"] == 0
-
-
-def test_a_long_rivalry_opens_on_its_latest_events_on_a_phone_on_the_real_record(
-    chromium, record
-):
-    # AC (#335): the explorer itself loads the script that fits a pair chart to its
-    # plot, which the pages above load by hand. The suite's snapshot has no pair to
-    # draw, so this is the real record's most played two, who share more events than
-    # a phone has room for: the chart opens on the latest of them, each with its 10px.
-    page = _loaded(chromium, record, "phone")
-    try:
-        shots.tab(page, "Archetypes")
-        shots.pick(page, "Archetype", shots.ARCHETYPE)
-        shots.pick(page, "Second archetype (optional)", shots.ARCHETYPE_B)
-        _named_pair(page, shots.ARCHETYPE, shots.ARCHETYPE_B)
-        _card_titled(page, "Finishes over time").wait_for(timeout=30_000)
-        page.wait_for_timeout(2000)
-        read = page.evaluate(
-            "() => { const chart = [..." + _OPEN_TAB + """.querySelectorAll('.js-plotly-plot')]
-                 .filter(chart => chart.getBoundingClientRect().height > 0).pop();
-               const line = chart.data.find(trace => trace.name && trace.x.length > 1);
-               return {range: chart._fullLayout.xaxis.range, events: line.x.length,
-                       plot: chart._fullLayout._size.w,
-                       sideways: document.documentElement.scrollWidth
-                                 - document.documentElement.clientWidth}; }"""
-        )
-    finally:
-        page.close()
-
-    first, last = read["range"]
-    on_show = last - first
-    assert read["events"] > on_show
-    assert last == pytest.approx(read["events"] - 0.25)
-    assert read["plot"] / on_show >= 10 > read["plot"] / (on_show + 1)
-    assert read["sideways"] == 0
-
-
-def test_a_fitted_pair_follows_its_plots_width_until_a_reader_slices_it(chromium):
-    # AC (#335): what the page opens a long pair on is the page's guess, made from the
-    # plot's width, so it is made again when the width changes: a phone turned on its
-    # side, or a chart first drawn at a width it does not keep. From the first range a
-    # reader sets it is theirs, and no later change of width takes it from them.
-    figure = _archetype_timeline_figure("Storm", "Lands", _timeline(40))
-    shown = "() => document.querySelector('#timeline .js-plotly-plot')._fullLayout.xaxis.range"
-    wide, narrow = ({"width": 1440, "height": 900}, {"width": 390, "height": 844})
-    with _timeline_of(chromium, figure, "phone") as page:
-        def at(viewport):
-            page.set_viewport_size(viewport)
-            page.wait_for_timeout(1500)
-            return page.evaluate(shown)
-
-        opened = page.evaluate(shown)
-        widened = at(wide)
-        narrowed = at(narrow)
-        page.evaluate(
-            "() => Plotly.relayout(document.querySelector('#timeline .js-plotly-plot'),"
-            " {'xaxis.range': [5, 15]})")
-        sliced = at(wide)
-
-    assert opened[1] - opened[0] < 40
-    assert widened == pytest.approx([-0.75, 39.75])
-    assert narrowed == pytest.approx(opened)
-    assert sliced == pytest.approx([5, 15])
 
 
 # --- A pilot's Specialisation card (issue #419) ---
@@ -5555,7 +5517,7 @@ def test_an_archetypes_page_links_its_deck_example_and_a_pair_one_each(chromium,
         shots.tab(page, "Archetypes")
         names = _example_chips(page).all_inner_texts()[:2]
         _example_chips(page).first.click()
-        _card_titled(page, "Finishes over time").wait_for(timeout=30_000)
+        _card_titled(page, "Running count").wait_for(timeout=30_000)
         head = page.locator("#archetype-page .page-head").locator("visible=true")
         solo = head.locator(".page-name").inner_text()
         solo_links = head.locator(".page-name a").evaluate_all(
