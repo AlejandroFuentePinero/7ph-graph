@@ -199,7 +199,8 @@ def _slots(sides: list[Side], totals, top: float, year: int) -> tuple[str, bool]
     for quarter in range(1, 5):
         total = totals.get((year, quarter))
         if total is None:
-            slots += (f"<div class='q none' title='{year} Q{quarter}: no event'>"
+            slots += (f"<div class='q none' data-tip='No event' "
+                      f"data-tip-more='{year} Q{quarter}'>"
                       "<span class='gone'>No event</span>"
                       f"<span class='qn'>Q{quarter}</span></div>")
             continue
@@ -208,12 +209,13 @@ def _slots(sides: list[Side], totals, top: float, year: int) -> tuple[str, bool]
             n = side.quarters.get((year, quarter), 0)
             share = n / total
             thin = thin or (total < THIN and n > 0)
-            said = (f"{year} Q{quarter}: {side.name} {numfmt.share(share)}, "
-                    f"{numfmt.count_of(n, total, 'decks')}")
+            strong = (f"{side.name} " if len(sides) > 1 else "") + numfmt.share(share)
+            more = f"{numfmt.count_of(n, total, 'decks')} \u00b7 {year} Q{quarter}"
             columns += (
                 f"<span class='col{'' if n else ' zero'}{' cut' if share > top else ''}' "
                 f"style='--share:{min(share, top):.5f};--hue:{side.hue}' "
-                f"title='{html.escape(said, quote=True)}'>"
+                f"data-tip='{html.escape(strong, quote=True)}' "
+                f"data-tip-more='{html.escape(more, quote=True)}'>"
                 f"<em>{numfmt.share(share) if n else ''}</em></span>")
         slots += (f"<div class='q{' thin' if total < THIN else ''}'>{columns}"
                   f"<span class='qn'>Q{quarter}</span></div>")
@@ -407,7 +409,12 @@ def _page_css() -> str:
   visibility: hidden !important; padding: 0 !important; margin: 0 !important;
   border: 0 !important;
 }}
+/* The gap under a card is the system's 1.25rem. As padding on the wrapper: Gradio
+   sets an HTML block as tall as its content box, so the card's own bottom margin
+   fell outside it and the next card sat 1px under this one. The build draws the
+   card in a `gr.Group` of its own, as every other card is, and needs none of this. */
 .p407 > .insight-card {{ margin-bottom: 0; }}
+.p407:has(> .insight-card) {{ padding-bottom: 1.25rem; }}
 .p407 .sense {{
   font-weight: 400; letter-spacing: 0; text-transform: none; margin-left: 0.3rem;
   color: inherit;
@@ -438,6 +445,7 @@ def _page_css() -> str:
   height: calc(var(--share) / var(--top) * 100%); min-height: 2px;
   background: var(--hue); border-radius: 2px 2px 0 0;
 }}
+.p407 .col.hot {{ filter: brightness(1.25); }}
 .p407 .col.zero {{ background: var(--text-mute); opacity: 0.6; border-radius: 0; }}
 .p407 .q.thin .col:not(.zero) {{
   background: transparent; box-shadow: inset 0 0 0 1.5px var(--hue);
@@ -677,6 +685,53 @@ _PAGE_JS = """
     if (event.key === "ArrowRight") step(1);
   });
   apply();
+
+  // A column says its value in one box, the Community page's (`.cm-tip`): under
+  // the pointer at once, and under a finger, where a tap leaves it up until the
+  // next tap or a scroll. The whole height of a column's lane answers, so a flat
+  // stub and a thin column are as easy to point at as a tall one.
+  const tip = document.createElement("div");
+  tip.className = "cm-tip";
+  tip.setAttribute("role", "status");
+  (document.querySelector(".gradio-container") || document.body).append(tip);
+  let hot = null;
+  const hush = () => {
+    tip.style.display = "none";
+    if (hot) hot.classList.remove("hot");
+    hot = null;
+  };
+  const mark = (event) => {
+    const slot = event.target.closest && event.target.closest(".p407 .q");
+    if (!slot) return null;
+    const columns = [...slot.querySelectorAll(".col")];
+    if (!columns.length) return slot;
+    const far = (column) => {
+      const box = column.getBoundingClientRect();
+      return Math.abs(event.clientX - (box.left + box.width / 2));
+    };
+    return columns.reduce((best, column) => (far(column) < far(best) ? column : best));
+  };
+  const point = (event) => {
+    const at = mark(event);
+    if (!at) { if (event.pointerType !== "touch" || event.type === "pointerdown") hush(); return; }
+    if (at === hot) return;
+    hush();
+    hot = at;
+    at.classList.add("hot");
+    tip.textContent = "";
+    tip.appendChild(document.createElement("b")).textContent = at.dataset.tip;
+    tip.appendChild(document.createTextNode(at.dataset.tipMore));
+    tip.style.display = "block";
+    const box = at.getBoundingClientRect();
+    const x = box.left + box.width / 2, y = at.classList.contains("col") ? box.top : box.bottom - 40;
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(8, Math.min(x - w / 2, innerWidth - w - 8)) + "px";
+    tip.style.top = (y - h - 14 < 8 ? y + 18 : y - h - 14) + "px";
+  };
+  document.addEventListener("pointermove", point);
+  document.addEventListener("pointerdown", point);
+  addEventListener("scroll", hush, {passive: true});
+
   const open = () => { const t = tab(); if (t) t.click(); else requestAnimationFrame(open); };
   open();
 }
