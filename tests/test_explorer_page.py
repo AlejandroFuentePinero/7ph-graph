@@ -2603,9 +2603,11 @@ def test_an_archetypes_share_over_time_draws_the_issues_five_cases_on_the_real_r
                 n = counts[_QUOTED_SIDES.index(side)]
                 share = n / total
                 hollow = hollow or (total < 50 and n > 0)
-                figure = numfmt.share(share) if n and width != "phone" else ""
+                # On a phone only a cut column says its share: its height doesn't.
+                cut = total < 50 and share > top
+                figure = numfmt.share(share) if n and (width != "phone" or cut) else ""
                 assert (col["zero"], col["cut"], col["figure"]) == (
-                    not n, total < 50 and share > top, figure), (sides, key, side)
+                    not n, cut, figure), (sides, key, side)
                 if n and not col["cut"]:
                     assert col["height"] == pytest.approx(
                         share / top * read["data"]["height"], abs=1.5), (sides, key, side)

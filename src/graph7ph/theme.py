@@ -1182,6 +1182,10 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   .share-year {{ padding: 0 2px; }}
   .share-q {{ padding: 0 1px; gap: 1px; }}
   .share-col em, .share-qn, .share-gone {{ display: none; }}
+  /* A cut column's height is not its share, so it says it on a phone too, with the
+     desktop's headroom over the plot for it. */
+  .share-q.thin .share-col.cut em {{ display: block; }}
+  .share-data:has(.cut) {{ inset: 24px 0 0 0; }}
   .share-ynames {{ margin-top: 0.4rem; }}
   .share-yname {{ font-size: 12px; gap: 0 0.35rem; }}
   .share-of {{ flex: 1 0 100%; font-size: 11px; }}

@@ -2623,7 +2623,8 @@ amendment.
   measured, the key where there is one, then the y title "Share of decks, a column a
   quarter". No caption: the title and the axis say it (#425).
 - **On a phone** the columns carry no figure and the slots no label or "No event",
-  and the year lines do the reading, without the unit. Nothing scrolls sideways at
+  and the year lines do the reading, without the unit. A cut column keeps its figure,
+  since its height is not its share, and its plot keeps the desktop's 24px over it. Nothing scrolls sideways at
   390px, a pair's 32 columns included, and the four year lines stay on one line.
 - **The figure over a column is measured on the card's ground.** The column's fill
   is a layer of its own (`::before`), so the figure, a child of the column for its
