@@ -11,7 +11,7 @@ from graph7ph.curation import load_curation
 from graph7ph.db import database_path
 from graph7ph.models import load_snapshot
 from graph7ph.provenance import provenance_path
-from graph7ph.query import HiddenGems, PilotNeighbourhood
+from graph7ph.query import PilotNeighbourhood
 from graph7ph.repairs import load_repairs
 
 
@@ -607,25 +607,8 @@ def _ns(**kwargs):
     return argparse.Namespace(**{"capture": False, "force": False, **kwargs})
 
 
-@pytest.fixture
-def small_cases(monkeypatch):
-    """Point the CLI's grader at the cases the 3-deck fixture can actually run.
-
-    The full CASES include the hidden-gem view, whose rule needs archetypes of at
-    least MIN_GEM_SLICE ranked decks and which the 3-deck fixture can only answer
-    empty. Issue #67 is capture-path orchestration
-    (grade, count, refuse unless --force), indifferent to which cases run, so the
-    tests drive the real grader and real capture over the subset the fixture
-    supports rather than mocking either. Grading correctness lives in
-    test_baseline.py.
-    """
-    subset = [c for c in bl.CASES if not isinstance(c.spec, HiddenGems)]
-    monkeypatch.setattr("graph7ph.__main__.check", functools.partial(bl.check, cases=subset))
-    monkeypatch.setattr("graph7ph.__main__.capture", functools.partial(bl.capture, cases=subset))
-
-
 def test_capture_over_a_differing_baseline_refuses_and_leaves_it_unchanged(
-    tmp_path, snapshot_dir, small_cases
+    tmp_path, snapshot_dir
 ):
     # The whole point of issue #67: at the moment the data moves the baseline goes
     # red wholesale, and a blind --capture would rubber-stamp a real regression.
@@ -647,7 +630,7 @@ def test_capture_over_a_differing_baseline_refuses_and_leaves_it_unchanged(
     assert baseline.read_bytes() == before
 
 
-def test_first_capture_writes_without_force(tmp_path, snapshot_dir, small_cases):
+def test_first_capture_writes_without_force(tmp_path, snapshot_dir):
     # With no oracle on disk there is nothing to grade or override, so the first
     # capture is a plain write (issue #67).
     db = tmp_path / "graph"
@@ -660,7 +643,7 @@ def test_first_capture_writes_without_force(tmp_path, snapshot_dir, small_cases)
 
 
 def test_a_capture_records_the_digest_of_the_code_it_was_proven_under(
-    tmp_path, snapshot_dir, small_cases
+    tmp_path, snapshot_dir
 ):
     # The oracle carries the digest of the code whose answers it holds, so a later
     # recapture can tell a data move from a code change (issue #272).
@@ -707,7 +690,7 @@ def test_a_green_capture_after_a_code_change_records_the_digest_and_moves_nothin
 
 
 def test_capture_over_an_identical_baseline_succeeds(
-    tmp_path, snapshot_dir, small_cases, capsys
+    tmp_path, snapshot_dir, capsys
 ):
     # Capture is non-deterministic (row order and float drift, research-log), so
     # "identical" is check finding no diffs, not byte-identical files. A clean
@@ -724,7 +707,7 @@ def test_capture_over_an_identical_baseline_succeeds(
 
 
 def test_force_over_a_differing_baseline_writes_and_reports_the_count(
-    tmp_path, snapshot_dir, small_cases, capsys
+    tmp_path, snapshot_dir, capsys
 ):
     db = tmp_path / "graph"
     build_graph(load_snapshot(snapshot_dir), db)
@@ -754,7 +737,7 @@ def _moved_data(baseline):
 
 
 def test_force_after_an_unproven_code_change_refuses_and_names_the_order(
-    tmp_path, snapshot_dir, small_cases
+    tmp_path, snapshot_dir
 ):
     # The gate is red and the code moved since the oracle was last proven, so
     # nobody can say whether the difference is the data or the code. The remedy
@@ -775,7 +758,7 @@ def test_force_after_an_unproven_code_change_refuses_and_names_the_order(
 
 
 def test_an_unforced_capture_over_moved_code_names_the_order_not_a_force_that_would_refuse(
-    tmp_path, snapshot_dir, small_cases
+    tmp_path, snapshot_dir
 ):
     # Without --force the old refusal said to pass it; after a code change that
     # advice leads to a second refusal, so the first one names the order instead.
@@ -794,7 +777,7 @@ def test_an_unforced_capture_over_moved_code_names_the_order_not_a_force_that_wo
 
 
 def test_force_over_an_oracle_that_records_no_proof_refuses_too(
-    tmp_path, snapshot_dir, small_cases
+    tmp_path, snapshot_dir
 ):
     # An oracle from before #272 carries no digest, so nothing says what code it
     # was proven under: the same refusal, and the same remedy records one.
@@ -813,7 +796,7 @@ def test_force_over_an_oracle_that_records_no_proof_refuses_too(
 
 
 def test_force_with_unchanged_code_accepts_a_data_move_without_printing_the_diff(
-    tmp_path, snapshot_dir, small_cases, capsys
+    tmp_path, snapshot_dir, capsys
 ):
     # The round after a fetch: the code is the one the oracle was proven under, so
     # the difference is the data and nobody has to read it (issue #272).
@@ -832,7 +815,7 @@ def test_force_with_unchanged_code_accepts_a_data_move_without_printing_the_diff
 
 
 def test_capture_over_a_malformed_baseline_refuses_without_force(
-    tmp_path, snapshot_dir, small_cases
+    tmp_path, snapshot_dir
 ):
     # A corrupt-but-nearly-good oracle is the failure this ticket exists to
     # prevent: it must read as a refusal requiring --force, not as a missing
@@ -851,7 +834,7 @@ def test_capture_over_a_malformed_baseline_refuses_without_force(
 
 
 def test_capture_over_an_unparseable_baseline_refuses_without_force(
-    tmp_path, snapshot_dir, small_cases
+    tmp_path, snapshot_dir
 ):
     # An empty or truncated baseline (an interrupted write) will not parse as JSON.
     # It is as unusable an oracle as one missing a section, so it refuses the same
@@ -869,7 +852,7 @@ def test_capture_over_an_unparseable_baseline_refuses_without_force(
     assert baseline.read_bytes() == before
 
 
-def test_force_over_a_malformed_baseline_writes(tmp_path, snapshot_dir, small_cases):
+def test_force_over_a_malformed_baseline_writes(tmp_path, snapshot_dir):
     db = tmp_path / "graph"
     build_graph(load_snapshot(snapshot_dir), db)
     baseline = tmp_path / "partial.json"

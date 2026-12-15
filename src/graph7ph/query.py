@@ -2,7 +2,7 @@
 
 Each query function turns its parameters into Cypher and returns a Subgraph the
 renderer can draw. The derived relationships ADR 0002 keeps out of the stored
-model (card usage and co-occurrence, hidden gems, pilot affinity) live here as
+model (card usage and co-occurrence, pilot affinity) live here as
 query functions instead. A ``QuerySpec`` names one query
 and its parameters, and ``run_query`` is the single seam that maps a spec to its
 function, so v1's controls and v2's RAG agent drive the same layer.
@@ -13,12 +13,9 @@ co-occurrence intersection hub) so nodes of different kinds can never collide on
 a shared string.
 """
 
-import math
-import statistics
 from dataclasses import dataclass
 from decimal import Decimal
 from datetime import datetime
-from functools import lru_cache
 from typing import Literal
 
 import ladybug
@@ -29,88 +26,6 @@ from graph7ph.db import rows
 Kind = Literal[
     "Pilot", "Deck", "Card", "Archetype", "Macro", "Event", "Placement", "Intersection"
 ]
-
-# The hidden-gem rule, fixed rather than exposed as controls (ADR 0012): the
-# question "which rare cards overperform?" has one answer, not one per dial. Every
-# one of the four was swept rather than chosen, over 144 combinations scored on
-# genuine finds (found minus what chance alone would find) under the node budget
-# below (ADR 0020). The score is exact rather than simulated, the null being a
-# convolution of hypergeometric tails, so a cell that wins by a tenth of a find
-# wins by a tenth of a find. The winning cell is a property of the corpus and has
-# moved with it: the 2026-09-01 re-sweep retired the original 0.15/5 cell, which
-# had drifted to more than half its list expected by luck, for 0.10/8 (ADR 0026),
-# the 2026-10-01 re-sweep retired that one the same way for 0.05/8 (ADR 0027), and
-# the 2026-11-19 re-sweep, under archetype families and a luck bar raised from half
-# to 60% by the owner's ruling, retired that one too, at 71% luck, for 0.04/8
-# (ADR 0031).
-MIN_GEM_DECKS = 8  # trust floor: an absolute count, so it holds at any slice size
-MAX_GEM_SHARE = 0.04  # rarity ceiling: a share, so it means the same in any slice
-GEM_TOP_CUT = 0.20  # the archetype's own best fifth, the cut a gem must crowd
-MAX_GEM_LUCK = 0.010  # how often chance alone may explain that crowding
-
-# How much of a deck's finish is explained by who piloted it, over every ranked deck
-# (one-way random-effects ICC of `placementNorm` grouped by pilot, unbalanced, 4567
-# decks over 1075 pilots). Measured, not chosen, and reported by `scripts/gem_sweep.py`
-# so it is re-read whenever the corpus grows.
-#
-# It is here because the null above counts decks and the claim needs people. A card in
-# seven of an archetype's best decks reads as seven players independently arriving at
-# the same idea, which is evidence; the same seven decks from three players is one
-# player's habit counted several times, which is not. Strong pilots finish high
-# repeatedly and carry every card in the 60 up with them, including the ones doing
-# nothing, so a pet card inherits its pilot's skill as though it were its own.
-#
-# Stratifying by event does not touch this: ADR 0004 puts one deck per pilot per event,
-# so within a stratum every deck is already a different player and the correlation lives
-# entirely across events. It is a second, independent break of the same exchangeability
-# assumption ADR 0020 leans on.
-PILOT_ICC = 0.226
-
-# Held once: `NormalDist` carries no state between calls and the deflation asks it for
-# two quantiles per screened card.
-_NORMAL = statistics.NormalDist()
-
-# The two bounds cross here: below this many ranked decks the ceiling falls under
-# the floor and the rule is empty by construction, because "rare" and "attested
-# by 8 decks" are contradictory in a small slice (8 decks IS a twenty-fifth of a
-# 200-deck archetype). That is not a bug to paper over: the slice genuinely cannot
-# support a gem claim, so it is skipped rather than lowering the floor and
-# reporting noise. Rounded UP, never to nearest: the smallest slice admitted must
-# satisfy `MIN_GEM_DECKS <= MAX_GEM_SHARE * MIN_GEM_SLICE`, and rounding down
-# would admit a slice whose band is still inverted, restoring the bug this
-# prevents.
-MIN_GEM_SLICE = math.ceil(MIN_GEM_DECKS / MAX_GEM_SHARE)
-
-# The node budget the drawn list is cut to. The tab draws every gem in the format
-# at once and has no control to narrow with, so the list cannot be allowed to
-# outgrow the canvas as the corpus fills: `MAX_GEM_LUCK` is a threshold, not a
-# length, and admits more cards from more decks on every ingest. Held here rather
-# than imported because `explore` reads this module and the import would close a
-# cycle; `test_the_gem_node_budget_is_the_render_threshold` holds the two equal.
-MAX_GEM_NODES = 250
-
-# There is deliberately no cap on how many of a gem's top-cut decks the picture draws,
-# so what the card node counts and what the canvas shows are the same set and the
-# table's "In top" column can be checked against the picture rather than explained away.
-#
-# One was carried until the null was stratified by event, on the grounds that the deck
-# layer collapses: many of an archetype's best decks run the same one card, so their
-# nodes share a neighbourhood, a force layout has nothing to separate them by, and
-# they settle on one another with their labels on top. That collapse is real and the cap
-# was not what fixed it. Measured on the built graph against the list ADR 0020 shipped,
-# a cap of five ties every one of the 27 decks it draws, where drawing all 38 ties 33
-# of them (87%). Collapsing is a property of how gems overlap inside an archetype rather than of
-# how many decks are drawn, and the capped picture is if anything the worse of the two,
-# so the cap bought 11 fewer nodes and no legibility, against a picture that disagreed
-# with its own table.
-# The node budget above is what guards the canvas, and it now cuts the list of gems
-# rather than the evidence behind each one.
-
-
-# A deck with no recorded placement cannot confirm over- or under-performance,
-# so the gem hunt ignores it. Written once and shared by every query that has to
-# agree on what "ranked" means: the slice, the cut, and the offered archetypes.
-_RANKED = "d.placementNorm IS NOT NULL"
 
 
 @dataclass(frozen=True)
@@ -134,35 +49,13 @@ class Node:
     # shared cards.
     pin: tuple[float, float] | None = None
     # The analytic values behind the node, kept as numbers rather than folded
-    # into the label: how many decks it counts (a gem's rarity, an intersection's
+    # into the label: how many decks it counts (an intersection's
     # size, a card's play-rate), and the base that count is a share of where it is
     # one. The renderer ignores them; a label is for display, these are for a consumer
     # that wants the value, so v2's tool layer need not re-derive what was computed
     # here (issue #12).
     decks: int | None = None
     total_decks: int | None = None
-    # How many distinct pilots stand behind those decks. A count, not a rate: it says
-    # whether a record is the format's or one pilot's, which the deck count cannot,
-    # since a deck is steered by whoever piloted it and pilot level is the strongest
-    # reliable signal in this data (issue #175). Carried on a gem, where a median 44%
-    # of the edge over the slice is explained by the pilots alone (issue #176).
-    pilots: int | None = None
-    # How many of those decks are in the archetype's own top cut: a gem's whole
-    # evidence, against ``decks`` as its rarity and ``total_decks`` as the archetype
-    # it is rare in (issue #184).
-    top_decks: int | None = None
-    # How often chance alone would put this many of a card this rare in that cut: the
-    # exact tail the gem was admitted on (`_gem_tails`, read inside the events the card
-    # turned up at), riding out as a value rather than only as the filter that produced
-    # it. Low is the claim.
-    gem_luck: float | None = None
-    # The event a drawn deck was played at. The gem view labels a deck by pilot and
-    # finish, so one pilot who placed the same at two events is two nodes with one
-    # label; the event is what tells them apart, carried here rather than in the
-    # label, which stays short so the picture stays readable. Nothing the app draws
-    # reads it since #330: the panel beside the graph takes a deck's event from its
-    # row of the record (`deck_records`).
-    event: str | None = None
 
 
 @dataclass(frozen=True)
@@ -190,14 +83,6 @@ class Edge:
 class Subgraph:
     nodes: list[Node]
     edges: list[Edge]
-    # How many of the drawn nodes chance alone would have put here. A property of the
-    # whole list rather than of any node in it, because it sums over every card the
-    # rule screened and rejected as well as the ones it kept, which no drawn node can
-    # see. Carried only by the gem view, where a list admitted on a probability
-    # threshold is a list with a known false-positive count and saying so is the
-    # difference between a finding and a shortlist (issue #184); ``None`` everywhere
-    # else, where nothing was screened.
-    expected_by_luck: float | None = None
 
 
 # The query spec: a serialisable description of one query and its parameters.
@@ -235,12 +120,6 @@ class CardCooccurrence:
 
 
 @dataclass(frozen=True)
-class HiddenGems:
-    """The gem view takes no parameters: it is one unfiltered picture of the format's
-    concentrated rare cards, discovered inside each archetype (issue #184)."""
-
-
-@dataclass(frozen=True)
 class PilotAffinity:
     pilot: str
 
@@ -249,7 +128,6 @@ QuerySpec = (
     PilotNeighbourhood
     | CardUsage
     | CardCooccurrence
-    | HiddenGems
     | PilotAffinity
 )
 
@@ -355,8 +233,7 @@ def card_usage_subgraph(
     the percent of that archetype's decks that run it. Adoption normalises for
     slice size, so a card that is core to an archetype stands out from one merely
     carried by a big archetype (which raw counts cannot tell apart). This owns the
-    prevalence dimension, distinct from co-occurrence (card packages) and hidden
-    gems (rarity times performance).
+    prevalence dimension, distinct from co-occurrence (card packages).
 
     Because archetypes span several macros (Grixis decks are mostly tempo but also
     midrange, control, ...), each archetype hangs under the macro where its own
@@ -745,481 +622,6 @@ def card_cooccurrence_subgraph(
     return Subgraph(nodes=list(nodes.values()), edges=edges)
 
 
-# Cached because a format holds far fewer distinct `(total, top, decks)` shapes than it
-# holds cards, and the screen asks for the same shape once per card sharing it.
-@lru_cache(maxsize=None)
-def _hypergeometric_pmf(total: int, top: int, decks: int) -> tuple[float, ...]:
-    """``P(exactly i land in the cut)``, drawing ``decks`` of ``total`` that hold ``top``.
-
-    One stratum of :func:`_gem_tails`. Exact, not simulated: integer binomials divided
-    once, so nothing is drawn, there is no seed to hold, and two calls on one artifact
-    agree bit for bit.
-    """
-    base = math.comb(total, decks)
-    # `comb` is 0 where a term is impossible (more hits than the cut holds, or more
-    # misses than sit outside it), so the range needs no bounds of its own.
-    return tuple(math.comb(top, i) * math.comb(total - top, decks - i) / base
-                 for i in range(decks + 1))
-
-
-# One stratum of the null: an event, the archetype's ranked decks played there, how many
-# of those sit in the archetype's cut, and how many of them the card is in.
-Stratum = tuple[int, int, int]
-
-
-@lru_cache(maxsize=None)
-def _gem_tails(strata: tuple[Stratum, ...]) -> tuple[float, ...]:
-    """``P(at least i land in the cut)`` for every ``i``, under the event-stratified null.
-
-    The null the whole rule rests on, and the one thing about it that is not obvious:
-    it is asked **inside each event**, not across the archetype. A card that does
-    nothing sits at the events it sits at, and within each of those it is a random one
-    of that archetype's decks there, so its hits at one event are hypergeometric and
-    the whole is their convolution. Entry ``i`` is the chance at least ``i`` land in
-    the cut, which is what an observed count is read against and, at the other end,
-    how often chance alone clears the bar.
-
-    **Inside the event, because the event decides most of whether a deck is in the
-    cut.** 26 of the 107 events publish only a top cut rather than a field: SSWam
-    records 7 decks against a field of 88, so all 7 score between 0.00 and 0.05 while
-    the ~81 entrants who missed the bracket carry no decklist here at all. That is not
-    a field-size error and the correction ADR 0015 makes does not reach it, the field
-    being right and the record short. Correcting a field in fact *strengthens* the
-    tilt, since recognising a bracket as the top of a 24-player field is recognising
-    those decks as good: Pats Birthday Brawl's mean norm moves 0.375 to 0.114 under
-    Rule B. Measured over the offered archetypes, a deck from such an event lands in
-    its archetype's cut 70% of the time against 18% for a deck from a full-coverage
-    event, so two cards of the same rarity are not exchangeable and an unstratified
-    tail is not the probability it prints.
-
-    That was ADR 0020's one wrong claim, that "the hypergeometric null is exact
-    whatever decks the cut is drawn from". Simulating the unstratified screen under
-    this null puts its true expected-by-luck at 9.3 where it reported 7.0, and 13 of
-    the 20 cards it admitted do not clear the bar once the question is asked inside
-    the event. What it costs is list length rather than evidence: 12 cards at 3.5
-    expected by luck, against 20 at a true 9.3. Charging those 12 for their pilots
-    (:func:`_pilot_deflated`) then takes the shipped list to 7.
-
-    A card whose decks all sit at one event, or in an archetype fielding one deck per
-    event, folds to forced strata and comes back 1.0. That is an answer rather than a
-    failure: there is nothing to compare the card against, so nothing about it is being
-    said.
-
-    ``strata`` arrives canonically sorted, which the cache needs and float addition
-    needs: the convolution is not associative, so an order that moved between calls
-    would move the last digits of a number the FAQ tells a reader to take as settled.
-    """
-    dist = (1.0,)
-    for stratum in strata:
-        pmf = _hypergeometric_pmf(*stratum)
-        folded = [0.0] * (len(dist) + len(pmf) - 1)
-        for i, carried in enumerate(dist):
-            if not carried:
-                continue
-            for j, chance in enumerate(pmf):
-                folded[i + j] += carried * chance
-        dist = tuple(folded)
-    tails = [0.0] * (len(dist) + 1)
-    for i in range(len(dist) - 1, -1, -1):
-        tails[i] = tails[i + 1] + dist[i]
-    return tuple(tails[:len(dist)])
-
-
-def _pilot_deflated(tail: float, decks: int, pilots: int) -> float:
-    """One tail, charged for the pilots behind it rather than the decks.
-
-    The correction is the survey-statistics one: a design effect
-    ``1 + (mean decks per pilot - 1) * PILOT_ICC`` says how many independent results
-    this card's decks are really worth, and the tail is deflated by it. A card whose
-    decks are all different players has a mean of 1, a design effect of 1, and comes
-    back untouched, which is the point: only repetition is charged for.
-
-    The deflation runs on the z scale, the standard Rao-Scott move, because the tail
-    itself has no variance to divide. That is a normal approximation to a discrete
-    tail, so it is honest about direction and size and not about the fourth digit: it
-    is here to stop a card resting on one player's habit, not to price one exactly.
-
-    What it does is pull the statistic **toward the null**, which is the whole content
-    of a reduced effective sample size, so read "deflated" as "moved toward 0.5" and not
-    as "made larger". Below 0.5 the two are the same thing and that is the only region
-    the rule reads: a tail is only ever compared against :data:`MAX_GEM_LUCK`. Above
-    0.5 the tail shrinks instead (0.8 comes back 0.75), which is the same correction
-    applied to a card finishing *under* expectation and is equally right, but it means
-    a caller must not treat this as a monotone one-way inflation over the whole 0-to-1
-    range. Nothing here does; the caller looks for the first tail under a bar of 0.01.
-    """
-    if pilots >= decks:
-        return tail
-    design = 1 + (decks / pilots - 1) * PILOT_ICC
-    z = _NORMAL.inv_cdf(1 - min(max(tail, 1e-15), 1 - 1e-15))
-    return 1 - _NORMAL.cdf(z / math.sqrt(design))
-
-
-def _luck_of_clearing(
-    strata: tuple[Stratum, ...], decks: int, pilots: int, threshold: float
-) -> float:
-    """How often chance alone admits a card of this shape at ``threshold``.
-
-    Not ``threshold`` itself, and the difference is why the count is summed this way.
-    A card in eight decks has only nine possible outcomes, so the smallest tail it can
-    reach may sit well under the bar (eight of eight in a 20% cut of 200 lands at
-    1.4e-6, against a bar of :data:`MAX_GEM_LUCK`) while a card in twenty has finer
-    steps. Each
-    card's own chance of clearing
-    is its first tail at or under the threshold, since the tails fall as the hit count
-    rises; ``0.0`` for a card so common that even all of its decks in the cut would
-    not be surprising, and for one whose strata leave it nothing to vary.
-
-    Deflated exactly as the screen deflates, so the count is summed over the bar the
-    screen actually applied rather than the one it would have without pilots.
-    """
-    return next(
-        (deflated
-         for tail in _gem_tails(strata)
-         if (deflated := _pilot_deflated(tail, decks, pilots)) <= threshold),
-        0.0,
-    )
-
-
-@dataclass(frozen=True)
-class _Gem:
-    """One admitted card: what it rests on, and what drawing it would cost."""
-
-    luck: float
-    tag: str
-    canon: str
-    name: str
-    arch_name: str
-    total: int  # the archetype's ranked decks, the base its rarity is a share of
-    decks: int
-    # Its decks in the archetype's top cut, in that cut's own order, so the best of them
-    # is the front of the tuple. This is the whole claim and the whole picture at once:
-    # every one of these is drawn, so `top_decks` on the card node counts exactly the
-    # deck nodes a reader can see hanging off it.
-    top: tuple[str, ...]
-    pilots: int
-
-
-@dataclass(frozen=True)
-class _Slice:
-    """One archetype big enough to ask: its cut, and the strata a card is read against.
-
-    ``cut`` is in its own order, best finish first, so a gem's best decks are a prefix
-    of it and no second reading of the finishes is needed to draw them. ``event`` and
-    ``field`` are what :func:`_gem_tails` needs and nothing else reads: which event each
-    of the archetype's ranked decks was played at, and, per event, how many of the
-    archetype's decks sat there and how many of those are in the cut.
-    """
-
-    name: str
-    total: int
-    cut: tuple[str, ...]
-    event: dict[str, str]  # deck id -> its event
-    field: dict[str, tuple[int, int]]  # event -> (the archetype's decks, of them in cut)
-
-
-def _gem_slices(conn: ladybug.Connection) -> dict[str, _Slice]:
-    """Each archetype big enough to ask, with the cut and strata a gem is scored against.
-
-    The cut is the leading :data:`GEM_TOP_CUT` of the archetype's ranked decks by
-    finish. Ties are broken on the deck id, so two decks that finished identically can
-    land on opposite sides of the cut: arbitrary, and deliberate, since a cut has to
-    fall somewhere and only a deterministic rule makes one artifact draw one answer.
-    It is also close to free here: of the 40 slices and 711 cut decks on the built
-    graph, 2 slices have their cut boundary land on a tie at all, 4 decks sharing those
-    two boundary finishes between them, and no gem changes under a randomised
-    tie-break.
-    Counted by the **primary** tag alone, the aggregate rule ``CONTEXT.md`` fixes for
-    exactly this reason: a deck may carry several weighted archetype tags, so counting
-    every one of them sums to about 160% of the record and would put one deck in several
-    archetypes' cuts at once. Archetypes under :data:`MIN_GEM_SLICE` are dropped here
-    rather than answered for,
-    because below it the rarity ceiling has fallen under the trust floor and the rule
-    is empty by construction (ADR 0012). No slice is ever put to a reader now, so this
-    is a silent skip rather than the refusal that rule used to raise.
-
-    The event rides along because the null is asked inside it (:func:`_gem_tails`), and
-    it is read here rather than in a query of its own so that the decks the strata are
-    counted over and the decks the cut is drawn from are the same rows.
-    """
-    ranked: dict[str, tuple[str, list[tuple[float, str]], dict[str, str]]] = {}
-    for tag, name, deck_id, norm, event in rows(conn.execute(
-        f"""MATCH (d:Deck)-[:HAS_ARCHETYPE {{isPrimary: true}}]->(a:Archetype),
-                  (d)-[:PLAYED_AT]->(e:Event)
-           WHERE {_RANKED}
-           RETURN a.tag, a.name, d.deckId, d.placementNorm, e.event"""
-    )):
-        held = ranked.setdefault(tag, (name, [], {}))
-        held[1].append((norm, deck_id))
-        held[2][deck_id] = event
-    slices = {}
-    for tag, (name, decks, event) in ranked.items():
-        if len(decks) < MIN_GEM_SLICE:
-            continue
-        decks.sort()
-        cut = tuple(deck_id for _, deck_id in decks[:max(1, round(len(decks) * GEM_TOP_CUT))])
-        in_cut = set(cut)
-        field: dict[str, tuple[int, int]] = {}
-        for _, deck_id in decks:
-            held, topped = field.get(event[deck_id], (0, 0))
-            field[event[deck_id]] = (held + 1, topped + (deck_id in in_cut))
-        slices[tag] = _Slice(name, len(decks), cut, event, field)
-    return slices
-
-
-def _gem_candidates(
-    conn: ladybug.Connection, tags: set[str]
-) -> dict[tuple[str, str], tuple[str, set[str]]]:
-    """``(tag, canon) -> (card name, that archetype's decks running it)``.
-
-    By the primary tag, the same rule :func:`_gem_slices` counts under, so a card's
-    rarity is a share of the decks the cut was drawn from. One scan over every ranked
-    deck-card pair rather than a query per archetype: the
-    hunt screens every card of every archetype, so a per-slice version would run one
-    query per archetype to read the same rows back. Pairs are deduplicated to decks,
-    since the format is singleton and a card the source lists in both boards of one
-    deck is one deck running it.
-    """
-    candidates: dict[tuple[str, str], tuple[str, set[str]]] = {}
-    for tag, canon, name, deck_id in rows(conn.execute(
-        f"""MATCH (a:Archetype)<-[:HAS_ARCHETYPE {{isPrimary: true}}]-(d:Deck)
-                 -[:CONTAINS]->(c:Card)
-           WHERE {_RANKED} AND a.tag IN $tags
-           WITH DISTINCT a, c, d
-           RETURN a.tag, c.canon, c.name, d.deckId""",
-        {"tags": sorted(tags)},
-    )):
-        candidates.setdefault((tag, canon), (name, set()))[1].add(deck_id)
-    return candidates
-
-
-def _deck_pilots(conn: ladybug.Connection) -> dict[str, str]:
-    """Who piloted each ranked deck.
-
-    A gem's distinct pilots are counted off the deck ids it already holds rather than
-    by a second aggregate over cards, so the two counts cannot describe different sets
-    of decks: the pilot count exists precisely to qualify the deck count beside it. It
-    matters because a deck's finish is steered by whoever piloted it and pilot level is
-    the strongest reliable signal in this data (issue #175), so one pilot's six decks
-    and six pilots' six decks are different evidence for the same card.
-    """
-    return dict(rows(conn.execute(
-        f"MATCH (d:Deck)-[:PILOTED_BY]->(p:Pilot) WHERE {_RANKED} RETURN d.deckId, p.pilot"
-    )))
-
-
-def _strata(slice_: _Slice, deck_ids: set[str]) -> tuple[Stratum, ...]:
-    """One card's shape under the null: a stratum per event it turned up at.
-
-    Sorted, so the tuple is canonical for :func:`_gem_tails`'s cache and for the
-    float determinism its convolution needs. Two cards with the same shape are the
-    same question whichever events they happen to name, so the event itself is not
-    part of the key.
-    """
-    here: dict[str, int] = {}
-    for deck_id in deck_ids:
-        event = slice_.event[deck_id]
-        here[event] = here.get(event, 0) + 1
-    return tuple(sorted(
-        (*slice_.field[event], drawn) for event, drawn in here.items()
-    ))
-
-
-def _screen_gems(
-    conn: ladybug.Connection,
-) -> tuple[list[_Gem], list[tuple[tuple[Stratum, ...], int, int]]]:
-    """Every card the rule admits, and the shape of every card it looked at.
-
-    The second return is what makes the first honest. It is one shape per *screened*
-    card, admitted or not, and it is the population the expected-by-luck count is
-    summed over: the cards that failed are most of the evidence about how often this
-    bar is cleared by accident, so a list of survivors alone cannot say how many
-    survivors are accidents. Each carries its deck and pilot counts, since the bar a
-    card was held to depends on both (:func:`_pilot_deflated`).
-    """
-    slices = _gem_slices(conn)
-    candidates = _gem_candidates(conn, set(slices))
-    pilots = _deck_pilots(conn)
-    found: list[_Gem] = []
-    screened: list[tuple[tuple[Stratum, ...], int, int]] = []
-    for (tag, canon), (name, deck_ids) in candidates.items():
-        slice_ = slices[tag]
-        count = len(deck_ids)
-        if count < MIN_GEM_DECKS or count > MAX_GEM_SHARE * slice_.total:
-            continue
-        strata = _strata(slice_, deck_ids)
-        pilot_count = len({pilots[deck_id] for deck_id in deck_ids})
-        screened.append((strata, count, pilot_count))
-        # Kept in the cut's order, so the best of them is the front of the tuple.
-        top = tuple(deck_id for deck_id in slice_.cut if deck_id in deck_ids)
-        luck = _pilot_deflated(_gem_tails(strata)[len(top)], count, pilot_count)
-        if luck <= MAX_GEM_LUCK:
-            found.append(_Gem(
-                luck, tag, canon, name, slice_.name, slice_.total, count, top,
-                pilot_count,
-            ))
-    # Longest odds first, then archetype and card, so one artifact draws one list and
-    # the node budget below cuts from the weakest end.
-    found.sort(key=lambda gem: (gem.luck, gem.tag, gem.canon))
-    return found, screened
-
-
-def _fit_to_budget(found: list[_Gem]) -> list[_Gem]:
-    """The leading gems that fit within :data:`MAX_GEM_NODES`, in their own order.
-
-    A gem costs a card node, its archetype where no stronger gem already brought it,
-    and each of its top-cut decks not already drawn, so what a gem costs depends on what
-    precedes it. Taken as a prefix and stopped at the first gem that does not fit,
-    rather than packed with whatever still would: the drawn list has to stay "the
-    strongest N", or the picture is of a set the reader cannot name.
-
-    This is the only cap on the picture now, and it cuts whole gems rather than the
-    decks behind one, which is the trade worth naming: a shorter list of fully evidenced
-    findings beats a longer list whose deck layer is a sample the reader cannot see the
-    edge of. It does not bind today, at 20 nodes against 250.
-    """
-    kept: list[_Gem] = []
-    archetypes: set[str] = set()
-    decks: set[str] = set()
-    for gem in found:
-        cost = 1 + (gem.tag not in archetypes) + len(set(gem.top) - decks)
-        if len(kept) + len(archetypes) + len(decks) + cost > MAX_GEM_NODES:
-            break
-        kept.append(gem)
-        archetypes.add(gem.tag)
-        decks |= set(gem.top)
-    return kept
-
-
-def hidden_gems_subgraph(conn: ladybug.Connection) -> Subgraph:
-    """The format's rare cards that crowd their own archetype's best decks.
-
-    A gem is a card in at least :data:`MIN_GEM_DECKS` of one archetype's ranked decks
-    and at most :data:`MAX_GEM_SHARE` of them, with enough of those decks in that
-    archetype's own top :data:`GEM_TOP_CUT` that chance alone would manage it no more
-    than :data:`MAX_GEM_LUCK` of the time (user story 14, ADR 0020). Every term is
-    measured inside the archetype: how rare the card is there, how its decks finished
-    against that archetype's other decks, and how surprising the two together are.
-    Nothing is compared across archetypes except the probability bar, which every
-    drawn card clears identically.
-
-    That last question is asked one level finer still, **inside each event** the card
-    turned up at (:func:`_gem_tails`), because a quarter of the corpus's events publish
-    only a top cut and a deck from one lands in its archetype's cut 70% of the time
-    against 18% for a deck from a full field. Crowding the cut by having played where
-    only winners were recorded is not the card's doing, and an unstratified tail books
-    it as though it were.
-
-    This replaces the absolute performance bar ADR 0012 fixed and #176 qualified,
-    because that bar tracked a gem's *archetype* rather than the card: an average card
-    in Storm scored 46% before its own record was read, and 39 of the 44 archetypes
-    with gems could not put a single card over 10%. Measured inside the archetype, the
-    archetype cancels.
-
-    Only decks with a recorded finish count, for either bound or the cut: a deck with
-    no placement cannot say whether a card over- or under-performed, so it pads
-    nothing. The picture is ``Archetype -> Card <- Deck``, drawing every one of a
-    gem's top-cut decks so each claim on screen can be opened and read, and so the
-    ``In top`` column counts exactly the deck nodes hanging off that card. A drawn deck
-    is wired to every gem of its archetype it runs, so what is on screen is true of what
-    is on screen. A card that is a gem in two archetypes is two nodes, since those are
-    two findings resting on two sets of decks.
-
-    The list is cut to :data:`MAX_GEM_NODES` (:func:`_fit_to_budget`) and carries
-    ``expected_by_luck``: how many of the drawn cards chance alone would have put
-    there. For a list admitted on a probability threshold that number exists whether or
-    not anything reads it, so it rides on the answer and the baseline oracle grades it:
-    a rule whose false-positive rate moved is a changed rule, whatever the list looks
-    like. The app states the magnitude in the FAQ rather than beside the table, since a
-    count of false positives raised next to the rows asks which ones and no row can be
-    named (ADR 0020).
-    """
-    found, screened = _screen_gems(conn)
-    gems = _fit_to_budget(found)
-    # The threshold the drawn list actually ran at: the bar, unless the node budget cut
-    # the list short, in which case it is the weakest drawn gem's own odds. Read at
-    # what the reader is looking at, so the count describes the list on screen rather
-    # than the longer one the rule would have admitted. A budget that cuts through a
-    # tie drops cards at the threshold it reports, so the count is then a shade
-    # generous, which is the right direction for a caveat to err in.
-    threshold = gems[-1].luck if gems and len(gems) < len(found) else MAX_GEM_LUCK
-    # Summed in the terms' own order, not the order the rows arrived in. Float addition
-    # is not associative and Ladybug hands the same rows back in a different order
-    # between calls, so summing ~1700 tails as they come reports a number whose last
-    # digits move between two runs over one artifact. The drift is ~5e-15 and would
-    # never trip the oracle's tolerance, which is exactly the problem: the FAQ tells a
-    # reader that a number which moved means the evidence moved.
-    expected = sum(sorted(
-        _luck_of_clearing(shape, decks, pilots, threshold)
-        for shape, decks, pilots in screened
-    ))
-
-    nodes: list[Node] = []
-    edges: list[Edge] = []
-    seen: set[str] = set()
-    for gem in gems:
-        arch_id, card_id = f"arch:{gem.tag}", f"card:{gem.tag}:{gem.canon}"
-        if arch_id not in seen:
-            seen.add(arch_id)
-            nodes.append(Node(arch_id, gem.arch_name, "Archetype", decks=gem.total))
-        nodes.append(Node(
-            card_id, gem.name, "Card", decks=gem.decks, total_decks=gem.total,
-            pilots=gem.pilots, top_decks=len(gem.top), gem_luck=gem.luck,
-        ))
-        edges.append(Edge(
-            arch_id, card_id, f"IN:{gem.decks} of {gem.total} decks",
-            decks=gem.decks, total_decks=gem.total,
-        ))
-    if not gems:
-        return Subgraph(nodes=nodes, edges=edges, expected_by_luck=expected)
-
-    # The drawn decks, read once for their labels and the board each gem sits in. Keyed
-    # through the gem's own (archetype, card) pairs, so a deck that runs a card which
-    # is a gem in some *other* archetype is not wired to that other archetype's node.
-    #
-    # Labelled by pilot and finish rather than by ``d.name``, which everywhere else is
-    # the deck's whole Moxfield title ("05th-8th Max A - Bant Academy - JoltIQ"). This
-    # view draws dozens of decks at once around a handful of cards, and at that density
-    # forty-character titles overlap into an unreadable mat: the picture's job is to
-    # show *which* good decks run a card, and "who, and how well they finished" is that
-    # in four words. The title is one click away on Moxfield.
-    # A drawn deck is wired to every gem of its archetype it runs, not only to the one
-    # that brought it in. Otherwise the picture shows a deck that visibly does not run a
-    # card it runs, and the overlaps between gems are exactly what it is drawn for. This
-    # adds no node: every drawn deck is inside its archetype's cut already, so a gem it
-    # runs holds it in `top` by construction.
-    drawn = {deck_id for gem in gems for deck_id in gem.top}
-    decks = sorted(drawn)
-    by_deck: dict[str, str] = {}
-    event_of: dict[str, str] = {}
-    boards: dict[tuple[str, str], set[str]] = {}
-    for deck_id, pilot, placement, event, canon, board in rows(conn.execute(
-        """MATCH (p:Pilot)<-[:PILOTED_BY]-(d:Deck)-[ct:CONTAINS]->(c:Card),
-                 (d)-[:PLAYED_AT]->(e:Event)
-           WHERE d.deckId IN $decks AND c.canon IN $gems
-           RETURN d.deckId, p.displayName, d.placement, e.event, c.canon, ct.board""",
-        {"decks": decks, "gems": sorted({gem.canon for gem in gems})},
-    )):
-        by_deck[deck_id] = (
-            f"{pilot} · {_ordinal(placement)}" if placement is not None else pilot
-        )
-        event_of[deck_id] = event
-        boards.setdefault((deck_id, canon), set()).add(board)
-    for gem in gems:
-        for deck_id in (deck_id for deck_id in gem.top if deck_id in drawn):
-            node_id = f"deck:{deck_id}"
-            if node_id not in seen:
-                seen.add(node_id)
-                nodes.append(
-                    Node(node_id, by_deck[deck_id], "Deck", event=event_of[deck_id])
-                )
-            board = "/".join(sorted(boards[(deck_id, gem.canon)]))
-            edges.append(Edge(
-                node_id, f"card:{gem.tag}:{gem.canon}", f"CONTAINS:{board}"
-            ))
-    return Subgraph(nodes=nodes, edges=edges, expected_by_luck=expected)
-
-
 def pilot_affinity_subgraph(conn: ladybug.Connection, pilot: str) -> Subgraph:
     """A pilot's play grouped through macro strategy to archetype, by events.
 
@@ -1370,56 +772,6 @@ def _registered(conn: ladybug.Connection, events: set[str]) -> dict[str, datetim
            RETURN e.event, min(f.createdAt)""",
         {"events": sorted(events)},
     )))
-
-
-@dataclass(frozen=True)
-class DeckRecord(PilotDeck):
-    """A deck's row of the record, with the display name of whoever played it."""
-
-    pilot: str
-
-
-def deck_records(conn: ladybug.Connection, deck_ids: list[str]) -> dict[str, DeckRecord]:
-    """The record's row for each named deck, by deck id (issue #330).
-
-    What a drawn deck answers a click with: :func:`pilot_record`'s row, read by
-    deck and not by pilot, since the gem view and a head-to-head draw the decks of
-    many pilots. A deck that is not on record is left out.
-    """
-    decks = list(rows(conn.execute(
-        """MATCH (p:Pilot)<-[:PILOTED_BY]-(d:Deck)-[:PLAYED_AT]->(e:Event)
-           WHERE d.deckId IN $decks
-           OPTIONAL MATCH (d)-[:HAS_ARCHETYPE {isPrimary: true}]->(a:Archetype)
-           RETURN e.event, a.name, d.placement, d.placementImputed,
-                  e.fieldSize, e.fieldImputed, d.deckId, p.displayName""",
-        {"decks": sorted(deck_ids)},
-    )))
-    dates = _registered(conn, {event for event, *_ in decks})
-    return {
-        deck_id: DeckRecord(event, dates[event], archetype, place, place_rule, field,
-                            field_rule, deck_id, pilot)
-        for event, archetype, place, place_rule, field, field_rule, deck_id, pilot in decks
-    }
-
-
-def gem_archetypes(conn: ladybug.Connection) -> list[tuple[str, str]]:
-    """``(name, tag)`` for the archetypes whose slice can support a gem claim.
-
-    The hunt runs within these and no others, so a slice too small to tell a rare
-    card from an absent one is never answered for (ADR 0012). No longer a dropdown
-    since #184 drew every archetype at once, but still the population that answer
-    is drawn from, so it stays a stated list rather than a filter buried in the
-    hunt: ``test_gems_only_come_from_the_archetypes_big_enough_to_ask`` holds
-    :func:`hidden_gems_subgraph` to it. Ordered by name.
-    """
-    return [(name, tag) for name, tag in rows(conn.execute(
-        f"""MATCH (d:Deck)-[:HAS_ARCHETYPE {{isPrimary: true}}]->(a:Archetype)
-            WHERE {_RANKED}
-            WITH a, count(DISTINCT d) AS ranked
-            WHERE ranked >= $minSlice
-            RETURN a.name, a.tag ORDER BY a.name""",
-        {"minSlice": MIN_GEM_SLICE},
-    ))]
 
 
 def pilot_catalogue(conn: ladybug.Connection) -> list[tuple[str, str]]:
@@ -1583,8 +935,6 @@ def run_query(conn: ladybug.Connection, spec: QuerySpec) -> Subgraph:
             return card_usage_subgraph(conn, canon, board)
         case CardCooccurrence(canon, canon2, top_n, drop_lands):
             return card_cooccurrence_subgraph(conn, canon, canon2, top_n, drop_lands)
-        case HiddenGems():
-            return hidden_gems_subgraph(conn)
         case PilotAffinity(pilot):
             return pilot_affinity_subgraph(conn, pilot)
         case _:

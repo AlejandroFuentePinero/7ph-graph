@@ -29,13 +29,11 @@ from graph7ph.provenance import BUILD_INPUTS, PACKAGE_DIR, digest_of
 from graph7ph.query import (
     CardCooccurrence,
     CardUsage,
-    HiddenGems,
     PilotAffinity,
     PilotNeighbourhood,
     QuerySpec,
     Subgraph,
     card_catalogue,
-    gem_archetypes,
     pilot_catalogue,
     run_query,
 )
@@ -51,31 +49,13 @@ BASELINE_PATH = Path("baseline/subgraphs.json")
 # question it answers is whether the code moved since its answers were last
 # proven, and a change to the formatting or the harness moves the answers as
 # surely as an ingest change does (#272). The query layer and its formatting
-# sat in the second set until the build began deriving the figures file from
-# them (#264).
-GATE_INPUTS = BUILD_INPUTS + ("baseline.py",)
+# are in the second set: the build ran them for the hidden gem figures from
+# #264 until the feature was removed (#437).
+GATE_INPUTS = BUILD_INPUTS + ("baseline.py", "numfmt.py", "query.py")
 
 # The one query with no ORDER BY, which builds its lists directly in row order.
-# Everything else sorts before emitting, so its order is a promise. The gem view
-# joined them at #184: it now ranks its whole answer before drawing any of it, so
-# an order that moved would be an answer that moved.
+# Everything else sorts before emitting, so its order is a promise.
 ORDER_INSENSITIVE = (PilotNeighbourhood,)
-
-# How far a float riding out on a node or edge may move and still count as
-# unchanged. Floats need a tolerance because `avg(d.placementNorm)` differs
-# between engines in the last bits: aggregation order changes, and float addition
-# is not associative. Measured on the real graph across every query, the largest
-# such difference is 5.6e-17, and the closest any hidden gem sits to the odds bar
-# it was admitted on is 8.3e-4. This tolerance sits between the two, eight orders
-# above the noise and five orders below the margin, so it swallows engine noise
-# and still cannot hide a card crossing into or out of the gem answer. It stops
-# being safe if a future engine's noise grows past it, or if gems start crowding
-# the bar; `test_the_tolerance_sits_between_the_noise_and_the_gem_margin` holds
-# both ends. A gem's own odds are exact integer arithmetic and do not move with
-# aggregation order at all; what the margin bounds is a change in the record big
-# enough to matter.
-TOLERANCE = 1e-9
-
 
 class MalformedBaseline(ValueError):
     """The baseline file is not a capture this harness can grade against.
@@ -99,9 +79,8 @@ class Case:
 # parameters are real values from the built graph, chosen so each case has a
 # shape worth grading: a pilot with many events and a head-to-head between two
 # who share most of them; a staple card and a rare one; a co-occurrence pair that
-# shares 1575 decks and one that shares none; every board filter; `drop_lands`
-# both ways; and the gem view, which takes no parameters and is one picture of
-# the whole format. Every case earns its place by answering differently from its
+# shares 1575 decks and one that shares none; every board filter; and `drop_lands`
+# both ways. Every case earns its place by answering differently from its
 # siblings: a variation that returns byte-identical output to another case grades
 # nothing twice. Editing a case's parameters invalidates the baseline, and
 # `compare` says so rather than grading the new query against the old answer.
@@ -127,7 +106,6 @@ CASES: list[Case] = [
          CardCooccurrence("pyroblast", "brainstorm", drop_lands=True)),
     Case("cooc_pair_no_shared_decks",
          CardCooccurrence("abiding grace", "________ goblin")),
-    Case("gems", HiddenGems()),
 ]
 
 
@@ -147,20 +125,11 @@ def _row_blob(record: dict) -> dict:
 
 
 def subgraph_blob(subgraph: Subgraph) -> dict:
-    """A Subgraph as the JSON the baseline files under a case name.
-
-    ``expected_by_luck`` is captured where a query sets it, because it is a claim the
-    surface prints and not a derived convenience: the gem list states how many of its
-    own cards are coincidence, so a number that moved without the list moving is
-    exactly the regression this oracle exists to catch.
-    """
-    blob = {
+    """A Subgraph as the JSON the baseline files under a case name."""
+    return {
         "nodes": [_row_blob(asdict(n)) for n in subgraph.nodes],
         "edges": [_row_blob(asdict(e)) for e in subgraph.edges],
     }
-    if subgraph.expected_by_luck is not None:
-        blob["luck"] = subgraph.expected_by_luck
-    return blob
 
 
 def code_digest(package: Path = PACKAGE_DIR) -> str:
@@ -192,7 +161,6 @@ def capture(conn: ladybug.Connection, cases: list[Case] = CASES) -> dict:
         "catalogues": {
             "pilots": [list(pair) for pair in pilot_catalogue(conn)],
             "cards": [list(pair) for pair in card_catalogue(conn)],
-            "gem_archetypes": [list(pair) for pair in gem_archetypes(conn)],
         },
         "queries": {
             case.name: {"spec": repr(case.spec), **subgraph_blob(run_query(conn, case.spec))}
@@ -230,36 +198,9 @@ def _require_sections(baseline: object) -> None:
             raise MalformedBaseline(f"no {section!r} section")
 
 
-def _same(expected: object, actual: object) -> bool:
-    """Whether two rows match, comparing floats within ``TOLERANCE``.
-
-    A catalogue entry is a ``[label, value]`` pair of strings rather than a node or
-    edge, so it compares whole.
-    """
-    if not isinstance(expected, dict) or not isinstance(actual, dict):
-        return expected == actual
-    if expected.keys() != actual.keys():
-        return False
-    return all(
-        abs(value - actual[key]) <= TOLERANCE
-        if isinstance(value, float) and isinstance(actual[key], float)
-        else value == actual[key]
-        for key, value in expected.items()
-    )
-
-
 def _identity(row: object) -> str:
-    """What makes a row the same row, ignoring the floats a tolerance governs.
-
-    Rows are matched on their non-float content (a node's id, label, kind and
-    counts), so a mean that moved in its last bits reads as the same row with a
-    changed value rather than as one row removed and another added.
-    """
-    if not isinstance(row, dict):
-        return json.dumps(row, sort_keys=True)
-    return json.dumps(
-        {k: v for k, v in row.items() if not isinstance(v, float)}, sort_keys=True
-    )
+    """A row as a key, so two lists can be matched whatever order they arrive in."""
+    return json.dumps(row, sort_keys=True)
 
 
 def _compare_rows(where: str, expected: list, actual: list, ordered: bool) -> list[str]:
@@ -267,14 +208,14 @@ def _compare_rows(where: str, expected: list, actual: list, ordered: bool) -> li
 
     An ordered query compares position by position, because its order is part of
     the answer. Everything else matches rows by identity, so a row is named as
-    added, removed, or changed rather than reported as a positional mismatch that
-    says nothing about what moved.
+    added or removed rather than reported as a positional mismatch that says
+    nothing about what moved.
     """
     if ordered and len(expected) == len(actual):
         return [
             f"{where}[{i}]: baseline {e}, now {a}"
             for i, (e, a) in enumerate(zip(expected, actual))
-            if not _same(e, a)
+            if e != a
         ]
 
     want = {_identity(row): row for row in expected}
@@ -284,11 +225,6 @@ def _compare_rows(where: str, expected: list, actual: list, ordered: bool) -> li
         diffs.append(f"{where}: {len(expected)} in the baseline, {len(actual)} now")
     diffs += [f"{where}: only in the baseline, {want[k]}" for k in sorted(want.keys() - got.keys())]
     diffs += [f"{where}: only now, {got[k]}" for k in sorted(got.keys() - want.keys())]
-    diffs += [
-        f"{where}: {want[k]} became {got[k]}"
-        for k in sorted(want.keys() & got.keys())
-        if not _same(want[k], got[k])
-    ]
     return diffs
 
 
@@ -332,10 +268,4 @@ def compare(expected: dict, actual: dict, cases: list[Case]) -> list[str]:
         ordered = not isinstance(case.spec, ORDER_INSENSITIVE)
         diffs += _compare_rows(f"{name}.nodes", want["nodes"], got["nodes"], ordered)
         diffs += _compare_rows(f"{name}.edges", want["edges"], got["edges"], ordered)
-        # Compared through the same row rule, so the float tolerance applies here too
-        # and an absent key on both sides is not a difference.
-        if not _same({"luck": want.get("luck")}, {"luck": got.get("luck")}):
-            diffs.append(
-                f"{name}.luck: baseline {want.get('luck')}, now {got.get('luck')}"
-            )
     return diffs

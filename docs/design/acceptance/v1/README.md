@@ -44,8 +44,6 @@ contrast pass and the findings further down are from the two-width run of #118.
 | `cards-nothing-picked` | Cards before a pick: the controls over three cards to try (empty ground, until #328) |
 | `cards-overview` | A card's Usage card, a table of the archetypes running it beside a box of its broad classes, and its adoption trend (a usage graph, its list and a table of archetypes under the plots, until #432) |
 | `cards-cooccurrence` | A pair's co-occurrence graph and both adoption lines |
-| `gems-drawn` | The whole format's gems, drawn on open |
-| `gems-node-details` | A deck node clicked: its facts in the panel beside the graph, and its Moxfield link (`pilots-node-details` until #422, on the head-to-head's graph since #411) |
 | `pilots-nothing-picked` | Pilots before a pick |
 | `pilots-running` | Mid-query: the progress feedback while a pick draws (a Draw, until #328) |
 | `pilots-overview` | A pilot's player card, finishes and specialisation (a neighbourhood, affinity and performance until #411; no player card until #412; the affinity graph until #419) |
@@ -85,7 +83,9 @@ leaderboard paints its `td.score.spread` cells in `--text-mute` on the banded ro
 `--surface-2` (4 nodes, `gems-drawn`, both widths). This is the exact pairing §2 rules
 out by name. It arrived with the banded rows in #184 (`d86f741`), after the audit run
 these shots replace, and it reproduces at `main`, so it is not a #172 regression and
-was not fixed here. It has no ticket yet; see `docs/research-log.md`.
+was not fixed here. It has no ticket yet; see `docs/research-log.md`. _Since #437 the
+pairing is not drawn: the hidden gems tab was removed whole (ADR 0032), and its two
+states, `gems-drawn` and `gems-node-details`, left this index with it._
 
 What remains below the 4.5:1 line is the meta chart's **faded legend entries**, at
 2.10:1. Those are the `legendonly` lines the emphasis model opens with, and Plotly

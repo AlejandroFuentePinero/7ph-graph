@@ -37,7 +37,6 @@ DOORS: tuple[tuple[str, str], ...] = (
     ("Metagame", "What the field plays, and how that has shifted year by year."),
     ("Archetypes", "How much one archetype is played, and how it finishes."),
     ("Cards", "Where a card is played, and what it is played beside."),
-    ("Hidden gems", "Cards rare in an archetype that recur in its best decks."),
 )
 
 

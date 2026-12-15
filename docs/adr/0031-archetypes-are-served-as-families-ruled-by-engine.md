@@ -94,6 +94,10 @@ which fell to 8 cards at 80% once Temur Prowess joined Izzet Prowess, and the ow
 reads 71% luck under families, and ships the sweep's top cell, 0.20/0.04/8/0.010: Urza's
 Bauble in Lands and Fiery Impulse in Blue Moon, 0.93 expected by luck.
 
+> **Superseded on gems by [ADR 0032](0032-hidden-gems-are-removed.md) (2026-12-15).**
+> Hidden gems were removed whole, so the two paragraphs above and the first
+> consequence below have nothing left to apply to. The 60% bar governed that one list.
+
 ## Consequences
 
 - `MAX_LUCK_FRACTION` is 0.6 in `scripts/gem_sweep.py`, and the gem test reads it from

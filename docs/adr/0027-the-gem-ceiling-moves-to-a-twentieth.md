@@ -1,5 +1,8 @@
 # The gem ceiling moves to a twentieth, by the rule ADR 0026 fixed
 
+> **Superseded by [ADR 0032](0032-hidden-gems-are-removed.md) (2026-12-15).** Hidden
+> gems were removed from the app whole. This stays as the record of what was tried.
+
 ADR 0026 settled what happens when the shipped gem cell drifts past the sweep's own
 qualification bar: it is retired, and the sweep names its successor. The 2026-10-01
 ingestion round re-ran `scripts/gem_sweep.py` (issue #254), over 134 archetypes and

@@ -37,8 +37,7 @@ def test_the_digest_moves_with_a_build_input_and_holds_across_the_render_layer(t
     # the code standing here now. Only the code that ends up *inside* the artifact
     # counts. Issue #55 is explicit that a layer read live is already graded
     # correctly against a stale bundle, so moving render.py must not demand a
-    # rebuild, or the gate becomes noise and gets ignored. (The query layer was
-    # the example until issue #264 had the build derive the figures file from it.)
+    # rebuild, or the gate becomes noise and gets ignored.
     package, curation = _sources(tmp_path)
     before = source_digest(package, curation)
 
@@ -245,15 +244,22 @@ def test_the_oracles_digest_moves_with_the_harness_the_build_stamp_ignores(tmp_p
     # The build stamp may ignore `baseline.py`: nothing in it reaches the bundle.
     # The oracle may not, because its question is whether the code moved since
     # its answers were proven, and a change to how the answers are captured moves
-    # them (issue #272). Same hashing, wider list: baseline.py moves it, app.py
-    # does not. (The query layer was the example until issue #264 made it a
-    # build input, the figures file being derived from it.)
+    # them (issue #272). Same hashing, wider list: baseline.py moves it, and so
+    # does the query layer the gate reads live, which the build has not run since
+    # #437; app.py does not.
     package, _ = _sources(tmp_path)
     before = code_digest(package)
     (package / "app.py").write_text("# app.py, changed\n")
     assert code_digest(package) == before
     (package / "baseline.py").write_text("# baseline.py, changed\n")
-    assert code_digest(package) != before
+    moved = code_digest(package)
+    assert moved != before
+    (package / "query.py").write_text("# query.py, changed\n")
+    assert code_digest(package) != moved
+    # And the build stamp holds across it: a query change needs no rebuild.
+    stamp = source_digest(package, tmp_path / "absent.toml")
+    (package / "query.py").write_text("# query.py, changed again\n")
+    assert source_digest(package, tmp_path / "absent.toml") == stamp
 
 
 def test_a_curation_ruling_does_not_move_the_oracles_digest(tmp_path, monkeypatch):

@@ -1,5 +1,8 @@
 # Hidden gems: a fixed band, with a share as the ceiling and a count as the floor
 
+> **Superseded by [ADR 0032](0032-hidden-gems-are-removed.md) (2026-12-15).** Hidden
+> gems were removed from the app whole. This stays as the record of what was tried.
+
 > **Partly superseded by [ADR 0020](0020-hidden-gems-are-found-inside-their-own-archetype.md).**
 > The performance bar and its absolute reasoning are gone: `MAX_GEM_MEAN_NORM` was
 > measured to track a gem's *archetype* rather than the card, so overperformance is now

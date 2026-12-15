@@ -151,10 +151,9 @@ def passing_gate(tmp_path) -> Path:
     """A ``PATH`` prefix whose ``uv`` answers the baseline gate green, and PyPI.
 
     The one guard no bundle a test can build will ever clear honestly: the gate
-    re-runs every case in ``baseline.CASES`` against the checked-in oracle, and
-    two of those cases need at least 50 ranked decks before ``hidden_gems`` will
-    answer at all, so a tmp bundle cannot pass it and the real graph cannot be
-    built here. What the deploy script contributes is the wiring, and that is what
+    re-runs every case in ``baseline.CASES`` against the checked-in oracle, which
+    holds the real graph's answers, so a tmp bundle cannot pass it and the real
+    graph cannot be built here. What the deploy script contributes is the wiring, and that is what
     this stubs for: the gate's own verdict is graded in tests/test_cli.py, and
     ``test_a_bundle_whose_graph_the_engine_will_not_open_is_refused`` runs the
     real one.

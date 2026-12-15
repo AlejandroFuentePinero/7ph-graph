@@ -293,8 +293,8 @@ def card_cooccurrence(shared: int = 15) -> Subgraph:
     return Subgraph(nodes=nodes, edges=edges)
 
 
-def hidden_gems() -> Subgraph:
-    """Decks named by whole Moxfield titles, the hidden gems view's shape."""
+def long_deck_titles() -> Subgraph:
+    """Decks named by whole Moxfield titles."""
     nodes = [Node(f"deck:d{i}", f"{i}51st Ben F - Academy Shops - WAC", "Deck")
              for i in range(20)]
     edges = [Edge("deck:d0", f"deck:d{i}", "SHARES") for i in range(1, 20)]
@@ -371,7 +371,7 @@ def test_labels_are_drawn_in_the_apps_face_and_measured_only_once_it_is_in(brows
 @pytest.mark.parametrize("view", [
     pytest.param(pilot_neighbourhood(), id="pilot-overview-67"),
     pytest.param(pilot_neighbourhood(83), id="densest-assess-250"),
-    pytest.param(hidden_gems(), id="hidden-gems"),
+    pytest.param(long_deck_titles(), id="long-deck-titles"),
 ])
 def test_every_node_carries_a_legible_label_at_desktop_width(drawn, view):
     """AC (#178): at desktop width every drawn node carries its label at a legible

@@ -35,9 +35,7 @@ from graph7ph.app import (
     _archetype_timeline_figure,
     _chart_heading,
     _embed,
-    _gem_caption,
     _graph_captions,
-    _gem_table,
     _IMPUTED_LEGEND,
     _confidence_size,
     _landscape_caption,
@@ -58,13 +56,7 @@ from graph7ph.app import (
     _trend_figure,
 )
 from graph7ph.query import (
-    GEM_TOP_CUT,
-    MAX_GEM_LUCK,
-    MAX_GEM_SHARE,
-    MIN_GEM_DECKS,
-    MIN_GEM_SLICE,
     Coverage,
-    Edge,
     Node,
     Subgraph,
     pilot_catalogue,
@@ -103,35 +95,6 @@ def test_pilots_and_cards_collapse_to_two_views_each():
 
     assert set(_PILOTS_TAB) == {"pilot_overview", "pilot_head_to_head"}
     assert set(_CARDS_TAB) == {"card_overview", "card_cooccurrence"}
-
-
-def test_hidden_gems_is_its_own_tab(tmp_path, snapshot_dir):
-    # Issue #125 promotes hidden gems out of Meta to its own top-level tab, so the
-    # bar reads Metagame / Archetypes / Cards / Hidden gems / Pilots. The tab order is
-    # v1 §11's amended structure, an independent source; the built app is the seam so
-    # a group left under the first tab trips here rather than only in the browser.
-    # Archetypes (#145) sits between it and Cards. Since #332 the first tab is
-    # "Metagame", the whole field, where it was "Meta" and held meta share alone.
-    import gradio as gr
-    from graph7ph.app import build_app
-    from graph7ph.build import build_graph
-    from graph7ph.models import load_snapshot
-
-    artifact = tmp_path / "graph"
-    build_graph(load_snapshot(snapshot_dir), artifact)
-    demo = build_app(artifact)
-
-    tabs = [b.label for b in demo.blocks.values() if isinstance(b, gr.Tab)]
-    # Cold start lands on a drawn page (#114): Community leads since #346, drawn at
-    # build time, so the opening tab shows a real result rather than an empty canvas.
-    # The pilots' two tabs come straight after it (#394): pilots are the priority
-    # reader, and sixth and seventh put both tabs off a phone's screen.
-    # Pilots still opens with no default pilot. The other tabs keep their order.
-    assert tabs == ["Community", "Pilots", "Player leaderboard", "Metagame", "Archetypes",
-                    "Cards", "Hidden gems", "FAQ"]
-    # Gems still has its own tab. The gems query keeps
-    # its plot heading (test_every_underlying_query_still_has_a_plot_heading) and its
-    # _spec dispatch on `meta_gems`, so promoting the tab does not drop the view.
 
 
 def test_the_app_opens_on_the_community_page_filled_from_the_figures_file(
@@ -192,7 +155,7 @@ def test_faq_tab_is_last_with_linked_boxes_for_each_headline_metric(tmp_path, sn
     demo = _built_demo(tmp_path, snapshot_dir)
     tabs = [b.label for b in demo.blocks.values() if isinstance(b, gr.Tab)]
     assert tabs == ["Community", "Pilots", "Player leaderboard", "Metagame", "Archetypes",
-                    "Cards", "Hidden gems", "FAQ"]
+                    "Cards", "FAQ"]
 
     box_ids = {b.elem_id for b in demo.blocks.values()
                if isinstance(b, gr.Group) and (b.elem_id or "").startswith("faq-")}
@@ -217,7 +180,7 @@ def test_faq_tab_is_last_with_linked_boxes_for_each_headline_metric(tmp_path, sn
     # whose denominator appeared on no surface at all. The archetype timeline was already
     # covered at that point; it is listed here because nothing else pinned its name.
     for metric in ("Meta share", "Metagame landscape", "Finishes",
-                   "Head-to-head", "Adoption over time", "Hidden gem",
+                   "Head-to-head", "Adoption over time",
                    "Player leaderboard", "Finishes over time", "Usage", "Co-occurrence",
                    "Specialisation"):
         assert metric in body, metric
@@ -305,7 +268,7 @@ def test_no_tab_opens_with_a_heading_that_repeats_its_label(tmp_path, snapshot_d
     headings = {value.splitlines()[0].lstrip("# ").strip()
                 for value in _markdown_values(demo) if value.lstrip().startswith("#")}
 
-    assert labels == {"Community", "Metagame", "Archetypes", "Cards", "Hidden gems",
+    assert labels == {"Community", "Metagame", "Archetypes", "Cards",
                       "Pilots", "Player leaderboard", "FAQ"}
     assert headings.isdisjoint(labels)
 
@@ -322,8 +285,8 @@ def test_no_on_surface_methodology_or_plot_description_remains(tmp_path, snapsho
     # "How this is measured" methodology blocks both leave the surface (the methodology
     # moves to the FAQ / Methodology tab, #133). None of it survives on any Markdown or
     # HTML surface: no `<details>` collapsible, no "How this is measured" summary, and
-    # none of the caveat prose (the Meta classification-drift "723..." note, the Hidden
-    # gems "over-index" caveat) the demoted blocks used to carry.
+    # none of the caveat prose (the Meta classification-drift "723..." note) the
+    # demoted blocks used to carry.
     surface = " ".join(_all_surface_text(_built_demo(tmp_path, snapshot_dir)))
 
     assert "<details" not in surface
@@ -332,7 +295,6 @@ def test_no_on_surface_methodology_or_plot_description_remains(tmp_path, snapsho
     assert "How this is measured" not in re.sub(
         r"<a class='measured' href='#faq-[a-z-]+'>How this is measured</a>", "", surface)
     assert "723" not in surface  # the Meta classification-drift caveat is gone
-    assert "over-index" not in surface  # the Hidden gems over-indexing caveat is gone
 
 
 def test_tab_intros_are_a_single_sentence(tmp_path, snapshot_dir):
@@ -347,8 +309,8 @@ def test_tab_intros_are_a_single_sentence(tmp_path, snapshot_dir):
               if isinstance(b, gr.Markdown) and b.value
               and "t-lede" in (b.elem_classes or [])]
 
-    # One per tab: Meta, Archetypes, Cards, Hidden gems, Pilots, Player leaderboard, FAQ.
-    assert len(intros) == 7
+    # One per tab: Meta, Archetypes, Cards, Pilots, Player leaderboard, FAQ.
+    assert len(intros) == 6
     for intro in intros:
         assert intro.rstrip().endswith("."), intro
         assert ". " not in intro, intro  # no second sentence
@@ -419,14 +381,14 @@ def test_cards_offers_its_most_run_spells_to_try_and_archetypes_its_most_played(
                 if isinstance(b, gr.Button) and "example-chip" in (b.elem_classes or [])]
 
     assert examples("Cards") == ["Baleful Strix", "Brainstorm", "Cori-Steel Cutter"]
-    assert [examples(tab) for tab in ("Metagame", "Archetypes", "Hidden gems", "Pilots",
-                                      "Player leaderboard", "FAQ")] == [[]] * 6
+    assert [examples(tab) for tab in ("Metagame", "Archetypes", "Pilots",
+                                      "Player leaderboard", "FAQ")] == [[]] * 5
     # With archetypes the picker offers, each is a chip: Grixis, Jund and Lands
     # here, two decks each in 2025, so in tag order. No other tab gains one.
     demo = _timeline_demo(tmp_path / "timeline", snapshot_dir)
     assert examples("Archetypes") == ["Grixis", "Jund", "Lands"]
-    assert [examples(tab) for tab in ("Metagame", "Hidden gems", "Pilots",
-                                      "Player leaderboard", "FAQ")] == [[]] * 5
+    assert [examples(tab) for tab in ("Metagame", "Pilots",
+                                      "Player leaderboard", "FAQ")] == [[]] * 4
 
 
 def test_only_the_head_to_head_keeps_a_draw_and_it_opens_shut(tmp_path, snapshot_dir):
@@ -441,49 +403,23 @@ def test_only_the_head_to_head_keeps_a_draw_and_it_opens_shut(tmp_path, snapshot
                          if isinstance(b, gr.Button) and b.value == DRAW_LABEL]
              for tab in demo.blocks.values() if isinstance(tab, gr.Tab)}
     assert {tab: len(buttons) for tab, buttons in draws.items()} == {
-        "Community": 0, "Metagame": 0, "Archetypes": 0, "Cards": 0, "Hidden gems": 0,
+        "Community": 0, "Metagame": 0, "Archetypes": 0, "Cards": 0,
         "Pilots": 1, "Player leaderboard": 0, "FAQ": 0,
     }
     (button,) = draws["Pilots"]
     assert button.interactive is False
 
 
-def test_the_gem_view_takes_no_archetype(tmp_path, snapshot_dir):
-    # Issue #184 removes the archetype dropdown: the tab draws every gem in the format
-    # at once, so there is nothing to pick and nothing to wait for. The spec is
-    # parameterless, no control anywhere in the app asks for a gem archetype, and the
-    # view is a drawn result at build time rather than a prompt.
-    import gradio as gr
-    from graph7ph.app import _spec, build_app
-    from graph7ph.build import build_graph
-    from graph7ph.models import load_snapshot
-    from graph7ph.query import HiddenGems
-
-    assert _spec("meta_gems", {}) == HiddenGems()
-
-    artifact = tmp_path / "graph"
-    build_graph(load_snapshot(snapshot_dir), artifact)
-    demo = build_app(artifact)
-
-    guidance = " ".join(b.info for b in demo.blocks.values()
-                        if isinstance(b, gr.Dropdown) and b.info)
-    assert "gem" not in guidance.lower()
-    surface = " ".join(b.value for b in demo.blocks.values()
-                       if isinstance(b, gr.HTML) and isinstance(b.value, str))
-    assert "Hidden gems" in surface  # drawn on open, not behind a Draw
-
-
 def test_every_underlying_query_still_has_a_plot_heading():
     # The views collapse but the queries do not: one Draw now fans out to several
     # plots, each titled by the plot it draws rather than by the view it sits in.
-    # Every graph query the two-view shape still reaches (co-occurrence, gems)
+    # Every graph query the two-view shape still reaches (co-occurrence)
     # must keep a heading label, so the "all queries preserved" AC cannot silently
     # drop one. A pilot's archetypes are no graph since #419 (the Specialisation
     # card states them), two pilots' events none since #422, and a card's usage
     # none since #432 (the Usage card states it).
     assert set(_PLOT_LABELS) == {
         "card_cooccurrence",
-        "meta_gems",
     }
 
 
@@ -1052,130 +988,6 @@ def test_the_subject_is_stated_once_and_escaped():
     assert "A&lt;b&gt;" in escaped
 
 
-def _gems(*cards, luck=1.0):
-    """A gem subgraph from ``(archetype, canon, decks, top, pilots, chance)`` tuples."""
-    nodes, edges = [], []
-    for tag, canon, decks, top, pilots, chance in cards:
-        arch, card = f"arch:{tag}", f"card:{tag}:{canon}"
-        if arch not in {n.id for n in nodes}:
-            nodes.append(Node(arch, tag.title(), "Archetype", decks=100))
-        nodes.append(Node(card, canon.title(), "Card", decks=decks, total_decks=100,
-                          top_decks=top, pilots=pilots, gem_luck=chance))
-        edges.append(Edge(arch, card, "IN"))
-    nodes.append(Node("deck:d1", "p - Storm", "Deck"))
-    return Subgraph(nodes=nodes, edges=edges, expected_by_luck=luck)
-
-
-def test_every_gem_states_the_whole_claim_beside_its_odds():
-    # Issue #184: the picture draws which best decks run which card and carries no
-    # number at all, so the table is where the claim is stated. Each row is the claim
-    # in the order it is built: the card, the archetype every term was measured inside,
-    # how rare it is there, how much of it is in that archetype's best third, how many
-    # pilots those decks belong to, and how often chance alone does that much.
-    table = _gem_table(_gems(
-        ("lands", "port", 21, 13, 10, 0.0039),
-        ("bant", "leyline", 24, 18, 3, 0.00001),
-    ))
-
-    assert table.count("<tr") == 5  # the header row, and per archetype a line and a gem
-    # The archetype heads its gems: two gems from two archetypes are two claims, and
-    # the list spans the format now.
-    assert ">Lands<" in table and ">Bant<" in table
-    # The decks the graph draws are not rows in it.
-    assert "Storm" not in table
-    assert ">21<" in table and ">13<" in table and ">10<" in table
-    assert numfmt.share(0.0039) in table
-
-    # Grouped by archetype, and within one archetype the longest odds lead: a gem is
-    # a claim about its own archetype, so a flat ranking would invite reading two
-    # archetypes' cards against each other.
-    rows = _gem_table(_gems(
-        ("lands", "port", 21, 13, 10, 0.0039),
-        ("bant", "leyline", 24, 18, 3, 0.00001),
-        ("lands", "vault", 10, 8, 6, 0.0002),
-    ))
-    assert [c for c in ("Leyline", "Vault", "Port") if c in rows] == [
-        "Leyline", "Vault", "Port"
-    ]
-    assert rows.index("Leyline") < rows.index("Vault") < rows.index("Port")
-
-
-def test_each_archetype_heads_its_own_gems_so_each_block_reads_apart():
-    # The rows are grouped, and a group is only useful if a reader can see where one
-    # archetype's gems stop. Each archetype is named once, on a line of its own over
-    # its gems (issue #329: the one table draws hairline rows only, so the band every
-    # other archetype used to take is gone, and so is the column that named the
-    # archetype on every row, which is most of what took the table past a phone's card).
-    table = _gem_table(_gems(
-        ("lands", "port", 21, 13, 10, 0.0039),
-        ("lands", "vault", 10, 8, 6, 0.0002),
-        ("bant", "leyline", 24, 18, 3, 0.00001),
-        ("storm", "ritual", 9, 7, 5, 0.0001),
-    ))
-    rows = re.findall(r"<tr[^>]*>.*?</tr>", table)[1:]  # past the header
-
-    read = [("group" if "class='group'" in row else "gem",
-             re.findall(r"<t[dh](?: [^>]*)?>([^<]*)", row)[0]) for row in rows]
-    assert read == [
-        ("group", "Bant"), ("gem", "Leyline"),
-        ("group", "Lands"), ("gem", "Vault"), ("gem", "Port"),
-        ("group", "Storm"), ("gem", "Ritual"),
-    ]
-    assert "band" not in table
-    assert table.count(">Lands<") == 1  # named once a block, not on each of its rows
-
-
-def test_every_class_the_gem_table_emits_is_one_the_stylesheet_draws():
-    # The table is raw markup the app builds, so a class named here and nowhere in the
-    # stylesheet renders as an unstyled browser default table on a dark card: the
-    # grouping would simply not be drawn.
-    table = _gem_table(_gems(
-        ("lands", "port", 21, 13, 10, 0.0039),
-        ("lands", "vault", 10, 8, 6, 0.0002),
-    ))
-    css = theme.build_css()
-
-    classes = set(re.findall(r"class='([^']+)'", table))
-    for name in {c for group in classes for c in group.split()}:
-        assert f".{name}" in css, name
-
-
-def test_a_vanishing_chance_reads_as_below_the_smallest_share_not_as_zero():
-    # The strongest gems on the built graph sit far under 0.005%, which the app's share
-    # convention rounds to a flat "0%". "Chance alone would never do this" is a
-    # different claim from "chance alone does this less often than we can write", and
-    # only the second one is true.
-    table = _gem_table(_gems(("bant", "leyline", 24, 18, 3, 1.8e-11)))
-
-    assert ">0%<" not in table
-    assert f"&lt;{numfmt.share(0.0001)}" in table
-
-    # And only where the convention truly cannot write it: a chance it can write is
-    # written, since an "under" that swallowed writable values would overstate them.
-    writable = _gem_table(_gems(("lands", "vault", 10, 8, 6, 0.00007)))
-    assert f">{numfmt.share(0.00007)}<" in writable
-    assert "&lt;" not in writable
-
-
-def test_the_gem_caption_says_what_the_list_is_and_nothing_else():
-    # One clause: how many gems, and the cut they were found in. The false-positive
-    # count the rule carries is real and stays on the page, but not here: it is a
-    # property of the list and of no row, so raising it beside the table asks "which
-    # ones?" at the one place with no room to answer. It lives in the FAQ instead,
-    # inside the answer to that question (`faq-gems-certainty`).
-    caption = _gem_caption(_gems(
-        ("lands", "port", 21, 13, 10, 0.0039),
-        ("bant", "leyline", 24, 18, 3, 0.00001),
-        ("jeskai", "noon", 29, 17, 15, 0.0023),
-        luck=9.45,
-    ))
-
-    # The luck value is planted with digits the caption's own numbers (the count, the
-    # cut, MIN_GEM_SLICE) cannot produce, so "9" catches it under any rendering.
-    assert "3 gems" in caption
-    assert f"best {GEM_TOP_CUT:.0%}" in caption
-    assert "chance" not in caption and "9" not in caption
-
 def test_band_over_a_non_crossing_segment_is_one_trapezoid_tinted_by_the_upper_line():
     # a stays above b across the segment, so a single polygon carries a_above True.
     polys = list(_between_line_polys([(0, 0.8, 0.2), (1, 0.9, 0.3)]))
@@ -1681,9 +1493,7 @@ def test_anyone_named_on_the_graph_is_offered_a_way_off_it(tmp_path, snapshot_di
         assert inside.index(line) < first_drawn
     assert len(lines(demo.blocks.values())) == 2
 
-    # Every other tab is covered by the footer, which sits under all of them: Hidden
-    # gems labels its decks by pilot, so the offer must reach a reader who never opens
-    # the two tabs above.
+    # Every other tab is covered by the footer, which sits under all of them.
     assert any("Just ask, no reason needed" in text for text in _all_surface_text(demo))
 
     # The note in full is the FAQ's answer, word for word as the two tabs used to
@@ -2749,7 +2559,7 @@ def test_metagame_shows_the_field_and_archetypes_opens_on_a_picker(tmp_path, sna
     demo = _landscape_demo(tmp_path, snapshot_dir)
     tabs = [b.label for b in demo.blocks.values() if isinstance(b, gr.Tab)]
     assert tabs == ["Community", "Pilots", "Player leaderboard", "Metagame", "Archetypes",
-                    "Cards", "Hidden gems", "FAQ"]
+                    "Cards", "FAQ"]
 
     field = _tab_blocks(demo, "Metagame")
     titles = re.findall(r"<div class='t-result-title'>(.*?)</div>", "".join(
@@ -3543,11 +3353,11 @@ def test_the_bracket_only_rule_is_defined_once_and_pointed_at():
         assert surface in finish, surface
     # A pilot's page states no average since #412, so it is no longer one of them.
     assert "average on a pilot's page" not in finish
-    # And the three that keep those events are named as keeping them, since "every
+    # And the two that keep those events are named as keeping them, since "every
     # chart" would be wrong: a pilot's Finishes and the head-to-head plot single
-    # placements (the Finishes chart since #411) and the gems compare within one event.
-    assert "Three charts keep them" in finish
-    assert "Finishes chart" in finish and "head-to-head" in finish and "hidden gems" in finish
+    # placements (the Finishes chart since #411).
+    assert "Two charts keep them" in finish
+    assert "Finishes chart" in finish and "head-to-head" in finish
 
     for eid in ("faq-landscape", "faq-archetype-timeline", "faq-pilot-page",
                 "faq-race"):
@@ -3570,7 +3380,7 @@ def test_the_faq_says_what_each_surfaces_interval_covers_and_what_it_leaves_unse
     assert "the range that rank could sit in" in pilot_page
 
     # The landscape's "how settled is it" half is its own sibling entry (#142), the shape
-    # `faq-race-certainty` and `faq-gems-certainty` already had, so `faq-landscape` is
+    # `faq-race-certainty` already had, so `faq-landscape` is
     # left to say how a dot is placed and the reading of the bars lives next door.
     landscape = answers["faq-landscape-certainty"]
     assert "90%" in landscape
@@ -3673,48 +3483,9 @@ def test_the_faq_says_what_the_specialisation_card_counts_and_its_title_opens_it
             and "These four boxes" not in boxes)
 
 
-def test_the_faq_states_the_gem_rule_the_luck_in_it_and_why_nothing_is_filtered():
-    # AC (#184). Three entries, because the tab now raises three questions and the old
-    # pair answers none of them: what the rule is now that the performance bar is gone,
-    # how much of the list is coincidence (the honesty requirement the design rests on,
-    # since it has no validation route), and why a tab that used to demand an archetype
-    # now offers nothing to pick.
-    entries = {eid: (cat, q, a) for eid, cat, q, a in _FAQ_ENTRIES}
-
-    _, _, rule = entries["faq-gems"]
-    # Measured inside one archetype, against that archetype's own best decks; the
-    # absolute top-third-of-the-format bar it replaces must not survive in the copy.
-    assert "archetype" in rule
-    assert "top third of the format" not in rule
-    # The cut is named off the constant, never spelled out in prose: the sweep moved it
-    # from a third to a fifth, and copy that restates a swept number drifts silently
-    # the next time it moves.
-    assert f"best {GEM_TOP_CUT:.0%}" in rule
-    assert "third" not in rule
-    # The picture draws every top-cut deck, so the copy promises the reader they can
-    # count the deck nodes against the column rather than warning that they cannot.
-    assert "every one of the best decks" in rule
-    # One quantity, one name (§14, #156): the cut is "best decks" throughout the prose,
-    # never "top decks" in one sentence and "best decks" in the next.
-    assert "top decks" not in rule
-
-    category, question, certainty = entries["faq-gems-certainty"]
-    assert category == "Cards"
-    assert "settled" in question.lower()
-    # The count, and that nothing says which cards it applies to. This is its only
-    # home now that the caption states the list and stops, so it states the bar itself
-    # rather than pointing at a line that no longer carries it.
-    assert "chance" in certainty and "which" in certainty
-    assert "caption" not in certainty
-    assert f"{MAX_GEM_LUCK:.0%}" in certainty
-
-    _, question, unfiltered = entries["faq-gems-unfiltered"]
-    assert "filter" in (question + unfiltered).lower()
-
-
-def test_the_two_answers_the_review_pass_found_wrong_state_what_was_measured():
-    # #142 found two answers that were not thin but wrong, so both are pinned on the
-    # claim rather than the phrasing around it.
+def test_the_answer_the_review_pass_found_wrong_states_what_was_measured():
+    # #142 found an answer that was not thin but wrong, so it is pinned on the claim
+    # rather than the phrasing around it.
     #
     # The landscape blamed its above-the-line skew on the source ("a quirk of the source,
     # which records top finishers more completely than the rest of the field"). Measured
@@ -3723,11 +3494,6 @@ def test_the_two_answers_the_review_pass_found_wrong_state_what_was_measured():
     # leaves out, and the whole field sits 0.007 off the middle once `_cut_only_events` is
     # dropped. So the skew is a property of the display cut, and the old wording told a
     # reader to discount a real signal as a data artefact.
-    #
-    # And the gem odds described the per-pilot count ADR 0020 measured and rejected,
-    # which overstated the app's own rigour: the code ships a proportional discount
-    # (`query.PILOT_ICC`), charging seven decks by three pilots as about five and a half
-    # independent results rather than three.
     answers = {eid: a for eid, _, _, a in _FAQ_ENTRIES}
     corpus = " ".join(answers.values())
 
@@ -3735,21 +3501,16 @@ def test_the_two_answers_the_review_pass_found_wrong_state_what_was_measured():
     certainty = answers["faq-landscape-certainty"]
     assert "most-played" in certainty and "the cut leaves out" in certainty
 
-    gems = answers["faq-gems-certainty"]
-    assert "three pieces of evidence" not in gems
-    assert "five and a half" in gems
-
 
 def test_the_quantities_with_no_description_anywhere_got_one():
     # The coverage half of #142. Four quantities were on a surface and in no answer: the
     # year every axis reads, the rates on the two card graph views and on the archetype
     # affinity map, and that the race score is nearly blind to winning, which ADR 0017
     # assigned to the FAQ outright ("the metric stands and the FAQ carries the caveat").
-    # Pilot identity and the gem board question were the same shape: on the surface,
-    # nowhere in the corpus.
+    # Pilot identity was the same shape: on the surface, nowhere in the corpus.
     answers = {eid: a for eid, _, _, a in _FAQ_ENTRIES}
     assert {"faq-year", "faq-usage", "faq-cooccurrence", "faq-affinity",
-            "faq-race-winning", "faq-pilot-identity", "faq-gems-board"} <= set(answers)
+            "faq-race-winning", "faq-pilot-identity"} <= set(answers)
 
     # The year is a shared primitive like the finish, so the two entries with a date axis
     # point at it rather than half-stating the proxy twice.
@@ -3789,7 +3550,6 @@ _FIGURES_2026_11_04 = {
     "archetypes_offered": 133, "archetypes_coin_close": 107,
     "archetype_pairs_drawn": 5824, "archetype_pairs_bounded": 68,
     "leaderboard_pilots": 144,
-    "gems_listed": 3, "gems_expected_by_luck": 0.83,
 }
 
 
@@ -3826,8 +3586,6 @@ def test_the_faq_rendered_from_the_figures_reads_as_the_prose_it_replaced():
 
     assert "(3,399 of 6,065)" in answers["faq-affinity"]
     assert "tagged on 236 decks and is the engine of 15." in answers["faq-usage"]
-    assert ("lets some cards through on luck alone: about one of the three on the "
-            "list today, and nothing says which ones.") in answers["faq-gems-certainty"]
 
 
 def test_the_head_to_head_answer_is_about_the_card_it_explains():
@@ -3866,18 +3624,6 @@ def test_the_head_to_head_answer_is_about_the_card_it_explains():
         assert lost not in answer, lost
 
 
-def test_the_sentences_whose_wording_depends_on_the_number_choose_it_themselves():
-    # AC (#265). The gem luck count is rounded into words against the list's length.
-    # Expected wordings written by hand. (The other such sentence, the rank gap
-    # beside a pilot's average, left with the average: issue #412.)
-    def gems(expected, listed):
-        return _answers({**_FIGURES_2026_11_04, "gems_expected_by_luck": expected,
-                         "gems_listed": listed})["faq-gems-certainty"]
-
-    assert "about two of the five on the list today" in gems(1.6, 5)
-    assert "about none of the four on the list today" in gems(0.3, 4)
-
-
 def test_every_placeholder_is_filled_whatever_the_bundle_holds():
     # AC (#265): no placeholder reaches a reader. Rendering is strict, so a template
     # slot the fills do not know fails at app start rather than printing a brace,
@@ -3886,7 +3632,7 @@ def test_every_placeholder_is_filled_whatever_the_bundle_holds():
     # fills have a word for each.
     thin = {key: 0 for key in _FIGURES_2026_11_04} | {
         "mean_finish_cut_only": None, "mean_finish_full": None,
-        "tail_bounds": [], "gems_expected_by_luck": 0.0,
+        "tail_bounds": [],
     }
     for eid, _, _, answer in faq_entries(thin):
         assert "{" not in answer and "}" not in answer, eid
@@ -3930,8 +3676,6 @@ def test_no_corpus_figure_is_typed_into_the_faq_templates():
         "900",  # the band of a thousand resamples
         str(_LEADERBOARD_ROWS),  # the standings' display cut
         "92",  # the privacy note's contact handle
-        f"{GEM_TOP_CUT:.0%}"[:-1], f"{MAX_GEM_SHARE:.0%}"[:-1],
-        f"{MAX_GEM_LUCK:.0%}"[:-1], str(MIN_GEM_DECKS), str(MIN_GEM_SLICE),
     }
     for eid, _, _, template in _FAQ_ENTRIES:
         literals = set(re.findall(r"\d[\d,]*(?:\.\d+)?(?<!,)", template))
@@ -4107,7 +3851,7 @@ def test_the_race_is_its_own_tab_after_pilots_drawn_on_open(tmp_path, snapshot_d
     demo = _built_demo(tmp_path, snapshot_dir)
     tabs = [b.label for b in demo.blocks.values() if isinstance(b, gr.Tab)]
     assert tabs == ["Community", "Pilots", "Player leaderboard", "Metagame", "Archetypes",
-                    "Cards", "Hidden gems", "FAQ"]
+                    "Cards", "FAQ"]
 
     # The fixture graph holds three decks at one small event, so nobody is a contender
     # and the tab draws the refusal rather than an empty chart or a crash. Refused with
@@ -4144,8 +3888,7 @@ def test_the_race_tab_draws_its_standings_and_no_chart_over_the_real_record(tmp_
         pytest.skip(f"cannot grade the real record: {staleness(artifact)}")
     demo = build_app(artifact)
 
-    # Found by the standings' own wrapper, not by the shared table class: the gem
-    # table wears that class too and is drawn at build time since #184.
+    # Found by the standings' own wrapper, not by the shared table class.
     table = _standings_table(demo)
     # Capped at the display cut, and on this tab.
     assert len(_standing_rows(table)) == _LEADERBOARD_ROWS == 100
@@ -4540,26 +4283,6 @@ def _opened(markup: str) -> list[tuple[str, str, str]]:
     """Every name in ``markup`` that opens a page: its kind, its key and the name."""
     return [(kind, html.unescape(key), html.unescape(name)) for kind, key, name in re.findall(
         r"<a href='#' data-opens='([^']*)' data-key='([^']*)'>([^<]*)</a>", markup)]
-
-
-def test_a_gem_and_the_archetype_it_was_found_in_are_each_the_way_to_a_page():
-    # From a gem to its card meant opening Cards and typing the name. The card is a
-    # link to its page by its canon, which the gem's node id carries after the
-    # archetype it was found in, and the archetype heading its gems is one by its tag.
-    table = _gem_table(
-        _gems(("lands", "rishadan port", 21, 13, 10, 0.0039),
-              ("bant", "leyline", 24, 18, 3, 0.00001)),
-        Pages(cards={"rishadan port": "Rishadan Port", "leyline": "Leyline"},
-              archetypes={"lands": "Lands"}),
-    )
-
-    assert _opened(table) == [
-        ("card", "leyline", "Leyline"),
-        ("archetype", "lands", "Lands"), ("card", "rishadan port", "Rishadan Port"),
-    ]
-    # An archetype with no page still heads its gems, as text in the muted ink that
-    # says it has none (#340).
-    assert "scope='rowgroup'><span class='no-page'>Bant</span></th>" in table
 
 
 def test_every_pilot_in_the_standings_is_the_way_to_their_page():
