@@ -49,6 +49,7 @@ from graph7ph.build import build_graph
 from graph7ph.db import rows
 from graph7ph.models import load_snapshot
 from graph7ph.query import (
+    DeckExample,
     DeckRecord,
     Edge,
     Node,
@@ -1382,11 +1383,50 @@ def _usage_table(card: str) -> dict:
         "headings": [_said(heading) for heading in re.findall(r"<th[^>]*>(.*?)</th>", head)],
         "sorted": [(_said(said), _attributes(opening)["aria-sort"]) for opening, said
                    in re.findall(r"<th([^>]*)>(.*?)</th>", head) if "aria-sort" in opening],
-        "rows": [[_said(re.sub(r"<span class='sub'>.*?</span>", "", cell))
+        "rows": [[_said(re.sub(r"<span class='sub(?:-example)?'>.*?</span>", "", cell))
                   for _, cell in row] for row in rows],
         "keys": [[_attributes(opening)["data-v"] for opening, _ in row] for row in rows],
         "under": [re.search(r"<span class='sub'>(.*?)</span>", row[0][1])[1] for row in rows],
     }
+
+
+def test_a_usage_row_links_the_best_recent_deck_of_it_running_the_card():
+    # #430: the last column, "Deck example", links the best recent deck of the
+    # archetype that runs the card (the caller hands the card's picks, under the
+    # board picked), reading its event's month and year. It sorts by that date,
+    # newest first on the first click, a row with no deck last. Where the table has
+    # no room for the column (ruled 2026-12-15) it goes and the link is a line under
+    # the name, naming itself there: both are drawn, and the stylesheet shows one.
+    usage = _usage_graph(
+        30, {"tempo": (30, 500)},
+        [("Grixis", "tempo", 12, 120), ("Delver", "tempo", 9, 20), ("Zoo", "tempo", 5, 50)])
+    picks = {"grixis": DeckExample("g-deck", datetime(2026, 11, 20, 8, 0)),
+             "zoo": DeckExample("z-deck", datetime(2025, 2, 1))}
+    card = _usage_card(usage, {"tempo": 30}, Pages(), picks)
+
+    table = _usage_table(card)
+    assert table["headings"][-1] == "Deck example"
+    assert [row[-1] for row in table["rows"]] == ["Nov 2026 \u2197", "", "Feb 2025 \u2197"]
+    # Once under the name and once in the column, only one of the two shown.
+    assert re.findall(r"href='(https://moxfield[^']*)'", card) == [
+        "https://moxfield.com/decks/g-deck"] * 2 + ["https://moxfield.com/decks/z-deck"] * 2
+    # Keyed by the event's date, and a row with none by nothing, which the page's
+    # sort reads as 0 (`theme.STANDINGS_JS`): last when the newest come first.
+    newest, none, oldest = (row[-1] for row in table["keys"])
+    assert float(newest) > float(oldest) > 0 and none == ""
+    (heading,) = [opening for opening, said in re.findall(
+        r"<th([^>]*)>(.*?)</th>", card) if _said(said) == "Deck example"]
+    assert _attributes(heading)["data-sort"] == "num"
+    assert _attributes(heading)["data-first"] == "high"
+    assert "example" in _attributes(heading)["class"]
+    assert [re.findall(r"<span class='sub-example'>(.*?)</span>", row)
+            for row in re.findall(r"<tr[^>]*>(.*?)</tr>", card.split("<tbody>")[1])] == [
+        ["<a href='https://moxfield.com/decks/g-deck' target='_blank' rel='noopener'>"
+         "Deck example, Nov 2026 \u2197</a>"],
+        [],
+        ["<a href='https://moxfield.com/decks/z-deck' target='_blank' rel='noopener'>"
+         "Deck example, Feb 2025 \u2197</a>"],
+    ]
 
 
 def test_a_usage_row_is_an_archetype_its_broad_class_and_one_number_a_column():
@@ -1406,13 +1446,15 @@ def test_a_usage_row_is_an_archetype_its_broad_class_and_one_number_a_column():
 
     table = _usage_table(_usage_card_of(usage))
 
-    assert table["headings"] == ["Archetype", "Broad class", "Running it", "Decks", "Share"]
+    # No deck example is handed over, so that column is empty (#430).
+    assert table["headings"] == ["Archetype", "Broad class", "Running it", "Decks", "Share",
+                                 "Deck example"]
     assert table["rows"] == [
-        ["Grixis", "Tempo", "12", "120", "10%"],
-        ["Delver <UR>", "Tempo", "9", "20", "45%"],
-        ["Blue Moon", "Control", "9", "90", "10%"],
-        ["Aggro Loam", "Tempo", "5", "50", "10%"],
-        ["Zoo", "Tempo", "5", "50", "10%"],
+        ["Grixis", "Tempo", "12", "120", "10%", ""],
+        ["Delver <UR>", "Tempo", "9", "20", "45%", ""],
+        ["Blue Moon", "Control", "9", "90", "10%", ""],
+        ["Aggro Loam", "Tempo", "5", "50", "10%", ""],
+        ["Zoo", "Tempo", "5", "50", "10%", ""],
     ]
     # On a phone the class's column goes, and the class is the line under the name.
     assert table["under"] == ["Tempo", "Tempo", "Control", "Tempo", "Tempo"]
@@ -1432,14 +1474,15 @@ def test_a_usage_cell_says_what_a_heading_sorts_it_by_and_the_share_is_unrounded
     table = _usage_table(card)
 
     assert [row[4] for row in table["rows"]] == ["17%", "17%"]
-    assert table["keys"] == [["big", "tempo", "169", "1000", "0.169"],
-                             ["small", "tempo", "43", "250", "0.172"]]
+    assert table["keys"] == [["big", "tempo", "169", "1000", "0.169", ""],
+                             ["small", "tempo", "43", "250", "0.172", ""]]
     # A row says its place as the table opens, which rows level on a column keep.
     assert re.findall(r"<tr data-at='(\d+)'>", card) == ["0", "1"]
     # A number sorts from the largest on a first press, and a name from A.
     assert [(_attributes(opening)["data-sort"], _attributes(opening)["data-first"])
             for opening in re.findall(r"<th( [^>]*)>", card)] == [
-        ("text", "low"), ("text", "low"), ("num", "high"), ("num", "high"), ("num", "high")]
+        ("text", "low"), ("text", "low"), ("num", "high"), ("num", "high"), ("num", "high"),
+        ("num", "high")]
 
 
 def _usage_listed(usage: Subgraph) -> list[str]:
@@ -1572,7 +1615,8 @@ def test_the_box_cuts_the_decks_running_the_card_by_broad_class_as_bars_and_a_pi
     assert "aria-label='Decks running it, by broad class'" in card
     assert "events" not in card.lower()
     # The table's class is still the one the archetype is drawn under.
-    assert _usage_table(card)["rows"][0] == ["Staple", "Control", "62", "200", "31%"]
+    # Last, the deck example (#430), empty: none is handed over here.
+    assert _usage_table(card)["rows"][0] == ["Staple", "Control", "62", "200", "31%", ""]
 
 
 def test_a_card_in_four_broad_classes_has_no_grey_slice_and_one_in_a_single_class_no_pie():
@@ -1667,7 +1711,8 @@ def test_the_usage_table_lists_by_the_counts_under_the_board_picked(tmp_path, bu
     main = card_usage_subgraph(conn, "x", "Main")
     assert _card_tiles(main, card_adoption_over_time(conn, "x", "Main"), 2,
                        card_classes(conn, "x", "Main"))[3].value == "2 (100%)"
-    assert _usage_table(card("Main"))["rows"] == [["Azorius", "Control", "60", "60", "100%"]]
+    assert _usage_table(card("Main"))["rows"] == [
+        ["Azorius", "Control", "60", "60", "100%", ""]]
     # The box is scoped with the table: the 62 decks running it in the main, and
     # in the side the 3 Rakdos decks alone.
     assert _class_box(card("Main"))["bars"] == [
@@ -1838,8 +1883,9 @@ def test_a_cards_tiles_lists_and_pictures_agree_on_the_real_record(live_graph):
                     under = min(placed[tag].items(), key=lambda kv: (-kv[1], kv[0]))[0]
                     expected.append((names[tag], under.capitalize(), n, totals[tag]))
             expected.sort(key=lambda row: (-row[2], -row[2] / row[3], row[0]))
+            # Last, the deck example (#430), empty: none is handed over here.
             assert _usage_table(card)["rows"] == [
-                [name, under, f"{n:,}", f"{total:,}", numfmt.share(n / total)]
+                [name, under, f"{n:,}", f"{total:,}", numfmt.share(n / total), ""]
                 for name, under, n, total in expected], where
 
         # One card's view has no board: a rate is a share of every deck running it.
@@ -2835,7 +2881,8 @@ def test_a_drawn_card_page_opens_with_its_head_and_lists_its_archetypes(demo):
     assert "of 2 on record, in 1 broad class" in head
     # Daze is in both Grixis decks, which are the fixture's whole tempo class. The
     # Usage card is a table beside a box, and no graph (#432).
-    assert _usage_table(usage)["rows"] == [["Grixis", "Tempo", "2", "2", "100%"]]
+    # Last, the deck example (#430), empty: the fixture's events published no field.
+    assert _usage_table(usage)["rows"] == [["Grixis", "Tempo", "2", "2", "100%", ""]]
     assert _class_box(usage)["said"] == "[2 of 2] decks running it are tempo."
     assert "<iframe" not in usage and "Archetypes by share" not in "".join(outputs)
     # And the tiles are the same reading, under the same board: Daze is in the main
@@ -3264,7 +3311,8 @@ def _listed(markup: str) -> list[dict]:
 
     rows = []
     for row in re.findall(r"<tr>(.*?)</tr>", markup.split("<tbody>")[1]):
-        cells = re.findall(r"<td[^>]*>(.*?)</td>", row)
+        # The last cell is the deck example (#430), read by `_examples_listed`.
+        cells = re.findall(r"<td[^>]*>(.*?)</td>", row)[:-1]
         rank, name, share, decks = cells[:4]
         rows.append({
             "rank": text(rank), "name": text(name),
@@ -3307,6 +3355,41 @@ def test_the_list_states_each_archetypes_share_its_change_and_its_years():
     assert "Share of 2024 decks" in markup and "Change from 2023" in markup
     assert ("<div class='caption'>The <span class='figure'>4</span> archetypes with at "
             "least 1% of 2024's decks, most played first.</div>") in markup
+
+
+def test_a_listed_archetype_links_its_deck_example_dated_by_its_event():
+    # #430: the Meta share table's last column, "Deck example", links the
+    # archetype's best recent deck on Moxfield and reads its event's month and year,
+    # which is how old the link is. An archetype with no deck to offer is left
+    # empty. The column is left out on a narrow screen, where the archetype's page,
+    # one tap away through its name, carries the link.
+    markup = _share_list(_shares(*_SHARES), Pages(), {
+        "grixis": DeckExample("grixis-deck", datetime(2026, 11, 20, 8, 0)),
+        "storm": DeckExample("storm-deck", datetime(2025, 2, 1)),
+    })
+
+    assert "<th class='wide-only'>Deck example</th>" in markup
+    assert _examples_listed(markup) == [
+        ("Storm", "Feb 2025 \u2197", "https://moxfield.com/decks/storm-deck"),
+        ("Grixis", "Nov 2026 \u2197", "https://moxfield.com/decks/grixis-deck"),
+        ("Lands", "", None),
+        ("Zoo", "", None),
+    ]
+
+
+def _examples_listed(markup: str) -> list[tuple]:
+    """Each row's name, then what its last cell reads and where it links, if it does.
+    The cell is the wide-only one."""
+    listed = []
+    for row in re.findall(r"<tr>(.*?)</tr>", markup.split("<tbody>")[1]):
+        cells = re.findall(r"<td([^>]*)>(.*?)</td>", row)
+        attrs, last = cells[-1]
+        assert "wide-only" in attrs
+        href = re.search(r"href='(.*?)'", last)
+        listed.append((html.unescape(re.sub(r"<[^>]+>", "", cells[1][1])),
+                       html.unescape(re.sub(r"<[^>]+>", "", last)),
+                       href[1] if href else None))
+    return listed
 
 
 def test_an_archetype_under_one_percent_of_the_latest_year_is_not_listed():

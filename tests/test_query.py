@@ -1,4 +1,6 @@
+import calendar
 import importlib.util
+import math
 import json
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -25,6 +27,7 @@ from graph7ph.query import (
     card_deck_counts,
     card_usage_subgraph,
     coverage,
+    deck_examples,
     deck_points,
     deck_records,
     gem_archetypes,
@@ -2014,3 +2017,238 @@ def test_a_deck_that_is_not_on_record_is_left_out(tmp_path, snapshot_dir, built_
 
     assert deck_records(conn, ["no-such-deck"]) == {}
     assert deck_records(conn, []) == {}
+
+
+# --- A deck example (issue #430) ---
+
+
+def _example_snapshot(tmp_path, events, decks, canons=("x",)):
+    """A snapshot for the deck-example pick: events with a field and a date, and
+    decks with a place at one.
+
+    ``events`` maps an event to ``(field, "YYYY-MM-DD")``, the date every deck of it
+    registered on, which is what dates the event (ADR 0013). An event whose field is
+    written ``("bracket", field)`` published only its top: no filler is added, so
+    its decks alone are on record and the event falls under the coverage line
+    (``trends.MIN_FIELD_COVERAGE``). Every other event is filled to 60% of its field
+    with unprimaried decks at the shared first place, which count as on record and
+    join no archetype. ``decks`` are ``(id, tag, event, place, main, side)``, each
+    pilot its own.
+    """
+    records, boards = [], {}
+    for deck_id, tag, event, place, main, side in decks:
+        field, date = events[event]
+        field = field[1] if isinstance(field, tuple) else field
+        records.append({
+            "deckId": deck_id, "name": f"{place}th {deck_id} - Deck - {event}",
+            "deckName": deck_id, "pilot": deck_id, "event": event,
+            "eventId": f"evt_{event}", "eventType": "Tournament", "eventSize": field,
+            "placement": place, "placementNorm": (place - 1) / (field - 1),
+            "createdAt": f"{date}T00:00:00+00:00", "colour": "colour:U",
+            "macro": "macro:control", **_archetype_fields(tag),
+        })
+        boards[deck_id] = (main, side)
+    for event, (field, date) in events.items():
+        if isinstance(field, tuple):
+            continue
+        held = sum(1 for r in records if r["event"] == event)
+        for i in range(math.ceil(field * 0.6) - held):
+            filler = f"filler-{event}-{i}"
+            records.append({
+                "deckId": filler, "name": f"1st/{field}th {filler} - Deck - {event}",
+                "deckName": filler, "pilot": filler, "event": event,
+                "eventId": f"evt_{event}", "eventType": "Tournament", "eventSize": field,
+                "placement": 1, "placementNorm": 0.0,
+                "createdAt": f"{date}T00:00:00+00:00", "colour": "colour:U",
+                "macro": "macro:control", **_archetype_fields(None),
+            })
+            boards[filler] = ((), ())
+    idx = {c: i for i, c in enumerate(canons)}
+    (tmp_path / "decks.json").write_text(json.dumps(records))
+    (tmp_path / "cards_index.json").write_text(json.dumps({
+        "v": 2,
+        "cards": [{"canon": c, "name": c.title(), "type": "Instants", "manaCost": "{U}",
+                   "manaValue": 1.0, "reserved": False, "points": 0,
+                   "pointsCompanion": 0} for c in canons],
+        "decks": {d: {"m": [idx[c] for c in m], "s": [idx[c] for c in s]}
+                  for d, (m, s) in boards.items()},
+    }))
+
+
+def _picked(conn, canon=None, board=None):
+    return {tag: pick.deck_id for tag, pick in deck_examples(conn, canon, board).items()}
+
+
+def test_a_deck_example_is_the_one_with_the_least_of_its_field_at_or_above_it(
+    tmp_path, built_graph
+):
+    # Ruling 1 of #430: place over field. 2nd of 60 has 3.3% of its field at or
+    # above it and 1st of 24 has 4.2%, so the 2nd place is the better result. The
+    # usual normalised finish scores every win 0 and would pick the 1st of 24.
+    _example_snapshot(
+        tmp_path,
+        {"Small": (24, "2026-11-01"), "Big": (60, "2026-11-01")},
+        [("won small", "a", "Small", 1, ["x"], []),
+         ("second big", "a", "Big", 2, ["x"], [])],
+    )
+    conn = built_graph(tmp_path, tmp_path)
+
+    assert _picked(conn) == {"a": "second big"}
+
+
+def test_a_deck_example_is_never_taken_from_an_event_that_published_only_its_top(
+    tmp_path, built_graph
+):
+    # Ruling 2 of #430: a bracket's field is half the score and often the build's
+    # floor rather than a count (ADR 0022), so its winner, 1st of 24 with nobody
+    # else on record, is passed over for 5th of 60 at an event that published its
+    # field.
+    _example_snapshot(
+        tmp_path,
+        {"Top8": (("bracket", 24), "2026-11-01"), "Open": (60, "2026-11-01")},
+        [("bracket winner", "a", "Top8", 1, ["x"], []),
+         ("fifth open", "a", "Open", 5, ["x"], [])],
+    )
+    conn = built_graph(tmp_path, tmp_path)
+
+    assert _picked(conn) == {"a": "fifth open"}
+
+
+def test_a_deck_example_comes_from_the_most_recent_window_holding_one(
+    tmp_path, built_graph
+):
+    # Ruling 3 of #430: the last 3 months first, then 6, then 12, then everything,
+    # counted back in calendar months from the newest event on record (7 Dec 2026).
+    # In each archetype a better finish sits one window further back, and loses to
+    # the worse one in the nearer window: 10th of 60 against 1st of 60. "d" has
+    # nothing nearer than everything.
+    _example_snapshot(
+        tmp_path,
+        {"Now": (60, "2026-12-07"),     # inside 3 months
+         "Jul": (60, "2026-07-10"),     # 5 months back: inside 6
+         "Feb": (60, "2026-02-10"),     # 10 months back: inside 12
+         "Old": (60, "2025-04-10")},    # 20 months back: only in everything
+        [("a now", "a", "Now", 10, ["x"], []), ("a jul", "a", "Jul", 1, ["x"], []),
+         ("b jul", "b", "Jul", 10, ["x"], []), ("b feb", "b", "Feb", 1, ["x"], []),
+         ("c feb", "c", "Feb", 10, ["x"], []), ("c old", "c", "Old", 1, ["x"], []),
+         ("d old", "d", "Old", 3, ["x"], [])],
+    )
+    conn = built_graph(tmp_path, tmp_path)
+
+    assert _picked(conn) == {"a": "a now", "b": "b jul", "c": "c feb", "d": "d old"}
+    assert deck_examples(conn)["b"].date.date().isoformat() == "2026-07-10"
+
+
+def test_a_tied_deck_example_goes_to_the_newer_event_then_the_lower_deck_id(
+    tmp_path, built_graph
+):
+    # Rule 4 of #430's grilling. In "a" two decks are 1st of 30 a month apart, and
+    # the newer wins though its id sorts last. In "b" two decks are 5th of 30 at one
+    # event, and the lower id wins: "b-B", a capital sorting before any small letter,
+    # as a Moxfield id's do. "c" is the same pair listed the other way round, so a
+    # pick that kept whichever row the graph happened to return first gets one of
+    # the two wrong.
+    _example_snapshot(
+        tmp_path,
+        {"Oct": (30, "2026-10-20"), "Nov": (30, "2026-11-20")},
+        [("a-1 older", "a", "Oct", 1, ["x"], []), ("a-9 newer", "a", "Nov", 1, ["x"], []),
+         ("b-a", "b", "Nov", 5, ["x"], []), ("b-B", "b", "Nov", 5, ["x"], []),
+         ("c-B", "c", "Nov", 6, ["x"], []), ("c-a", "c", "Nov", 6, ["x"], [])],
+    )
+    conn = built_graph(tmp_path, tmp_path)
+
+    assert _picked(conn) == {"a": "a-9 newer", "b": "b-B", "c": "c-B"}
+
+
+def test_a_cards_deck_example_runs_the_card_on_the_board_picked(tmp_path, built_graph):
+    # #430's two picks must not be mixed up. "a"'s best deck, 1st of 60, runs no x,
+    # so the card's page links another deck while the archetype's page keeps it.
+    # Its 2nd of 60 runs x only in the side board: picked under either board and
+    # under Side, never under Main, where the 3rd of 60 running it main is. "b"
+    # runs no x at all and has no example on the card's page.
+    _example_snapshot(
+        tmp_path,
+        {"Open": (60, "2026-11-01")},
+        [("a best", "a", "Open", 1, ["y"], []),
+         ("a side", "a", "Open", 2, ["y"], ["x"]),
+         ("a main", "a", "Open", 3, ["x"], []),
+         ("b only", "b", "Open", 4, ["y"], [])],
+        canons=("x", "y"),
+    )
+    conn = built_graph(tmp_path, tmp_path)
+
+    assert _picked(conn) == {"a": "a best", "b": "b only"}
+    assert _picked(conn, "x") == {"a": "a side"}
+    assert _picked(conn, "x", "Side") == {"a": "a side"}
+    assert _picked(conn, "x", "Main") == {"a": "a main"}
+
+
+def _example_oracle(live_graph):
+    """Every deck a deck example may be, with what decides between them, read in bulk
+    and ranked here rather than by :func:`deck_examples`: by tag, ``(window, place
+    over field, newer first, deck id)`` per deck id, and the boards each deck runs
+    each card on."""
+    from graph7ph.trends import _cut_only_events
+
+    # The brackets are ADR 0022's own list: the ruling names that list as the rule.
+    brackets = set(_cut_only_events(live_graph))
+    dates = dict(rows(live_graph.execute(
+        "MATCH (d:Deck)-[:PLAYED_AT]->(e:Event) RETURN e.event, min(d.createdAt)")))
+    newest = max(dates.values())
+
+    def back(months):
+        # Whole calendar months back, the day clamped to the month's last.
+        year, month = divmod(newest.year * 12 + newest.month - 1 - months, 12)
+        last = calendar.monthrange(year, month + 1)[1]
+        return newest.replace(year=year, month=month + 1, day=min(newest.day, last))
+
+    starts = [back(months) for months in (3, 6, 12)]
+    ranked: dict[str, dict[str, tuple]] = defaultdict(dict)
+    for tag, deck_id, place, field, event in rows(live_graph.execute(
+        """MATCH (a:Archetype)<-[:HAS_ARCHETYPE {isPrimary: true}]-(d:Deck)
+                 -[:PLAYED_AT]->(e:Event)
+           RETURN a.tag, d.deckId, d.placement, e.fieldSize, e.event""")):
+        if place is None or field is None or event in brackets:
+            continue
+        window = sum(1 for start in starts if dates[event] < start)
+        ranked[tag][deck_id] = (window, place / field, -dates[event].timestamp(), deck_id)
+    boards: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+    for canon, deck_id, board in rows(live_graph.execute(
+        "MATCH (c:Card)<-[cont:CONTAINS]-(d:Deck) RETURN c.canon, d.deckId, cont.board")):
+        boards[canon][deck_id].add(board)
+    return ranked, boards
+
+
+def test_every_deck_example_on_the_record_is_the_best_its_window_holds(live_graph):
+    # #430's done bar, over the real record: the archetype's pick, and on every card
+    # in 20 decks or more (the 14,445 Usage rows the grilling measured) its pick
+    # under each board. Each is of its archetype, runs the card on that board, comes
+    # from an event that published its field, and no deck of the archetype in its
+    # window or a nearer one beats it. Where the archetype's own pick runs the card,
+    # the card's pick is that deck. Every card is not graded: a call costs about
+    # 25 ms, and every card under three boards is 17,000 of them.
+    ranked, boards = _example_oracle(live_graph)
+    overall = deck_examples(live_graph)
+    assert {tag: pick.deck_id for tag, pick in overall.items()} == {
+        tag: min(decks.values())[3] for tag, decks in ranked.items()}
+
+    counts = card_deck_counts(live_graph)
+    graded = 0
+    for canon in (c for c, n in counts.items() if n >= 20):
+        for board in (None, "Main", "Side"):
+            def runs(deck_id):
+                on = boards[canon].get(deck_id, set())
+                return bool(on) if board is None else board in on
+            picks = deck_examples(live_graph, canon, board)
+            expected = {}
+            for tag, decks in ranked.items():
+                eligible = [key for deck_id, key in decks.items() if runs(deck_id)]
+                if eligible:
+                    expected[tag] = min(eligible)[3]
+            assert {tag: p.deck_id for tag, p in picks.items()} == expected, (canon, board)
+            for tag, pick in picks.items():
+                if runs(overall[tag].deck_id):
+                    assert pick.deck_id == overall[tag].deck_id, (canon, board, tag)
+            graded += len(picks)
+    # The population is the one the ruling was measured on, not an empty loop.
+    assert graded > 14_000

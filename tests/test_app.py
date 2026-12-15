@@ -58,6 +58,7 @@ from graph7ph.app import (
     _trend_figure,
 )
 from graph7ph.query import (
+    DECK_EXAMPLE_WINDOWS,
     GEM_TOP_CUT,
     MAX_GEM_LUCK,
     MAX_GEM_SHARE,
@@ -3056,6 +3057,12 @@ def test_picking_an_archetype_draws_its_page(tmp_path, snapshot_dir):
     assert list(finishes.y) == [pytest.approx(1 - 11 / 30), pytest.approx(1 - 4 / 18)]
 
 
+def _page_name(markup: str) -> tuple[str, list[str]]:
+    """A page head's name line as it reads, and where its links go."""
+    (name,) = re.findall(r"<h2 class='page-name'>(.*?)</h2>", markup)
+    return html.unescape(re.sub(r"<[^>]+>", "", name)), re.findall(r"href='(.*?)'", name)
+
+
 def _line_colours(figure) -> dict[str, str]:
     """Each named line's colour, by the name its legend carries."""
     return {trace.name: trace.line.color for trace in figure.data
@@ -3079,9 +3086,10 @@ def test_a_second_archetype_makes_the_page_the_comparison(tmp_path, snapshot_dir
     jund_head = _archetype_page(demo, "jund")[0]["value"]
     head, _, _, share_plot, heading, plot, note = _archetype_page(demo, "grixis", "jund")
 
-    assert "<h2 class='page-name'>Grixis</h2>" in solo_head
+    assert _page_name(solo_head)[0] == "Grixis (Deck example \u2197)"
     assert "Archetype, on record in 2025." in solo_head
-    assert "<h2 class='page-name'>Grixis vs Jund</h2>" in head["value"]
+    assert _page_name(head["value"])[0] == (
+        "Grixis (Deck example \u2197) vs Jund (Deck example \u2197)")
     assert ("Two archetypes, compared in 2025 and over the events both were placed "
             "at.") in head["value"]
     grixis, jund = dict(_tiles_of(solo_head)), dict(_tiles_of(jund_head))
@@ -3115,6 +3123,26 @@ def test_a_second_archetype_makes_the_page_the_comparison(tmp_path, snapshot_dir
     assert _legend_names(twice[3]["value"]) == ["Grixis"]
 
 
+def test_an_archetypes_name_links_its_deck_example_and_a_pair_links_one_each(
+    tmp_path, snapshot_dir
+):
+    # #430: beside the name, "(Deck example \u2197)" opens the archetype's best recent
+    # deck on Moxfield, and with two archetypes each name carries its own. No
+    # finish, event or date beside it: Moxfield's deck title carries them. Off the
+    # fixture, by hand: Grixis was 12th of 31 at PogNov25 and 5th of 19 at CFWAT25,
+    # a week apart, so its pick is the 5th (26% of the field at or above it, against
+    # 39%). Jund was 8th of 31 (26%) and 9th of 19 (47%): the 8th.
+    demo = _timeline_demo(tmp_path, snapshot_dir)
+    solo = _archetype_page(demo, "grixis")[0]["value"]
+    pair = _archetype_page(demo, "grixis", "jund")[0]["value"]
+
+    grixis = "https://moxfield.com/decks/BsegXnsDsEWxh-vNbUrn0w"
+    assert _page_name(solo) == ("Grixis (Deck example \u2197)", [grixis])
+    assert _page_name(pair) == ("Grixis (Deck example \u2197) vs Jund (Deck example \u2197)",
+                           [grixis, "https://moxfield.com/decks/x-j1"])
+    assert "target='_blank'" in solo
+
+
 def test_a_pair_that_never_met_refuses_in_the_finishes_card_alone(tmp_path, snapshot_dir):
     # Refusal is a common answer for a pair (the median pair of the best-covered
     # archetypes shares four events), so it reads as a line about the two archetypes
@@ -3125,7 +3153,8 @@ def test_a_pair_that_never_met_refuses_in_the_finishes_card_alone(tmp_path, snap
         demo, "grixis", "lands")
 
     assert head["visible"] and results["visible"]
-    assert "<h2 class='page-name'>Grixis vs Lands</h2>" in head["value"]
+    assert _page_name(head["value"])[0] == (
+        "Grixis (Deck example \u2197) vs Lands (Deck example \u2197)")
     assert ("Finished better", "n/a") in _tiles_of(head["value"])
     assert "Never both placed at one event" in head["value"]
     assert _legend_names(share_plot["value"]) == ["Grixis", "Lands"]
@@ -3930,6 +3959,8 @@ def test_no_corpus_figure_is_typed_into_the_faq_templates():
         "900",  # the band of a thousand resamples
         str(_LEADERBOARD_ROWS),  # the standings' display cut
         "92",  # the privacy note's contact handle
+        "300", "1.7", "4.2",  # the deck example's worked case, 5th of 300 against 1st of 24
+        *(str(months) for months in DECK_EXAMPLE_WINDOWS),  # the deck example's windows
         f"{GEM_TOP_CUT:.0%}"[:-1], f"{MAX_GEM_SHARE:.0%}"[:-1],
         f"{MAX_GEM_LUCK:.0%}"[:-1], str(MIN_GEM_DECKS), str(MIN_GEM_SLICE),
     }
@@ -4645,3 +4676,21 @@ def test_each_chart_is_headed_with_the_way_to_how_it_is_measured():
 
     # A heading with no entry of its own takes no link.
     assert "measured" not in _chart_heading("Colour key", "x")
+
+
+def test_the_faq_says_how_a_deck_example_is_picked():
+    # #430's done bar: a FAQ entry says how the deck is picked, each part of the
+    # rule the owner ruled, in the reader's words. The windows are the pick's own.
+    entries = {eid: (cat, q, a) for eid, cat, q, a in _FAQ_ENTRIES}
+    category, question, answer = entries["faq-deck-example"]
+    assert category == "Archetypes" and "Deck example" in question
+    assert "Moxfield" in answer and "month and year" in answer
+    # Place over field, and the worked case: 5th of 300 beats 1st of 24.
+    assert "divided by" in answer and "5th of 300 (1.7%) beats 1st of 24 (4.2%)" in answer
+    assert "top eight" in answer
+    three, six, twelve = DECK_EXAMPLE_WINDOWS
+    assert (f"last {three} months first" in answer and f"then the last {six}" in answer
+            and f"then the last {twelve}" in answer and "then everything" in answer)
+    assert "more recent event" in answer
+    assert "runs the card, on the board picked" in answer
+    assert "—" not in answer

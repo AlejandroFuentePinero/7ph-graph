@@ -42,6 +42,7 @@ from graph7ph.db import open_database
 from graph7ph.explore import RenderPlan, assess, dominant_kind
 from graph7ph.figures import figures_path
 from graph7ph.query import (
+    DECK_EXAMPLE_WINDOWS,
     GEM_TOP_CUT,
     MAX_GEM_LUCK,
     MAX_GEM_SHARE,
@@ -51,6 +52,7 @@ from graph7ph.query import (
     CardUsage,
     Coverage,
     HiddenGems,
+    DeckExample,
     DeckRecord,
     Node,
     PilotDeck,
@@ -62,6 +64,7 @@ from graph7ph.query import (
     card_classes,
     card_deck_counts,
     coverage,
+    deck_examples,
     deck_records,
     land_cards,
     pilot_catalogue,
@@ -153,6 +156,8 @@ class Pages:
 
 
 _NO_PAGES = Pages()
+# No deck examples: what a table that is handed none links (#430).
+_NO_EXAMPLES: Mapping[str, DeckExample] = {}
 
 
 def _keyed(node_id: str) -> str:
@@ -1796,6 +1801,7 @@ _USAGE_FLOOR = 5
 
 def _usage_card(
     usage: Subgraph, classes: Mapping[str, int], pages: Pages = _NO_PAGES,
+    examples: Mapping[str, DeckExample] = _NO_EXAMPLES,
 ) -> str:
     """A card's Usage card (issue #432): which decks run the card, and how much of
     each. A table of archetypes beside a box of broad classes, and no graph.
@@ -1813,6 +1819,14 @@ def _usage_card(
     (``theme.STANDINGS_JS``, as the standings are): each cell carries what it
     sorts by in ``data-v``, the share unrounded, and each row its place in the
     opening order, which rows level on a column keep.
+
+    The last column links ``examples``, the best recent deck of each archetype
+    running the card under the board picked (:func:`graph7ph.query.deck_examples`,
+    issue #430). It sorts by its event's date, newest first. Where the table has no
+    room for it (under 776px, and beside the box under 1120px), it goes and the link
+    is a line under the name, as the class is on a phone, which names itself there
+    ("Deck example, Nov 2026 \u2197"): on a card's page it is the only way to that
+    deck (ruled 2026-12-15).
 
     The box is one figure throughout, the decks running the card cut by broad
     class: a sentence for the class holding most, then a bar a class and a pie
@@ -1844,16 +1858,21 @@ def _usage_card(
 
     def row(at: int, edge) -> str:
         name, klass = names[edge.target], names[edge.source].capitalize()
+        pick = examples.get(_keyed(edge.target))
         return (
             f"<tr data-at='{at}'>"
             + cell(name.casefold(),
                    f"{pages.link('archetype', _keyed(edge.target), name)}"
-                   f"<span class='sub'>{html.escape(klass)}</span>")
+                   f"<span class='sub'>{html.escape(klass)}</span>"
+                   + (f"<span class='sub-example'>{_deck_example(pick, 'Deck example, ')}"
+                      "</span>" if pick else ""))
             + cell(klass.casefold(), html.escape(klass), "wide-only quiet")
             + cell(edge.decks, f"{edge.decks:,}", "num")
             + cell(edge.total_decks, f"{edge.total_decks:,}", "num quiet")
             + cell(repr(edge.decks / edge.total_decks),
                    numfmt.share(edge.decks / edge.total_decks), "num")
+            + cell(int(pick.date.timestamp()) if pick else "", _deck_example(pick),
+                   "example")
             + "</tr>")
 
     def heading(label: str, kind: str, classes: str = "", title: str = "",
@@ -1872,6 +1891,8 @@ def _usage_card(
                   sorted_now=True)
         + heading("Decks", "num", "num", "Decks of it on record")
         + heading("Share", "num", "num", "Running it, of its decks")
+        + heading("Deck example", "num", "example",
+                  "Its best recent deck running the card")
         + "</tr></thead><tbody>"
         + "".join(row(at, edge) for at, edge in enumerate(listed))
         + "</tbody></table>")
@@ -2514,6 +2535,29 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "record, all drawn on one scale, so a column in one row can be compared with "
         "a column in another. An archetype below the line is not listed, and its share "
         "over the years is on its own page, on the Archetypes tab.",
+    ),
+    (
+        "faq-deck-example",
+        "Archetypes",
+        'Which deck does "Deck example" open?',
+        "A real list of that archetype that did well lately, on Moxfield. The link "
+        "reads the month and year of the event the deck was played at, so it says "
+        "how old the list is.\n\n"
+        "It is the archetype's deck with the least of its field finishing at or above "
+        "it: its place divided by the size of its field. 5th of 300 (1.7%) beats 1st "
+        "of 24 (4.2%), so a good result at a large event wins without a rule of its "
+        "own. Only events that published their whole field count. An event that "
+        "published just its top eight is left out, since the size of its field is "
+        "often not known there, and the size is half of the measure.\n\n"
+        f"The deck is looked for in the last {DECK_EXAMPLE_WINDOWS[0]} months first, "
+        "counted back from the newest event on record, then the last "
+        f"{DECK_EXAMPLE_WINDOWS[1]}, then the last {DECK_EXAMPLE_WINDOWS[2]}, then "
+        "everything on record. Where two decks are level, the more recent event "
+        "wins.\n\n"
+        "On a card's page the deck is the best one of that archetype that runs the "
+        "card, on the board picked, so it can be another list than the one on the "
+        "archetype's own page. A row with no link has no such deck at an event that "
+        "published its field.",
     ),
     (
         "faq-landscape",
@@ -3607,7 +3651,30 @@ def _trend_figure(series: Series, tags: list[str]) -> pgo.Figure:
     return fig
 
 
-def _share_list(series: Series, pages: Pages) -> str:
+def _deck_example(pick: DeckExample | None, said: str = "") -> str:
+    """A "Deck example" cell (issue #430): a link to the deck on Moxfield, reading
+    its event's month and year ("Nov 2026 \u2197"), which is how old it is, after
+    ``said`` where the link has no heading over it to name it. Never a person: the
+    deck's own page shows who owns the list. Empty where the archetype has no deck
+    to offer."""
+    if pick is None:
+        return ""
+    return parts.link(f"{said}{pick.date:%b %Y} \u2197", moxfield_url(pick.deck_id))
+
+
+def _with_example(name: str, pick: DeckExample | None) -> parts.Markup:
+    """An archetype's name in its page head, with its deck example beside it (issue
+    #430): "Grixis (Deck example \u2197)". No finish, event or date: the deck's
+    Moxfield title carries them. The name alone where there is no deck to offer."""
+    if pick is None:
+        return parts.Markup(html.escape(name))
+    link = parts.link("Deck example \u2197", moxfield_url(pick.deck_id))
+    return parts.Markup(f"{html.escape(name)} <span class='deck-example'>({link})</span>")
+
+
+def _share_list(
+    series: Series, pages: Pages, examples: Mapping[str, DeckExample] = _NO_EXAMPLES,
+) -> str:
     """Metagame's lead card: the most played archetypes of the latest year, as a list.
 
     One row per archetype (:func:`trends.most_played`): its rank by decks, its share
@@ -3628,6 +3695,10 @@ def _share_list(series: Series, pages: Pages) -> str:
     A column carries its year, its share and the decks behind it on hover, and the
     history states its shares to a reader who cannot see it. On a narrow screen the
     count pair's column is left out and the decks fold in under the share.
+
+    The last column links each archetype's ``examples`` pick, its best recent deck
+    (:func:`graph7ph.query.deck_examples`, issue #430). It is left out on a narrow
+    screen: the archetype's page, one tap away through its name, carries the link.
 
     A record of one year has no year before, so no change is stated; one with no
     archetype deck says so where the list would be.
@@ -3680,6 +3751,7 @@ def _share_list(series: Series, pages: Pages) -> str:
             numfmt.count_of(now.n, now.year_total),
             *change,
             history(cells),
+            _deck_example(examples.get(tag)),
         ]
 
     # The two ends of the history, named over it. The century is left out on a
@@ -3698,6 +3770,7 @@ def _share_list(series: Series, pages: Pages) -> str:
               else [parts.Column(f"Change from {before}", numeric=True)]),
             parts.Column(parts.Markup(f"<span class='share-years'>{ends}</span>"),
                          numeric=True),
+            parts.Column("Deck example", wide_only=True),
         ],
         [row(tag) for tag in tags],
     )
@@ -4680,6 +4753,9 @@ def build_app(artifact: Path) -> gr.Blocks:
     # head states them side by side (#340).
     events_played, year_events = (archetype_events_played(catalogue, latest_year)
                                   if latest_year else ({}, 0))
+    # Each archetype's best recent deck, which the Meta share table and an
+    # archetype's page link (#430). The same for every visitor, so read once here.
+    best_decks = deck_examples(catalogue)
 
     # Every year the graph holds, newest first: the landscape's year selector's
     # choices and its default. Read off the meta-share matrix already in hand, which is
@@ -4838,14 +4914,16 @@ def build_app(artifact: Path) -> gr.Blocks:
             # Two archetypes: the page is the comparison, so its head is too (#340),
             # as two cards' is. One archetype's head is its own, as it was.
             head = parts.page_head(
-                f"{name} vs {name_b}",
+                parts.Markup(f"{_with_example(name, best_decks.get(a))} vs "
+                             f"{_with_example(name_b, best_decks.get(second))}"),
                 f"Two archetypes, compared in {latest_year} and over the events both "
                 "were placed at.",
                 _archetype_pair_tiles([(a, name), (second, name_b)], trend_series,
                                       latest_landscape, events_played, pair_finishes,
                                       events_met))
         else:
-            head = parts.page_head(name, _archetype_descriptor(a, trend_series),
+            head = parts.page_head(_with_example(name, best_decks.get(a)),
+                                   _archetype_descriptor(a, trend_series),
                                    _archetype_tiles(a, trend_series, latest_landscape,
                                                     events_played.get(a, 0), year_events))
         return (
@@ -5275,7 +5353,7 @@ def build_app(artifact: Path) -> gr.Blocks:
             # cut control and a focus picker; a list is read without either, so the
             # tab's one control is the landscape's year.
             with gr.Group(elem_classes="insight-card"):
-                gr.HTML(value=_share_list(trend_series, pages), padding=False)
+                gr.HTML(value=_share_list(trend_series, pages, best_decks), padding=False)
 
             # The year governs the landscape alone, so it sits beside it (#332): in a
             # panel of its own directly over the landscape's card, under the list it
@@ -5515,7 +5593,8 @@ def build_app(artifact: Path) -> gr.Blocks:
                     card_head(c, f"Card, counted {_board_phrase(board)}.",
                               usage, series[0][1], classes),
                     gr.update(visible=True),
-                    gr.update(value=_usage_card(usage, classes, pages)),
+                    gr.update(value=_usage_card(
+                        usage, classes, pages, deck_examples(conn, c, board or None))),
                     *draw_adoption(series),
                 )
 

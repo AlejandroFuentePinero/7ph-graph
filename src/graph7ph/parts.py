@@ -63,10 +63,12 @@ def tiles(items: Sequence[Tile], lead: Lead | None = None) -> str:
 def page_head(name: str, descriptor: str, items: Sequence[Tile] = (),
               lead: Lead | None = None) -> str:
     """The top of a subject's page: its name, a one-line descriptor, and its tiles,
-    where it has any, after its ``lead`` box, where it has one (a pilot's, #412)."""
+    where it has any, after its ``lead`` box, where it has one (a pilot's, #412).
+    The name is text, or :class:`Markup` where it carries a link (an archetype's
+    deck example, #430)."""
     return (
         "<div class='page-head'>"
-        f"<h2 class='page-name'>{html.escape(name)}</h2>"
+        f"<h2 class='page-name'>{_cell(name)}</h2>"
         f"<div class='page-descriptor'>{html.escape(descriptor)}</div>"
         f"{tiles(items, lead) if items or lead else ''}</div>"
     )
