@@ -36,7 +36,7 @@ import plotly.graph_objects as pgo
 # Importing it fully at module load closes that window before launch, so the Trends
 # charts cannot lose the race on a cold start.
 
-from graph7ph import community, numfmt, palette, parts, theme
+from graph7ph import community, numfmt, palette, parts, prototype_406, theme  # PROTOTYPE #406
 from graph7ph.db import open_database
 from graph7ph.figures import figures_path
 from graph7ph.query import (
@@ -4171,7 +4171,7 @@ def build_app(artifact: Path) -> gr.Blocks:
         # hide, and the panel above is the whole surface, as on Cards and Pilots.
         hide = gr.update(visible=False)
         if not a:
-            return (hide, hide, *[gr.update()] * 5)
+            return (hide, hide, *[gr.update()] * 8)  # PROTOTYPE #406: 8, was 5
         # A second archetype equal to the first is that archetype alone, as the
         # adoption chart's second card is, rather than one line drawn twice.
         second = b if b and b != a else None
@@ -4215,7 +4215,9 @@ def build_app(artifact: Path) -> gr.Blocks:
         if second:
             # Two archetypes: the page is the comparison, so its head is too (#340),
             # as two cards' is. One archetype's head is its own, as it was.
-            head = parts.page_head(
+            # PROTOTYPE #406: the head's three parts kept apart, so the variants can
+            # each build their own.
+            head_parts = (
                 parts.Markup(f"{_with_example(name, best_decks.get(a))} vs "
                              f"{_with_example(name_b, best_decks.get(second))}"),
                 f"Two archetypes, compared in {latest_year} and over the events both "
@@ -4224,10 +4226,15 @@ def build_app(artifact: Path) -> gr.Blocks:
                                       latest_landscape, events_played, pair_finishes,
                                       events_met))
         else:
-            head = parts.page_head(_with_example(name, best_decks.get(a)),
-                                   _archetype_descriptor(a, trend_series),
-                                   _archetype_tiles(a, trend_series, latest_landscape,
-                                                    events_played.get(a, 0), year_events))
+            head_parts = (_with_example(name, best_decks.get(a)),
+                          _archetype_descriptor(a, trend_series),
+                          _archetype_tiles(a, trend_series, latest_landscape,
+                                           events_played.get(a, 0), year_events))
+        head = parts.page_head(*head_parts)
+        sides = [(a, name), (second, name_b)] if second else [(a, name)]  # PROTOTYPE #406
+        p406 = prototype_406.page(  # PROTOTYPE #406
+            ladybug.Connection(db), sides, trend_series, head_parts,
+            pair_finishes if second else finishes, events_met)
         return (
             gr.update(value=head, visible=True),
             gr.update(visible=True),
@@ -4237,6 +4244,7 @@ def build_app(artifact: Path) -> gr.Blocks:
             # same archetypes in.
             gr.update(value=_trend_figure(trend_series, drawn)),
             *finishes_card,
+            *(gr.update(value=part) for part in p406),  # PROTOTYPE #406
         )
 
     # Adoption is per-card, so it is run on demand (a fresh Connection, as every
@@ -4692,15 +4700,19 @@ def build_app(artifact: Path) -> gr.Blocks:
             # The page: hidden until an archetype is picked, then its head and, under
             # it, a card each for its share and its finishes over time.
             with gr.Group(elem_classes="view-body", elem_id="archetype-page"):
-                archetype_head = gr.HTML(visible=False, padding=False)
+                archetype_head = gr.HTML(visible=False, padding=False,
+                                         elem_classes="p406g p406-today")  # PROTOTYPE #406
+                p406_head = gr.HTML(padding=False)  # PROTOTYPE #406
                 with gr.Group(visible=False, elem_classes="results-stack") as archetype_results:
-                    with gr.Group(elem_classes="insight-card"):
+                    with gr.Group(elem_classes="insight-card p406g p406-today"):  # PROTOTYPE #406
                         share_heading = gr.HTML(padding=False)
                         share_plot = gr.Plot()
-                    with gr.Group(elem_classes="insight-card"):
+                    p406_share = gr.HTML(padding=False)  # PROTOTYPE #406
+                    with gr.Group(elem_classes="insight-card p406g p406-today"):  # PROTOTYPE #406
                         timeline_heading = gr.HTML(visible=False, padding=False)
                         timeline_note = gr.Markdown(visible=False)
                         timeline_plot = gr.Plot(visible=False)
+                    p406_count = gr.HTML(padding=False)  # PROTOTYPE #406
 
             def archetypes_drawing(a):
                 # The step ahead of every draw, as on Cards: the running line where
@@ -4724,7 +4736,8 @@ def build_app(artifact: Path) -> gr.Blocks:
                         draw_archetype_page, inputs=[timeline_a, timeline_b],
                         outputs=[archetype_head, archetype_results,
                                  share_heading, share_plot,
-                                 timeline_heading, timeline_plot, timeline_note],
+                                 timeline_heading, timeline_plot, timeline_note,
+                                 p406_head, p406_share, p406_count],  # PROTOTYPE #406
                     )
                     .then(lambda: gr.update(visible=False), outputs=archetypes_running)
                     .then(fn=None, js=theme.into_view_js("archetype-page"))
@@ -5014,6 +5027,14 @@ def build_app(artifact: Path) -> gr.Blocks:
 
         demo.load(fn=None, js=theme.placeholders_js(placeholders))
         demo.load(fn=None, js=_FIT_EVENTS_JS)
+
+        # PROTOTYPE #406: the pill's cases are "?case=tag|tag", drawn at load.
+        def p406_case(request: gr.Request):
+            case = request.query_params.get("case")
+            if not case:
+                return gr.update(), gr.update()
+            return tuple(t or None for t in (case.split("|") + [""])[:2])
+        demo.load(p406_case, outputs=[timeline_a, timeline_b])
 
         # The one block that answers a click on a link to another tab (#333): a
         # name, or a link to an FAQ entry. Hidden, and in the page all the same,
