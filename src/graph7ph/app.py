@@ -35,7 +35,7 @@ import plotly.graph_objects as pgo
 # Importing it fully at module load closes that window before launch, so the Trends
 # charts cannot lose the race on a cold start.
 
-from graph7ph import community, numfmt, palette, parts, theme
+from graph7ph import community, numfmt, palette, parts, prototype_407, theme  # PROTOTYPE #407
 from graph7ph.db import open_database
 from graph7ph.figures import figures_path
 from graph7ph.query import (
@@ -4330,16 +4330,19 @@ def build_app(artifact: Path) -> gr.Blocks:
             with gr.Group(
                 visible=cov_default, elem_classes="view-body", elem_id="card-overview",
             ) as g_card_overview:
-                cov_head = gr.HTML(visible=False, padding=False)
+                cov_head = gr.HTML(visible=False, padding=False,
+                                   elem_classes="p407g p407-today")  # PROTOTYPE #407
+                p407_cov_head = gr.HTML(padding=False)  # PROTOTYPE #407
                 with gr.Group(visible=False, elem_classes="results-stack") as cov_results:
                     # The Usage card (#432): a table of archetypes, which a heading
                     # sorts in the page as the standings' do, beside the broad classes.
                     with gr.Group(elem_classes="insight-card"):
                         cov_usage_out = gr.HTML(padding=False, js_on_load=theme.STANDINGS_JS)
-                    with gr.Group(elem_classes="insight-card"):
+                    with gr.Group(elem_classes="insight-card p407g p407-today"):  # PROTOTYPE #407
                         cov_adopt_heading = gr.HTML(visible=False, padding=False)
                         cov_adopt_note = gr.Markdown(visible=False)
                         cov_adopt_plot = gr.Plot(visible=False)
+                    p407_cov_card = gr.HTML(padding=False)  # PROTOTYPE #407
 
             # Co-occurrence: card + second card (optional) + top-N + drop-lands, two
             # plots. Board-agnostic: no board control, so the adoption trend counts
@@ -4347,19 +4350,24 @@ def build_app(artifact: Path) -> gr.Blocks:
             with gr.Group(
                 visible=cooc_default, elem_classes="view-body", elem_id="card-cooccurrence",
             ) as g_card_cooccurrence:
-                cooc_head = gr.HTML(visible=False, padding=False)
+                cooc_head = gr.HTML(visible=False, padding=False,
+                                    elem_classes="p407g p407-today")  # PROTOTYPE #407
+                p407_cooc_head = gr.HTML(padding=False)  # PROTOTYPE #407
                 with gr.Group(visible=False, elem_classes="results-stack") as cooc_results:
                     # The Played with card (#436): a table, which a heading sorts
                     # in the page as the Usage card's does.
                     with gr.Group(elem_classes="insight-card"):
                         cooc_played_out = gr.HTML(padding=False, js_on_load=theme.STANDINGS_JS)
-                    with gr.Group(elem_classes="insight-card"):
+                    with gr.Group(elem_classes="insight-card p407g p407-today"):  # PROTOTYPE #407
                         cooc_adopt_heading = gr.HTML(visible=False, padding=False)
                         cooc_adopt_note = gr.Markdown(visible=False)
                         cooc_adopt_plot = gr.Plot(visible=False)
+                    p407_cooc_card = gr.HTML(padding=False)  # PROTOTYPE #407
                     # The co-occurrence itself, year by year (#351). Two cards only:
                     # one card has no pair to state, so its card is taken down.
-                    with gr.Group(elem_classes="insight-card", visible=False) as cooc_years_card:
+                    # PROTOTYPE #407: variant b folds this table into its own.
+                    with gr.Group(elem_classes="insight-card p407g p407-today p407-a p407-c",
+                                  visible=False) as cooc_years_card:
                         cooc_years_out = gr.HTML(padding=False)
 
             def card_head(c: str, descriptor: str, usage: Subgraph, adoption: Series,
@@ -4383,11 +4391,16 @@ def build_app(artifact: Path) -> gr.Blocks:
                 # draw_adoption returns (heading, plot, note).
                 if not c:
                     hide = gr.update(visible=False)
-                    return (hide, hide, gr.update(), *draw_adoption([]))
+                    return (hide, hide, gr.update(), *draw_adoption([]),
+                            gr.update(value=""), gr.update(value=""))  # PROTOTYPE #407
                 conn = ladybug.Connection(db)
                 usage = run_query(conn, CardUsage(c, board or None))
                 classes = card_classes(conn, c, board or None)
                 series = adoption_series(c, None, board)
+                p407 = prototype_407.page(  # PROTOTYPE #407
+                    conn, [c], board,
+                    (card_names[c], f"Card, counted {_board_phrase(board)}.",
+                     _card_tiles(usage, series[0][1], archetype_total, classes)), series)
                 return (
                     card_head(c, f"Card, counted {_board_phrase(board)}.",
                               usage, series[0][1], classes),
@@ -4395,6 +4408,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                     gr.update(value=_usage_card(
                         usage, classes, pages, deck_examples(conn, c, board or None))),
                     *draw_adoption(series),
+                    *(gr.update(value=part) for part in p407),  # PROTOTYPE #407
                 )
 
             def draw_cooccurrence(c: str, c2: str, n: int, dl: bool):
@@ -4408,7 +4422,8 @@ def build_app(artifact: Path) -> gr.Blocks:
                 if not c:
                     hide = gr.update(visible=False)
                     return (hide, hide, gr.update(), *draw_adoption([]),
-                            hide, gr.update())
+                            hide, gr.update(),
+                            gr.update(value=""), gr.update(value=""))  # PROTOTYPE #407
                 conn = ladybug.Connection(db)
                 cooccurrence = run_query(conn, CardCooccurrence(c, c2 or None, int(n), bool(dl)))
                 series = adoption_series(c, c2, None)
@@ -4417,6 +4432,11 @@ def build_app(artifact: Path) -> gr.Blocks:
                     # head is too, and the chart draws them as a third line, whose
                     # last point is the head's first tile.
                     together = run_series(conn, PairAdoptionOverTime(c, c2))
+                    p407 = prototype_407.page(  # PROTOTYPE #407
+                        conn, [c, c2], None,
+                        (f"{card_names[c]} and {card_names[c2]}",
+                         "Two cards, and what the decks running both also run.",
+                         _pair_tiles(together, series)), series, together)
                     head = gr.update(
                         value=parts.page_head(
                             f"{card_names[c]} and {card_names[c2]}",
@@ -4433,6 +4453,11 @@ def build_app(artifact: Path) -> gr.Blocks:
                         run_query(conn, CardUsage(c)), series[0][1],
                         card_classes(conn, c))
                     years = (gr.update(visible=False), gr.update())
+                    p407 = prototype_407.page(  # PROTOTYPE #407
+                        conn, [c], None,
+                        (card_names[c], "Card, and the cards it is most often played with.",
+                         _card_tiles(run_query(conn, CardUsage(c)), series[0][1],
+                                     archetype_total, card_classes(conn, c))), series)
                 return (
                     head,
                     gr.update(visible=True),
@@ -4440,13 +4465,16 @@ def build_app(artifact: Path) -> gr.Blocks:
                         cooccurrence, [card_names[key] for key in cooccurrence.cards], pages)),
                     *draw_adoption(series),
                     *years,
+                    *(gr.update(value=part) for part in p407),  # PROTOTYPE #407
                 )
 
             cov_outputs = [cov_head, cov_results, cov_usage_out,
-                           cov_adopt_heading, cov_adopt_plot, cov_adopt_note]
+                           cov_adopt_heading, cov_adopt_plot, cov_adopt_note,
+                           p407_cov_head, p407_cov_card]  # PROTOTYPE #407
             cooc_outputs = [cooc_head, cooc_results, cooc_played_out,
                             cooc_adopt_heading, cooc_adopt_plot, cooc_adopt_note,
-                            cooc_years_card, cooc_years_out]
+                            cooc_years_card, cooc_years_out,
+                            p407_cooc_head, p407_cooc_card]  # PROTOTYPE #407
 
             def cards_drawing(c):
                 # The step ahead of every draw: the running line where the results
@@ -4551,6 +4579,15 @@ def build_app(artifact: Path) -> gr.Blocks:
         gr.HTML(_provenance_html(cov, built), padding=False)
 
         demo.load(fn=None, js=theme.placeholders_js(placeholders))
+
+        # PROTOTYPE #407: the pill's cases are "?case=view|card|card", drawn at load.
+        def p407_case(request: gr.Request):
+            case = request.query_params.get("case")
+            if not case:
+                return gr.update(), gr.update(), gr.update()
+            view, first, second = (case.split("|") + ["", ""])[:3]
+            return view, first or None, second or None
+        demo.load(p407_case, outputs=[cards_view, card, cooc_card2])
 
         # The one block that answers a click on a link to another tab (#333): a
         # name, or a link to an FAQ entry. Hidden, and in the page all the same,
