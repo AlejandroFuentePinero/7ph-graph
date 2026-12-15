@@ -54,11 +54,13 @@ from graph7ph.figures import figures_path
 from graph7ph.models import load_snapshot
 from graph7ph.provenance import staleness
 from graph7ph.query import (
+    DeckExample,
     Edge,
     Node,
     PilotDeck,
     Subgraph,
     card_deck_counts,
+    deck_examples,
     pilot_catalogue,
 )
 from graph7ph.theme import (
@@ -1252,6 +1254,27 @@ def test_every_search_says_what_it_searches_and_how_many(page):
     }
 
 
+# A page's name line as it reads without the deck example beside an archetype's
+# name (#430), so "Grixis (Deck example ↗) vs Jund (Deck example ↗)" reads
+# "Grixis vs Jund".
+_NAME_ALONE = """el => { const name = el.cloneNode(true);
+    name.querySelectorAll('.deck-example').forEach(link => link.remove());
+    return name.textContent.replace(/\\s+/g, ' ').trim(); }"""
+
+
+def _name_of(locator) -> str:
+    """What a ``.page-name`` names, its deck example left out."""
+    return locator.evaluate(_NAME_ALONE)
+
+
+def _named_pair(page, first: str, second: str) -> None:
+    """Wait for the visible page head to name the pair ``first`` and ``second``."""
+    page.wait_for_function(
+        "(want) => [...document.querySelectorAll('.page-name')].some(el =>"
+        " el.getBoundingClientRect().height > 0 && (" + _NAME_ALONE + ")(el) === want)",
+        arg=f"{first} vs {second}", timeout=30_000)
+
+
 def _example_chips(page):
     """The example chips the open tab offers."""
     return page.locator(".examples button").locator("visible=true")
@@ -1300,14 +1323,13 @@ def test_archetypes_offers_the_most_played_to_try_and_two_picked_are_the_compari
         _example_chips(page).first.click()
         _card_titled(page, "Finishes over time").wait_for(timeout=30_000)
         head = page.locator("#archetype-page .page-head").locator("visible=true")
-        assert head.locator(".page-name").inner_text() == names[0]
+        assert _name_of(head.locator(".page-name")) == names[0]
         assert shots.field(page, "Archetype").input_value().startswith(names[0] + " (")
         assert _example_chips(page).count() == 0
         alone = head.locator(".tile-label").all_inner_texts()
 
         shots.pick(page, "Second archetype (optional)", names[1])
-        head.locator(".page-name").filter(
-            has_text=f"{names[0]} vs {names[1]}").wait_for(timeout=30_000)
+        _named_pair(page, names[0], names[1])
         _card_titled(page, "Finishes over time").wait_for(timeout=30_000)
         labels = head.locator(".tile-label").all_inner_texts()
         values = head.locator(".tile-value").all_inner_texts()
@@ -1924,12 +1946,11 @@ def test_a_drawn_archetype_page_runs_head_then_share_then_finishes(chromium, rec
         shots.pick(page, "Archetype", shots.ARCHETYPE)
         _card_titled(page, "Finishes over time").wait_for(timeout=30_000)
         read = page.evaluate(_PAGE_FROM_THE_TOP)
-        name = page.locator(".page-name").locator("visible=true").inner_text()
+        name = _name_of(page.locator(".page-name").locator("visible=true"))
         alone = _lines_named(page)
 
         shots.pick(page, "Second archetype (optional)", shots.ARCHETYPE_B)
-        page.locator(".page-name").locator("visible=true").filter(
-            has_text=f"{shots.ARCHETYPE} vs {shots.ARCHETYPE_B}").wait_for(timeout=30_000)
+        _named_pair(page, shots.ARCHETYPE, shots.ARCHETYPE_B)
         _card_titled(page, "Finishes over time").wait_for(timeout=30_000)
         compared = _lines_named(page)
     finally:
@@ -1969,7 +1990,7 @@ def test_the_acceptance_scripts_refused_state_is_a_refusal_on_the_real_record(
     page = _loaded(chromium, record, on=None)
     try:
         refused.steps(page)
-        head = page.locator(".page-name").locator("visible=true").inner_text()
+        head = _name_of(page.locator(".page-name").locator("visible=true"))
         said = page.locator("#archetype-page").get_by_text(
             "so there is no run to compare").locator("visible=true").all_inner_texts()
         charts = _lines_named(page)
@@ -2911,7 +2932,7 @@ def test_on_a_phone_the_list_comes_before_the_graph(chromium, explorer):
 # The page head on show on the open tab: the name it opens with.
 _PAGE_NAME = ("() => { const head = [...(" + _OPEN_TAB + ").querySelectorAll('.page-name')]"
               ".find(el => el.getBoundingClientRect().height > 0);"
-              " return head ? head.textContent.trim() : null; }")
+              " return head ? (" + _NAME_ALONE + ")(head) : null; }")
 
 
 def _marked(page) -> str:
@@ -3508,8 +3529,8 @@ def test_a_finishes_archetype_and_its_decklist_each_open_on_the_real_record(
         _card_titled(page, "Finishes over time").wait_for(timeout=30_000)
         assert shots.field(page, "Archetype").input_value().startswith(archetype + " (")
         assert shots.field(page, "Second archetype (optional)").input_value() == ""
-        assert page.locator("#archetype-page .page-name").locator(
-            "visible=true").inner_text() == archetype
+        assert _name_of(page.locator("#archetype-page .page-name").locator(
+            "visible=true")) == archetype
     finally:
         page.close()
 
@@ -4690,8 +4711,7 @@ def test_a_long_rivalry_opens_on_its_latest_events_on_a_phone_on_the_real_record
         shots.tab(page, "Archetypes")
         shots.pick(page, "Archetype", shots.ARCHETYPE)
         shots.pick(page, "Second archetype (optional)", shots.ARCHETYPE_B)
-        page.locator(".page-name").locator("visible=true").filter(
-            has_text=f"{shots.ARCHETYPE} vs {shots.ARCHETYPE_B}").wait_for(timeout=30_000)
+        _named_pair(page, shots.ARCHETYPE, shots.ARCHETYPE_B)
         _card_titled(page, "Finishes over time").wait_for(timeout=30_000)
         page.wait_for_timeout(2000)
         read = page.evaluate(
@@ -5218,12 +5238,23 @@ def _usage_markup(pages: Pages = Pages()) -> str:
         tag = name.lower().replace(" ", "-")
         nodes.append(Node(f"arch:{tag}", name, "Archetype"))
         edges.append(Edge(f"macro:{klass}", f"arch:{tag}", "", decks=run, total_decks=total))
-    return _usage_card(Subgraph(nodes=nodes, edges=edges), _USAGE_CLASSES, pages)
+    return _usage_card(Subgraph(nodes=nodes, edges=edges), _USAGE_CLASSES, pages,
+                       _USAGE_EXAMPLES)
+
+
+# Every row's deck example but Zoo's (#430), the widest a month is written ("Sep").
+_USAGE_EXAMPLES = {
+    "grixis": DeckExample("g-deck", datetime(2026, 11, 20)),
+    "blue-moon": DeckExample("b-deck", datetime(2026, 9, 2)),
+    "delver": DeckExample("d-deck", datetime(2025, 9, 30)),
+    "azorius": DeckExample("a-deck", datetime(2024, 5, 1)),
+}
 
 
 # A Usage table as drawn: the heading it is sorted by, with the way it says and the
 # arrow it draws, and each row's cells as a reader is shown them, a cell that is
-# not on show left out and a name without the line under it.
+# not on show left out and a name without the line under it. The deck example's
+# column (#430) is left out too: `_USAGE_EXAMPLES_DRAWN` reads it.
 _USAGE_TABLE = """() => {
     const table = [...document.querySelectorAll('.usage-table')]
       .find(table => table.getBoundingClientRect().height > 0);
@@ -5234,7 +5265,8 @@ _USAGE_TABLE = """() => {
           th.textContent.trim(), th.getAttribute('aria-sort'),
           getComputedStyle(th.querySelector('button'), '::after').content
             .replace(/[^↑↓]/g, '')]),
-      rows: [...table.tBodies[0].rows].map(row => [...row.cells].filter(shown).map(
+      rows: [...table.tBodies[0].rows].map(row => [...row.cells]
+        .filter(cell => shown(cell) && !cell.classList.contains('example')).map(
         cell => cell.innerText.split('\\n')[0].trim())),
     }; }"""
 
@@ -5370,7 +5402,7 @@ def test_the_usage_table_sits_beside_its_box_and_on_a_phone_over_it_with_the_cla
         assert headings[0]["width"] >= 100
     else:
         assert [heading["said"] for heading in headings] == [
-            "ARCHETYPE", "BROAD CLASS", "RUNNING IT", "DECKS", "SHARE"]
+            "ARCHETYPE", "BROAD CLASS", "RUNNING IT", "DECKS", "SHARE", "DECK EXAMPLE"]
         assert read["under"] == [None] * 5
         assert box["left"] >= table["right"] and box["top"] < table["bottom"]
         assert box["width"] == pytest.approx(320, abs=1)
@@ -5399,10 +5431,23 @@ def test_the_usage_box_goes_under_the_table_below_900px(chromium):
             return page.evaluate(_USAGE_LAID_OUT)
 
         beside, under = at(900), at(899)
+        # The deck example's column (#430) shows only where the name keeps 100px
+        # beside it: from 776px with the box under the table, not at 775px, and not
+        # beside the box under 1120px.
+        edges = {width: at(width) for width in (775, 776, 1119, 1120)}
 
     assert beside["classes"]["left"] >= beside["table"]["right"]
     assert under["classes"]["top"] >= under["table"]["bottom"]
     assert beside["sideways"] <= 0 and under["sideways"] <= 0
+    for width, read in [(899, under), (900, beside), *edges.items()]:
+        shown = [heading["said"] for heading in read["headings"]]
+        assert ("DECK EXAMPLE" in shown) == (width in (776, 899, 1120)), width
+        # Where it shows, its heading is whole and the name keeps its 100px. (The
+        # name is narrower than that beside the box from 900px with or without it.)
+        if "DECK EXAMPLE" in shown:
+            assert read["headings"][-1]["fits"], width
+            assert read["headings"][0]["width"] >= 100, width
+        assert read["sideways"] <= 0, width
 
 
 @pytest.mark.parametrize("width", ["phone", "desktop"])
@@ -5513,3 +5558,178 @@ def test_a_staples_usage_card_lists_sorts_and_opens_an_archetype_on_the_real_rec
         name for name, _, _ in sorted(expected, key=lambda row: -row[1] / row[2])]
     assert sideways <= 0
 
+
+
+# --- A deck example (issue #430) ---
+
+
+def _record_picks(canon: str | None = None, board: str | None = None) -> dict:
+    """The record's deck examples, read off the bundle the explorer serves."""
+    return deck_examples(open_for_reading(artifact_path()), canon, board)
+
+
+def _example_link(pick) -> tuple[str, str]:
+    """What a pick's link reads in a table, and where it goes, written by hand."""
+    return f"{pick.date:%b %Y} ↗", f"https://moxfield.com/decks/{pick.deck_id}"
+
+
+def _opened_by(page, link) -> str:
+    """The address a click on ``link`` opens in a new tab. Moxfield is answered here,
+    so the click asks nothing of the outside world."""
+    page.context.route("https://moxfield.com/**",
+                       lambda route: route.fulfill(status=200, body="a decklist"))
+    with page.expect_popup() as opened:
+        link.click()
+    popup = opened.value
+    popup.wait_for_load_state()
+    url = popup.url
+    popup.close()
+    return url
+
+
+# Each row of the visible Meta share list: the archetype it names, then what its
+# last cell shows a reader and where that cell's link goes.
+_SHARE_EXAMPLES = """() => {
+    const list = [...document.querySelectorAll('.share-list')]
+      .find(list => list.getBoundingClientRect().height > 0);
+    return [...list.querySelectorAll('tbody tr')].map(row => {
+      const last = row.cells[row.cells.length - 1], link = last.querySelector('a');
+      return [row.querySelector('a[data-opens=archetype]').dataset.key,
+              last.getBoundingClientRect().width > 0 ? last.innerText.trim() : null,
+              link ? link.getAttribute('href') : null];
+    }); }"""
+
+
+@pytest.mark.parametrize("width", ["phone", "desktop"])
+def test_the_meta_share_list_links_each_archetypes_deck_example_and_not_on_a_phone(
+    chromium, record, width
+):
+    # #430: the Meta share table's last column links each archetype's best recent
+    # deck on Moxfield, reading its event's month and year, and a click opens that
+    # deck in a new tab. On a phone the column is gone: the archetype's page, one
+    # tap away through its name, carries the link.
+    picks = _record_picks()
+    page = _loaded(chromium, record, width)
+    try:
+        rows = page.evaluate(_SHARE_EXAMPLES)
+        first = page.locator(".share-list tbody tr").locator("visible=true").first
+        opened = (_opened_by(page, first.locator("td").last.locator("a"))
+                  if width == "desktop" else None)
+    finally:
+        page.close()
+
+    assert len(rows) > 10
+    if width == "phone":
+        assert [shown for _, shown, _ in rows] == [None] * len(rows)
+        return
+    # Every archetype the list names has a deck on record to offer (97 of 97).
+    assert [(shown, href) for _, shown, href in rows] == [
+        _example_link(picks[tag]) for tag, _, _ in rows]
+    assert opened == rows[0][2]
+
+
+def test_an_archetypes_page_links_its_deck_example_and_a_pair_one_each(chromium, record):
+    # #430: beside the archetype's name, "(Deck example ↗)" opens its best recent
+    # deck, and with two archetypes each name carries its own.
+    picks = _record_picks()
+    page = _loaded(chromium, record)
+    try:
+        shots.tab(page, "Archetypes")
+        names = _example_chips(page).all_inner_texts()[:2]
+        _example_chips(page).first.click()
+        _card_titled(page, "Finishes over time").wait_for(timeout=30_000)
+        head = page.locator("#archetype-page .page-head").locator("visible=true")
+        solo = head.locator(".page-name").inner_text()
+        solo_links = head.locator(".page-name a").evaluate_all(
+            "links => links.map(a => [a.innerText, a.getAttribute('href'), a.target])")
+        opened = _opened_by(page, head.locator(".page-name a").first)
+        shots.pick(page, "Second archetype (optional)", names[1])
+        head.locator(".page-name").filter(has_text=" vs ").wait_for(timeout=30_000)
+        pair = head.locator(".page-name").inner_text()
+        pair_links = head.locator(".page-name a").evaluate_all(
+            "links => links.map(a => a.getAttribute('href'))")
+        tags = page.evaluate(
+            "() => [...document.querySelectorAll('.share-list a[data-opens=archetype]')]"
+            ".slice(0, 2).map(a => a.dataset.key)")
+    finally:
+        page.close()
+
+    first, second = (f"https://moxfield.com/decks/{picks[tag].deck_id}" for tag in tags)
+    assert solo == f"{names[0]} (Deck example ↗)"
+    assert solo_links == [["Deck example ↗", first, "_blank"]]
+    assert opened == first
+    assert pair == f"{names[0]} (Deck example ↗) vs {names[1]} (Deck example ↗)"
+    assert pair_links == [first, second]
+
+
+# Each row of the visible Usage table: the archetype it names, then the deck example
+# a reader is shown, as what it reads and where it goes, in whichever place it is on
+# show: its column, or the line under the name.
+_USAGE_EXAMPLES_DRAWN = """() => {
+    const table = [...document.querySelectorAll('.usage-table')]
+      .find(table => table.getBoundingClientRect().height > 0);
+    const shown = el => el.getBoundingClientRect().width > 0;
+    const column = table.tHead.querySelector('th.example');
+    return {
+      column: shown(column),
+      rows: [...table.tBodies[0].rows].map(row => {
+        const links = [...row.querySelectorAll('td.example a, .sub-example a')].filter(shown);
+        return [row.querySelector('a[data-opens=archetype]').dataset.key,
+                links.map(a => [a.innerText.trim(), a.getAttribute('href')])];
+      }),
+      sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    }; }"""
+
+
+_SPLIT_CARD = "Force of Negation"
+
+
+@pytest.mark.parametrize("width", ["phone", "desktop"])
+def test_a_cards_usage_table_links_the_best_deck_of_each_archetype_running_it(
+    chromium, record, width
+):
+    # #430 on the real record: each row links the best recent deck of that
+    # archetype that runs the card, on the board picked, and a click opens it. At
+    # desktop width it is the table's last column. On a phone the column goes and
+    # the link is the line under the name, naming itself there (ruled 2026-12-15).
+    # Force of Negation is in main and side boards both: under Side 16 of its 32
+    # rows link another deck than under either board, so the board moves the links.
+    canon = _SPLIT_CARD.lower()
+    either, side = _record_picks(canon), _record_picks(canon, "Side")
+    page = _loaded(chromium, record, width)
+    try:
+        shots.tab(page, "Cards")
+        shots.pick(page, "Card", _SPLIT_CARD)
+        card = _card_titled(page, "Usage")
+        card.locator(".usage-table").wait_for(timeout=30_000)
+        drawn = page.evaluate(_USAGE_EXAMPLES_DRAWN)
+        link = card.locator("td.example a, .sub-example a").locator("visible=true").first
+        link.scroll_into_view_if_needed()
+        opened = _opened_by(page, link)
+        page.evaluate("() => document.querySelectorAll('.usage-table')"
+                      ".forEach(table => { table.dataset.was = 'either'; })")
+        shots.chip(page, "Board", "Side")
+        page.wait_for_function(
+            "() => [...document.querySelectorAll('.usage-table')].some(table =>"
+            " table.getBoundingClientRect().height > 0 && !table.dataset.was)",
+            timeout=30_000)
+        drawn_side = page.evaluate(_USAGE_EXAMPLES_DRAWN)
+    finally:
+        page.close()
+
+    said = "" if width == "desktop" else "Deck example, "
+
+    def expected(picks, rows):
+        def links(tag):
+            if tag not in picks:
+                return []
+            text, href = _example_link(picks[tag])
+            return [[said + text, href]]
+        return [[tag, links(tag)] for tag, _ in rows]
+
+    assert drawn["column"] == (width == "desktop")
+    assert len(drawn["rows"]) > 5 and drawn["rows"] != drawn_side["rows"]
+    assert drawn["rows"] == expected(either, drawn["rows"])
+    assert opened == drawn["rows"][0][1][0][1]
+    assert drawn_side["rows"] == expected(side, drawn_side["rows"])
+    assert drawn["sideways"] <= 0 and drawn_side["sideways"] <= 0

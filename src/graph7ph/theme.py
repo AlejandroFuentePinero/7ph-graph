@@ -511,6 +511,14 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   font-family: {DISPLAY_STACK}; font-size: 30px; font-weight: 600; letter-spacing: -0.01em;
   line-height: 1.15; color: var(--text); margin: 0;
 }}
+/* An archetype's deck example beside its name (#430): set back from the name, in the
+   body face, and kept on one line. */
+.page-name .deck-example {{
+  font-family: {FONT_STACK}; font-size: 15px; font-weight: 400; letter-spacing: 0;
+  color: var(--text-dim); white-space: nowrap;
+}}
+.page-name .deck-example a {{ color: var(--accent-bright); text-decoration: none; }}
+.page-name .deck-example a:hover {{ text-decoration: underline; }}
 .page-descriptor {{ font-size: 15px; line-height: 1.5; color: var(--text-dim); margin: 0.2rem 0 0.9rem; }}
 .tiles {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; }}
 .tile {{
@@ -1254,6 +1262,19 @@ a[data-opens]:hover {{ text-decoration: underline; }}
 .usage-table :is(th, td):first-child {{ padding-left: 0; }}
 .usage-table th.num {{ width: 6.4rem; }}
 .usage-table th.wide-only {{ width: 7.5rem; }}
+/* A row's deck example (#430) is a column of its own where the table has room for
+   it, and elsewhere the link is the last line under the name. With it the name's
+   column is the table's width less 554px of set columns, so it keeps the 100px a
+   phone gives it from a 760px window with the box under the table and from 1104px
+   with the box beside it (measured), and the column shows from 776px to 899px and
+   from 1120px. Its 8rem leave its heading 112px, for the 101px it needs on a Mac
+   and the wider setting CI's Linux gives the same text. */
+.usage-table th.example {{ width: 8rem; }}
+.usage-table .sub-example {{ display: none; }}
+@media (max-width: 775px), (min-width: 900px) and (max-width: 1119px) {{
+  .usage-table .example {{ display: none; }}
+  .usage-table .sub-example {{ display: block; font-size: 12px; }}
+}}
 .usage .spec-bars > span:nth-child(3n) {{ color: var(--text); }}
 @media (max-width: 640px) {{
   .usage-table th.num {{ width: 3.9rem; letter-spacing: 0.02em; }}
