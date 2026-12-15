@@ -341,7 +341,9 @@ node scripts/validate_palette.js "#3987e5,#d95926,#199e70,#c98500,#d55181,#00830
   repainting a survivor. A later pass must not "fix" this into a bug._
   _Amended 2026-11-16 (#332): the share chart on an archetype's page joins them. It
   draws the page's one or two archetypes in slots 1 and 2, keyed by tag, so each is
-  the hue the finishes chart under it draws it in._
+  the hue the finishes chart under it draws it in._ _Amended 2026-12-15 (#445): that
+  chart is the page's own drawing now, a column a quarter, and keeps the two slots.
+  See "An archetype's Share over time (#406, #445)"._
 - Two charts #172 checked and **closed with a reason rather than a change**: the card
   **adoption** chart's repaint is already dead (#126 capped it at the subject plus one
   card, so there is no non-tail pick to remove), and the **player leaderboard** chart has
@@ -413,7 +415,9 @@ node scripts/validate_palette.js "#3987e5,#d95926,#199e70,#c98500,#d55181,#00830
   (meta share, card adoption), **above** for the two-entry rivalry charts, whose range
   slider already owns the space underneath. A chart legend carries **no fill and no
   outline**: a hairline accent box round the strip was tried and dropped at the
-  maintainer's call (2026-07-26), so do not add one back.
+  maintainer's call (2026-07-26), so do not add one back. _Amended 2026-12-15
+  (#445): no meta share chart is left. An archetype's share is drawn by the page
+  itself, its key over the plot, so card adoption is the one chart under this rule._
 - **Chart chrome is set in the app's body face**, never left to Plotly's default
   `"Open Sans", verdana, arial`. `gr.Plot` draws into the page's own DOM, so the
   injected `@font-face` covers the SVG and naming the stack on the figure is enough.
@@ -1381,7 +1385,9 @@ the header's one-row width (§11), and the year's scope (§14).
   time and its finishes over time. At 1440 the name is at 240px and the tiles at
   315px, with no scroll; the finishes chart was the first thing a pick drew and
   started 1,017px down. _Amended 2026-12-15 (#442): the second card is the running
-  count ("An archetype's running count" below)._
+  count ("An archetype's running count" below)._ _Amended 2026-12-15 (#445): three
+  tiles, and the first card is a column a quarter ("An archetype's Share over time"
+  below)._
 - **The tiles are the archetype's dot on the landscape, in numbers.** For the
   record's latest year: its share of that year's decks (over the count pair), its
   rank by share among the archetypes played, its mean finish, and the events that
@@ -1399,13 +1405,18 @@ the header's one-row width (§11), and the year's scope (§14).
   for the latest year, in numbers: the rank, the share and its decks, the mean and
   its range. There is no dot and no hover. The events the finish rests on are the
   row's "Events" column, and the scored decks behind it are printed nowhere._
+  _Amended 2026-12-15 (#445): the share tile is gone. Share over time prints every
+  year's share and decks under its quarters, so the head states the rank, the mean
+  and the events, three across._
 - **The mean carries its interval.** The finish tile's note is the 90% range the
   landscape draws as that dot's bar ("90% range 0.50 to 0.62, 1 = first"), since no
   mean is stated without one (ADR 0013, amended for this tile). In 2026, 110 of the
   131 means have a range that straddles the middle of the field, and a tile is the
   one place a mean would otherwise stand alone at 26px.
 - **A tile is read off what the app already holds.** The share and the rank are read
-  off the meta-share matrix, so the share is its chart's last point. The finish, its
+  off the meta-share matrix, so the share is its chart's last point (_since #445
+  there is no share tile, and the chart prints the share under its newest year,
+  read off the same matrix_). The finish, its
   range and the events are the archetype's cell of the latest year's landscape, read
   once when the app starts. No query was added. The archetype's own timeline is the
   second reading: measured on the record, that year's points (the events counted,
@@ -1439,7 +1450,9 @@ the header's one-row width (§11), and the year's scope (§14).
   counted as a win by 5e-17). One archetype's head keeps its own tiles._
   _Amended 2026-12-15 (#442): the fourth tile is gone. It stated the running count's
   last value a second time, and the card's headline under the head states it, so a
-  pair's head has three tiles._
+  pair's head has three tiles._ _Amended 2026-12-15 (#445): "Share in 2026" is gone
+  too, since the share card prints both shares under each year, so a pair's head has
+  two tiles, the mean finish and the events played._
 - **One colour down the page.** The page's two charts draw an archetype in the same
   hue, the palette's first for the subject and second for the one it is compared
   with. So the hue is the page's, not the one the archetype carries on Metagame's
@@ -1449,7 +1462,8 @@ the header's one-row width (§11), and the year's scope (§14).
   legend titled "Archetype". The field chart draws every line twice, faded and
   raised, with a legend that says to click: how a reader finds one line among
   thirty, and nothing to do to the one or two they picked. _Since 2026-11-17 (#334)
-  the field is a list, and this is the only share chart._
+  the field is a list, and this is the only share chart._ _Retired 2026-12-15 (#445):
+  no line is drawn. See "An archetype's Share over time (#406, #445)"._
 - **The caption rule reaches the page.** Both captions are sentences in the text
   colour with at most one figure set apart (§"The pages (#329)"). The finishes
   caption keeps its tally and its coin check word for word; the span, which was a
@@ -2570,3 +2584,62 @@ fresh in the app's own parts. The reasoning is the note on ADR 0013's #335 amend
 
   Nothing scrolls sideways at 390px, and both corners sit inside the plot at both
   widths.
+
+## An archetype's Share over time (#406, #445)
+
+Decided 2026-12-15. The first card on an archetype's page was a line of one point a
+year: Grixis was four points, 6%, 8%, 13% and 7%, and the year hid what the page is
+for, since its 2026 runs 8%, 9%, 8% and 5% by quarter. The owner picked a column a
+quarter from three prototypes on the real record ("I like C"; tag
+`archive/prototype-406-archetype-share`, variant C), and this is that form built fresh
+in the app's own parts, next to the running count. The reasoning is ADR 0013's #445
+amendment.
+
+- **A column a quarter, four slots a year**, every year on record oldest first, each
+  year an equal share of the plot and a dashed rule where each later year starts. An
+  event is in the quarter of its first registration and in its `IN_YEAR` year, so a
+  year's quarters add up to the year. Over each column its share as the app writes
+  one, at desktop width; under each slot "Q1" to "Q4".
+- **A quarter of none is a stub** on the baseline with no figure. **A quarter with no
+  event** (2023 Q2) draws nothing and says "No event" at desktop width.
+- **A quarter of fewer than 50 decks is drawn hollow**, in outline, and a key line
+  ("A quarter of fewer than 50 decks", with a hollow swatch) shows only where one is
+  drawn (16 of the 96 archetypes offered).
+- **The scale is three lines**: its top, half of it, and 0% on the baseline. The top
+  is the smallest of a fixed ladder of round shares at or over the tallest quarter of
+  50 decks or more, of either archetype for a pair, so a hollow column sets none of
+  it. One past the top is cut open at the top of the plot, its two sides and no cap,
+  and still prints its share. Each tick is written as its exact value ("7.5%"), since
+  it is a line on the plot and not a measured share. Grixis tops at 15%, Walks at 8%
+  (its hollow 2023 Q1 is cut), Cradlehoof at 6%.
+- **Under each year**, centred on its four slots: the year, "so far" on the newest,
+  then its share and decks ("7%", "262 / 3,576 decks"), from the meta-share matrix.
+  A year of none reads "0%, 0 / 192 decks".
+- **A pair** is two columns a slot in the palette's first two hues, the first for
+  the page's archetype: the hues the running count under it uses. The key names the
+  two, and under each year each side's share and decks beside its swatch, then "of
+  3,576 decks".
+- **The card's head** is the title "Share over time" with its link to how it is
+  measured, the key where there is one, then the y title "Share of decks, a column a
+  quarter". No caption: the title and the axis say it (#425).
+- **On a phone** the columns carry no figure and the slots no label or "No event",
+  and the year lines do the reading, without the unit. Nothing scrolls sideways at
+  390px, a pair's 32 columns included, and the four year lines stay on one line.
+- **The figure over a column is measured on the card's ground.** The column's fill
+  is a layer of its own (`::before`), so the figure, a child of the column for its
+  place, has no coloured ancestor: the contrast audit read it against the column's
+  hue (1.62) until it was moved, though it is drawn on the card.
+- **The head** loses its tile "Share in 2026": three tiles alone, three across at
+  desktop width, the third of them the full row on a phone; two for a pair. A tile
+  row states how many tiles it holds (`--n`).
+- **Page height**, `#archetype-page`, measured on the running app over the real
+  record, main against the build:
+
+| Case | 1440px, main / built | 390px, main / built |
+|---|---|---|
+| Grixis | 1,130 / 1,026 | 1,211 / 1,034 |
+| Cradlehoof | 1,130 / 998 | 1,211 / 1,006 |
+| Grixis and Walks | 1,320 / 1,043 | 1,417 / 1,032 |
+
+  The share card alone, Grixis: 516px to 412px at 1440, 508px to 349px on a phone.
+  Cradlehoof draws no hollow column, so its card has no key line and is 28px shorter.

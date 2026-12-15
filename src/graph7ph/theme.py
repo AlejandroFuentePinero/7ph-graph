@@ -484,7 +484,9 @@ a[data-opens]:hover {{ text-decoration: underline; }}
 .page-name .deck-example a {{ color: var(--accent-bright); text-decoration: none; }}
 .page-name .deck-example a:hover {{ text-decoration: underline; }}
 .page-descriptor {{ font-size: 15px; line-height: 1.5; color: var(--text-dim); margin: 0.2rem 0 0.9rem; }}
-.tiles {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; }}
+/* A row of tiles is as many across as it holds (`--n`): four on a card's page, three
+   on an archetype's and two on a pair's (#445). */
+.tiles {{ display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 0.75rem; }}
 .tile {{
   min-width: 0; background: var(--surface); border: 1px solid var(--border);
   border-radius: 12px; padding: 0.7rem 1rem 0.8rem;
@@ -828,6 +830,7 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   .tiles {{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }}
   .tiles.led {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
   .tiles.led .tile:last-child:nth-child(even) {{ grid-column: 1 / -1; }}
+  .tiles:not(.led) .tile:last-child:nth-child(odd) {{ grid-column: 1 / -1; }}
   .tile {{ padding: 0.6rem 0.75rem 0.7rem; }}
   .tile-value {{ font-size: 22px; }}
   .data-table {{ font-size: 13px; }}
@@ -1087,6 +1090,103 @@ a[data-opens]:hover {{ text-decoration: underline; }}
 .count-key {{
   display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 1.1rem;
   margin-top: 0.6rem; font-size: 13px; color: var(--text-dim);
+}}
+
+/* An archetype's Share over time (#445), in the running count's frame: a column a
+   quarter, four slots a year and each year an equal share of the plot, with a
+   dashed rule where each later year starts. The scale is three lines (`--top`, half
+   of it, 0%). A quarter of fewer than 50 decks is drawn in outline; one past the
+   top is cut open at the plot's top, its two sides and no cap. A slot with no event
+   draws nothing and says so. Under each year its share and decks, centred on its
+   four slots. On a phone the columns carry no figure and the slots no label, and
+   the year lines are the reading. Each line states its ink, since Gradio gives
+   every element inside an HTML block the main one. */
+.share-key {{
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 1.1rem;
+  margin-top: 0.6rem; font-size: 13px; color: var(--text-dim);
+}}
+.share-who {{ display: inline-flex; align-items: center; gap: 0.4rem; color: var(--text-dim); }}
+.key-hollow {{
+  display: inline-block; width: 10px; height: 12px; border-radius: 2px 2px 0 0;
+  box-shadow: inset 0 0 0 1.5px var(--text-dim);
+}}
+.share-chart {{ padding-left: 4.4rem; margin-top: 0.9rem; }}
+.share-plot {{
+  position: relative; height: 220px;
+  border-left: 1px solid var(--text-mute); border-bottom: 1px solid var(--text-mute);
+}}
+.share-data {{ position: absolute; inset: 24px 0 0 0; }}
+.share-tick {{
+  position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--border);
+  font-style: normal; font-size: 12px; line-height: 0; color: var(--text-mute);
+  font-variant-numeric: tabular-nums; text-indent: -4.4rem; white-space: nowrap;
+}}
+.share-tick:last-of-type {{ border-top-color: transparent; }}
+.share-years {{ position: absolute; inset: 0; display: flex; }}
+.share-year {{ flex: 1 1 0; min-width: 0; display: flex; padding: 0 0.5rem; }}
+.share-year + .share-year {{ border-left: 1px dashed var(--border); }}
+.share-q {{
+  position: relative; flex: 1 1 0; min-width: 0; display: flex; align-items: flex-end;
+  justify-content: center; gap: 2px; padding: 0 3px;
+}}
+/* A column's fill is its own layer, so the figure over it, a child of the column,
+   sits on the card's ground and is measured there. */
+.share-col {{
+  position: relative; flex: 1 1 0; min-width: 0;
+  height: calc(var(--share) / var(--top) * 100%); min-height: 2px;
+}}
+.share-col::before {{
+  content: ""; position: absolute; inset: 0; background: var(--hue);
+  border-radius: 2px 2px 0 0;
+}}
+.share-col.zero::before {{ background: var(--text-mute); opacity: 0.6; border-radius: 0; }}
+.share-q.thin .share-col:not(.zero)::before {{
+  background: transparent; box-shadow: inset 0 0 0 1.5px var(--hue);
+}}
+.share-q.thin .share-col.cut {{ height: calc(100% + 9px); }}
+.share-q.thin .share-col.cut::before {{
+  border-radius: 0; box-shadow: inset 1.5px 0 0 var(--hue), inset -1.5px 0 0 var(--hue);
+}}
+.share-col em {{
+  position: absolute; left: 50%; bottom: calc(100% + 3px); transform: translateX(-50%);
+  font-style: normal; font-size: 11px; line-height: 1; color: var(--text-dim);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}}
+.share-gone {{
+  position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%);
+  font-size: 10px; line-height: 1.1; text-align: center; color: var(--text-mute);
+}}
+.share-qn {{
+  position: absolute; top: calc(100% + 5px); left: 50%; transform: translateX(-50%);
+  font-size: 11px; color: var(--text-mute);
+}}
+.share-ynames {{ display: flex; margin-top: 1.5rem; }}
+.share-yname {{
+  flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; justify-content: center;
+  align-items: baseline; gap: 0 0.6rem; text-align: center; font-size: 13px;
+  color: var(--text-dim); font-variant-numeric: tabular-nums;
+}}
+.share-yname b {{ flex: 1 0 100%; font-weight: 600; color: var(--text-dim); }}
+.share-sofar {{ font-weight: 400; color: var(--text-mute); }}
+.share-side {{ display: inline-flex; align-items: center; gap: 0.3rem; font-weight: 600; color: var(--text); }}
+.share-n {{ font-weight: 400; color: var(--text-mute); }}
+.share-of {{ font-size: 12px; color: var(--text-mute); }}
+.share-chart.paired .share-of {{ flex: 1 0 100%; }}
+.share-unit {{ color: var(--text-mute); }}
+@media (max-width: 640px) {{
+  .share-chart {{ padding-left: 2.6rem; }}
+  .share-chart .fin-ytitle {{ margin-left: -2.6rem; }}
+  .share-tick {{ text-indent: -2.6rem; }}
+  .share-plot {{ height: 170px; }}
+  .share-data {{ inset: 8px 0 0 0; }}
+  .share-year {{ padding: 0 2px; }}
+  .share-q {{ padding: 0 1px; gap: 1px; }}
+  .share-col em, .share-qn, .share-gone {{ display: none; }}
+  .share-ynames {{ margin-top: 0.4rem; }}
+  .share-yname {{ font-size: 12px; gap: 0 0.35rem; }}
+  .share-of {{ flex: 1 0 100%; font-size: 11px; }}
+  .share-sofar {{ font-size: 10px; }}
+  .share-unit {{ display: none; }}
 }}
 
 /* On a narrow screen the panel goes under the chart. */

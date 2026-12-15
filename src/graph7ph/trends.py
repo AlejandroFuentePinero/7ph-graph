@@ -230,6 +230,14 @@ INTERVAL_Z = 1.645
 # here is thin enough to reach.
 MIN_SPREAD_FINISHES = 5
 
+# A quarter of fewer decks than this is drawn hollow on an archetype's Share over
+# time, and sets no part of its scale (issue #445). Not a floor: the quarter's share
+# is drawn and printed, as every share is (ADR 0013). On the 2026-12 record two
+# quarters are under it, 2023 Q1 (7 decks, one event) and 2024 Q3 (14, one event),
+# and the next smallest is 2023 Q3's 84. Set by every quarter, a hollow column was
+# the tallest on the chart for 14 of the 96 archetypes offered.
+MIN_QUARTER_DECKS = 50
+
 
 def _pooled_sd(records: list[list[float]]) -> float | None:
     """How far one observation bounces from its own record's level, pooled over a field.
@@ -1290,6 +1298,68 @@ def meta_share_over_time(conn: ladybug.Connection) -> Series:
                 year_total=total,
             ))
     return Series(cells=cells)
+
+
+@dataclass(frozen=True)
+class QuarterCell:
+    """One archetype's decks in one quarter, and every deck that quarter (#445).
+
+    ``n`` counts the decks by their primary archetype, as :class:`SeriesCell` does,
+    and ``total`` every deck at the quarter's events, so ``n / total`` is the
+    quarter's share and a year's quarters sum to its :class:`SeriesCell`. A cell of
+    ``n == 0`` is a real zero.
+    """
+
+    tag: str
+    year: int
+    quarter: int
+    n: int
+    total: int
+
+
+def meta_share_by_quarter(conn: ladybug.Connection) -> dict[str, list[QuarterCell]]:
+    """Each archetype's decks and every deck, for each quarter that holds an event
+    (issue #445): what an archetype's Share over time draws, a column a quarter.
+
+    An event's year is the one :func:`meta_share_over_time` counts it in (the
+    ``IN_YEAR`` edge), and its quarter the quarter of its registration date
+    (:func:`_event_dates`, the earliest list of its field, the date that orders the
+    running count), so an event whose lists were registered across two quarters
+    counts in the first. The date cannot fall outside the year: the build refuses an
+    event whose lists span two calendar years (``build.YearStraddle``), so a year's
+    quarters sum to its cell of the meta-share matrix.
+
+    By tag, and rectangular, as the matrix is: every ``Archetype`` node has a cell in
+    every quarter with an event, oldest first. A quarter no event
+    was registered in has no cell at all, which is not a zero. Not an agent tool:
+    ``meta_share_over_time`` is the share the agent reads.
+    """
+    dates = _event_dates(conn)
+    quarter_of = {
+        event: (year, (dates[event].month - 1) // 3 + 1)
+        for event, year in rows(conn.execute(
+            "MATCH (e:Event)-[:IN_YEAR]->(y:Year) RETURN e.event, y.year"))
+    }
+    totals: dict[tuple[int, int], int] = {}
+    for event, decks in rows(conn.execute(
+        "MATCH (d:Deck)-[:PLAYED_AT]->(e:Event) RETURN e.event, count(DISTINCT d)"
+    )):
+        key = quarter_of[event]
+        totals[key] = totals.get(key, 0) + decks
+    counts: dict[tuple[str, tuple[int, int]], int] = {}
+    for tag, event, n in rows(conn.execute(
+        """MATCH (d:Deck)-[:HAS_ARCHETYPE {isPrimary: true}]->(a:Archetype),
+                 (d)-[:PLAYED_AT]->(e:Event)
+           RETURN a.tag, e.event, count(DISTINCT d)"""
+    )):
+        key = (tag, quarter_of[event])
+        counts[key] = counts.get(key, 0) + n
+    tags = sorted(tag for (tag,) in rows(conn.execute("MATCH (a:Archetype) RETURN a.tag")))
+    return {
+        tag: [QuarterCell(tag, year, quarter, counts.get((tag, (year, quarter)), 0), total)
+              for (year, quarter), total in sorted(totals.items())]
+        for tag in tags
+    }
 
 
 def archetype_events_played(
