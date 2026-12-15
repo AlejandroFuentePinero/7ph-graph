@@ -52,6 +52,10 @@ _Avoid_: Era (a rules period, not a calendar one), season, date
 One pilot's singleton entry at one event, with a placement result. The central hub of the graph.
 _Avoid_: List, entry
 
+**Deck example**:
+An archetype's best recent deck, linked on Moxfield; on a card's page, the best recent one of the archetype running the card on the board picked. Read from the graph when the page draws, never stored (ADR 0033).
+_Avoid_: Sample list, reference list, best deck
+
 **Decklist**:
 The cards composing a deck, split across boards.
 
