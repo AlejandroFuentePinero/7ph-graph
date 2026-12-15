@@ -694,7 +694,7 @@ def deck_examples(
 ) -> dict[str, DeckExample]:
     """Each archetype's best performing recent deck, by archetype tag (issue #430).
 
-    What a row of the Meta share table and an archetype's page link as its "Deck
+    What a row of Metagame's table and an archetype's page link as its "Deck
     example" (no card), and a row of a card's Usage table (the card, on the board
     picked). One rule, ruled with the owner on 2026-12-15:
 

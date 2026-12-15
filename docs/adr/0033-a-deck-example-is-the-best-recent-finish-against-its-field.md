@@ -1,5 +1,7 @@
 # A deck example is the best recent finish against its field
 
+> Amended by issue #441 (2026-12-15): the "Meta share table" named below is Metagame's one table, "The field in" a year. The deck example is its last column, the archetype's and not the year's, whatever year is picked.
+
 Ruled with the owner on 2026-12-15 (issue #430, its grilling comment, and one ruling in
 the session that built it). Written after the owner's look at the running app, as the
 issue's done bar asked.

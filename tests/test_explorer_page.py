@@ -20,6 +20,7 @@ Skipped where playwright or its browser is missing, as ``tests/test_page_style.p
 import importlib.util
 import json
 import re
+import shutil
 from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime, timedelta
@@ -32,13 +33,11 @@ from graph7ph import community, numfmt, palette, parts
 from graph7ph.app import (
     _FAQ_ENTRIES,
     _FIT_EVENTS_JS,
-    _LANDSCAPE_NAMES_JS,
     Pages,
     _archetype_timeline_figure,
     _distinguish,
     _finishes_card,
     _head_to_head,
-    _landscape_figure,
     _leaderboard_box,
     _pilot_tiles,
     _played_with_card,
@@ -77,7 +76,13 @@ from graph7ph.theme import (
     contrast_ratio,
     specialisation_js,
 )
-from graph7ph.trends import ArchetypeTimelinePoint, LandscapeCell, RaceCell, Series
+from graph7ph.trends import (
+    ArchetypeTimelinePoint,
+    RaceCell,
+    Series,
+    latest_deck_year,
+    meta_share_over_time,
+)
 
 sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
 
@@ -158,6 +163,62 @@ def suite_bundle(tmp_path_factory, snapshot_dir) -> Path:
 def explorer(suite_bundle):
     """The explorer over the suite's snapshot."""
     with _explorer_over(suite_bundle) as url:
+        yield url
+
+
+# The archetype in each place of an event of the seasons record, first place first,
+# by year. Every event of a year seats the same field, so the archetype in the
+# first two places is clear of the middle of the field and the one in the last two
+# is clear under it.
+SEASONS = {
+    2024: ["Oracle"] * 2 + ["Grixis"] * 3 + ["Boros Moonshine"] * 3 + ["Storm"] * 2
+          + ["Rogue"] * 2,
+    2025: ["Oracle"] * 2 + ["Cradlehoof"] * 2 + ["Grixis"] * 3 + ["Boros Moonshine"]
+          + ["Storm"] + ["Reanimator"] + ["Rogue"] * 2,
+}
+
+
+@pytest.fixture(scope="module")
+def seasons(tmp_path_factory, snapshot_dir):
+    """The explorer over a record with a field to table (issue #441): the suite's
+    snapshot, and four events of twelve in each of two years (:data:`SEASONS`).
+
+    The suite's own two events published a handful of the field they declare, so
+    no archetype of it has a finish and its Metagame is one line. These eight
+    published every place, each to a pilot of its own. 2024 holds five archetypes
+    and 2025 seven, so a year picked is told from the other by its rows, and the
+    archetypes have a page, which neither of the suite's has.
+    """
+    root = tmp_path_factory.mktemp("seasons")
+    snap = root / "snap"
+    shutil.copytree(snapshot_dir, snap)
+    decks = json.loads((snap / "decks.json").read_text())
+    template = decks[0]
+    for year, seats in SEASONS.items():
+        for month in (2, 5, 8, 11):
+            event = f"Field{year % 100}{month:02d}"
+            for place, archetype in enumerate(seats, start=1):
+                tag = "engine:" + archetype.lower().replace(" ", "-")
+                decks.append({
+                    **template,
+                    "deckId": f"{event}-{place}",
+                    "name": f"{place}th Entrant {event} {place} - {archetype} - {event}",
+                    "deckName": archetype,
+                    "pilot": f"{event}-{place}",
+                    "event": event, "eventId": f"evt_{event}", "eventSize": len(seats),
+                    "placement": place, "placementNorm": (place - 1) / (len(seats) - 1),
+                    "createdAt": f"{year}-{month:02d}-10T00:00:00+00:00",
+                    "updatedAt": f"{year}-{month:02d}-10T00:00:00+00:00",
+                    "engineTags": [tag], "engineTagLabels": {tag: archetype},
+                    "primaryTag": tag, "primaryTagWeights": {tag: 100},
+                })
+    (snap / "decks.json").write_text(json.dumps(decks))
+    index = json.loads((snap / "cards_index.json").read_text())
+    index["decks"].update({deck["deckId"]: {"m": [], "s": []} for deck in decks
+                           if deck["deckId"] not in index["decks"]})
+    (snap / "cards_index.json").write_text(json.dumps(index))
+    build_graph(load_snapshot(snap), root / "graph")
+    with _explorer_over(root / "graph") as url:
         yield url
 
 
@@ -390,30 +451,86 @@ def test_each_standings_row_draws_the_rank_range_it_states_on_the_real_record(
     assert {row["ink"] for row in rows} == {_rgb(TOKENS["text-mute"])}
 
 
-# Metagame's list of the most played, read off the open tab: the two years the
-# header names over the history, and for each row the share it states, the exact share
-# its markup carries (`--share`), its bar on its track, and each year's column in the
-# frame it stands in.
-_SHARE_LIST = "() => { const open = " + _OPEN_TAB + """;
+# Metagame's table of a year's field (issue #441), read off the open tab: its card's
+# title and the inside of its card, each heading on show with the lines it takes and
+# the way it says it is sorted, and for each row what it states and how that is
+# drawn. A share is its number, the exact share its markup carries (`--share`), its
+# bar on its track and each year's bar in the frame it stands in. A finish is its
+# figure, what it sorts by, and the range's track with the bar and the dot on it,
+# each with where its markup puts it (`--lo`, `--hi`, `--at`).
+_FIELD_TABLE = "() => { const open = " + _OPEN_TAB + """;
     const box = el => { const r = el.getBoundingClientRect();
                         return {left: r.left, right: r.right, top: r.top, bottom: r.bottom,
                                 width: r.width, height: r.height}; };
-    const exact = el => 100 * parseFloat(getComputedStyle(el).getPropertyValue('--share'));
-    const table = open.querySelector('.share-list table.data-table');
-    const ends = [...table.querySelector('thead .share-years').children];
+    const shown = el => el.getBoundingClientRect().width > 0;
+    const set = (el, name) => parseFloat(getComputedStyle(el).getPropertyValue(name));
+    // The lines some text is set on: its boxes, top to bottom, a new line wherever
+    // one starts under the last. From `start` for `length` characters of each text
+    // node where they are given, and the whole of the text where not.
+    const lines = (el, start, length) => {
+      const boxes = [];
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        const range = document.createRange();
+        range.setStart(node, start ?? 0);
+        range.setEnd(node, length === undefined ? node.length : start + length);
+        boxes.push(...[...range.getClientRects()].filter(r => r.width > 0));
+      }
+      boxes.sort((a, b) => a.top - b.top);
+      let count = 0, foot = -Infinity;
+      for (const r of boxes) { if (r.top > foot - 3) count += 1; foot = Math.max(foot, r.bottom); }
+      return count;
+    };
+    const card = open.querySelector('.field-card');
+    const table = card.querySelector('.field table.data-table');
+    const style = getComputedStyle(card), around = card.getBoundingClientRect();
     return {
-      ends: ends.map(box), named: ends.map(el => el.innerText),
-      rows: [...table.querySelectorAll('tbody tr')].map(row => ({
-        said: row.querySelector('.share-now').innerText,
-        exact: exact(row.querySelector('.share-track')),
-        track: box(row.querySelector('.share-track')),
-        bar: box(row.querySelector('.share-bar')),
-        frame: box(row.querySelector('.share-history')),
-        years: [...row.querySelectorAll('.share-year')].map(column => ({
-          said: column.title, exact: exact(column), box: box(column),
-          colour: getComputedStyle(column).backgroundColor,
-        })),
+      title: card.querySelector('.t-result-title').textContent,
+      inside: {
+        left: around.left + parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth),
+        right: around.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth)},
+      table: box(table),
+      headings: [...table.tHead.rows[0].cells].filter(shown).map(heading => ({
+        words: heading.textContent.replace(/\\s+/g, ' ').trim(),
+        lines: lines(heading),
+        sorted: heading.getAttribute('aria-sort'),
+        arrow: heading.querySelector('button')
+          ? getComputedStyle(heading.querySelector('button'), '::after').content : null,
       })),
+      rows: [...table.tBodies[0].rows].map(row => {
+        const name = row.querySelector('a[data-opens=archetype]');
+        const finish = row.querySelector('.finish'), range = row.querySelector('.finish-range');
+        const bar = range && range.querySelector('i'), dot = range && range.querySelector('b');
+        const under = cell => { const sub = cell.querySelector('.sub');
+                                return shown(sub) ? sub.textContent : null; };
+        return {
+          rank: row.cells[0].textContent, name: name.textContent, key: name.dataset.key,
+          // The words of the name that are set on more than one line.
+          split: [...name.textContent.matchAll(/\\S+/g)]
+            .filter(word => lines(name, word.index, word[0].length) > 1).map(word => word[0]),
+          said: row.querySelector('.share-now').textContent,
+          exact: 100 * set(row.querySelector('.share-track'), '--share'),
+          track: box(row.querySelector('.share-track')),
+          bar: box(row.querySelector('.share-bar')),
+          decks: under(row.querySelector('.share-now').closest('td')),
+          frame: box(row.querySelector('.share-history')),
+          years: [...row.querySelectorAll('.share-year')].map(year => ({
+            said: year.title, exact: 100 * set(year, '--share'), box: box(year),
+            lit: year.classList.contains('now'),
+            colour: getComputedStyle(year).backgroundColor,
+          })),
+          finish: finish.textContent, by: parseFloat(finish.closest('td').dataset.v),
+          state: ['above', 'below'].find(state => finish.classList.contains(state)) || '',
+          ink: getComputedStyle(finish).color,
+          between: under(finish.closest('td')),
+          range: {
+            drawn: shown(range), track: box(range),
+            state: ['above', 'below'].find(state => range.classList.contains(state)) || '',
+            at: set(dot, '--at'), dot: box(dot), dot_ink: getComputedStyle(dot).backgroundColor,
+            lo: bar && set(bar, '--lo'), hi: bar && set(bar, '--hi'),
+            bar: bar && box(bar), bar_ink: bar && getComputedStyle(bar).backgroundColor,
+          },
+        }; }),
     }; }"""
 
 
@@ -429,13 +546,31 @@ def _assert_said_rounds(said: str, exact: float) -> None:
     assert abs(float(written) - exact) <= half_step + 1e-9, (said, exact)
 
 
-def _assert_the_list_draws_the_shares_it_states(page, width: str) -> None:
-    """Metagame's list, as drawn: every bar and every year's column is as long as the
-    share written beside it says, on one scale down the list, and the table is inside
-    its card."""
-    _card_titled(page, "Meta share").wait_for(timeout=30_000)
-    read = page.evaluate(_SHARE_LIST)
+def _field_read(page) -> dict:
+    """:data:`_FIELD_TABLE`, once the card is drawn."""
+    page.locator(".field-card .field tbody tr").locator("visible=true").first.wait_for(
+        timeout=30_000)
+    return page.evaluate(_FIELD_TABLE)
+
+
+# The ink of a finish in each state: its figure, its range's bar and its dot.
+_FINISH_INKS = {
+    "above": (palette.CATEGORICAL[2],) * 3,
+    "below": (palette.CATEGORICAL[7],) * 3,
+    "": (TOKENS["text"], TOKENS["text-mute"], TOKENS["text-dim"]),
+}
+
+
+def _assert_the_table_draws_what_it_states(page, width: str) -> dict:
+    """Metagame's table, as drawn: every bar is as long as the share written beside
+    it says, every range is where its numbers put it and in the ink of the state
+    those numbers make, each on one scale down the table, and the table is inside
+    its card. Hands the reading back."""
+    read = _field_read(page)
     _assert_tables_fit_and_are_plain(page, f"Metagame at {width}")
+    assert read["table"]["right"] <= read["inside"]["right"] + 0.5
+    year = read["title"][-4:]
+    assert read["title"] == f"The field in {year}"
 
     rows = read["rows"]
     assert rows
@@ -451,76 +586,314 @@ def _assert_the_list_draws_the_shares_it_states(page, width: str) -> None:
         assert abs(row["bar"]["left"] - row["track"]["left"]) <= 0.5, row
         assert abs(row["bar"]["width"] * a_pixel - row["exact"]) <= a_pixel, row
         _assert_said_rounds(row["said"], row["exact"])
-    # And one for the years: the tallest column on the list fills its frame, each
-    # stands on the frame's foot, and each is read back as the share its year carries,
-    # which its title writes rounded.
-    tallest = max(year["exact"] for row in rows for year in row["years"])
+        # The picked year's bar is the lit one, and the row's share is that year's.
+        assert [at["said"][:4] for at in row["years"] if at["lit"]] == [year], row
+        (lit,) = [at for at in row["years"] if at["lit"]]
+        assert _percent(lit["said"]) == _percent(row["said"]), row
+        # A finish is in a state only when its whole range is on one side of the
+        # middle, the figure and the range are in the same one, and the figure is
+        # the mean it sorts by, under the mark of its state.
+        drawn = row["range"]
+        state = ("above" if drawn["lo"] > 0.5 else "below" if drawn["hi"] < 0.5 else "")
+        assert (row["state"], drawn["state"]) == (state, state), row
+        mark = {"above": "▲ ", "below": "▼ ", "": ""}[state]
+        assert row["finish"] == mark + f"{row['by']:.2f}", row
+        assert abs(row["by"] - drawn["at"]) <= 1e-4, row
+        figure, _, _ = _FINISH_INKS[state]
+        assert row["ink"] == _rgb(figure), row
+
+    if width == "phone":
+        # Five columns are left. The decks are under the share and the range, in
+        # words, under the mean, and no name is broken inside a word.
+        headed = [heading["words"] for heading in read["headings"]]
+        assert [words for words in headed if not words.startswith("Change from")] == [
+            "#", "Archetype", "Share of decks", "Mean finish 1 = first"], headed
+        assert len(headed) <= 5
+        for row in rows:
+            assert re.fullmatch(r"[\d,]+ decks?", row["decks"]), row
+            low, high = map(float, row["between"].split(" to "))
+            assert abs(low - row["range"]["lo"]) <= 0.005 + 1e-4, row
+            assert abs(high - row["range"]["hi"]) <= 0.005 + 1e-4, row
+            assert not row["range"]["drawn"] and row["frame"]["width"] == 0, row
+            assert row["split"] == [], row
+        return read
+
+    # On a wider screen neither is written under its figure: each has its column.
+    assert {(row["decks"], row["between"]) for row in rows} == {(None, None)}
+    # One scale for the years: the tallest bar on the table fills its frame, each
+    # stands on the frame's foot, and each is read back as the share its year
+    # carries, which its title writes rounded. The lit one is in the charts' blue
+    # and the others are set back.
+    tallest = max(at["exact"] for row in rows for at in row["years"])
     assert len({round(row["frame"]["height"], 1) for row in rows}) == 1
     for row in rows:
         a_pixel = tallest / row["frame"]["height"]
-        assert [year["said"][:4] for year in row["years"]] == sorted(
-            year["said"][:4] for year in row["years"]), row
-        for year in row["years"]:
-            assert abs(year["box"]["bottom"] - row["frame"]["bottom"]) <= 0.5, row
-            assert abs(year["box"]["height"] * a_pixel - year["exact"]) <= a_pixel, row
-            _assert_said_rounds(year["said"], year["exact"])
-        # The latest year is in the charts' blue and the years before it are set back.
-        *before, now = (year["colour"] for year in row["years"])
-        assert now == _rgb(palette.CATEGORICAL[0]), row
-        assert set(before) <= {_rgb(TOKENS["text-mute"])}, row
-        # The row's share is its latest year's.
-        assert _percent(row["years"][-1]["said"]) == _percent(row["said"]), row
-    # The header names the first and the last year over the history, each over its own
-    # end, and the two do not meet: at 390px they ran into each other at four digits,
-    # so a narrow screen leaves the century out.
-    first_year, last_year = rows[0]["years"][0]["said"][:4], rows[0]["years"][-1]["said"][:4]
-    digits = slice(2, 4) if width == "phone" else slice(0, 4)
-    assert read["named"] == [first_year[digits], last_year[digits]]
-    first, last = read["ends"]
-    frame = rows[0]["frame"]
-    assert first["left"] >= frame["left"] - 0.5 and last["right"] <= frame["right"] + 0.5
-    if first_year != last_year:
-        assert first["right"] <= last["left"]
+        assert [at["said"][:4] for at in row["years"]] == sorted(
+            at["said"][:4] for at in row["years"]), row
+        for at in row["years"]:
+            assert abs(at["box"]["bottom"] - row["frame"]["bottom"]) <= 0.5, row
+            assert abs(at["box"]["height"] * a_pixel - at["exact"]) <= a_pixel, row
+            _assert_said_rounds(at["said"], at["exact"])
+            assert at["colour"] == _rgb(
+                palette.CATEGORICAL[0] if at["lit"] else TOKENS["text-mute"]), row
+        assert row["split"] == [], row
+    # And one for the finishes: every track starts at one point and is one length,
+    # from last at its left edge to first at its right. The dot's middle is at the
+    # mean and the bar runs between the two ends of the range, to within a pixel.
+    assert len({(round(row["range"]["track"]["left"], 1),
+                 round(row["range"]["track"]["width"], 1)) for row in rows}) == 1
+    for row in rows:
+        drawn = row["range"]
+        track = drawn["track"]
+
+        def placed(share: float) -> float:
+            return track["left"] + share * track["width"]
+
+        assert abs((drawn["dot"]["left"] + drawn["dot"]["right"]) / 2
+                   - placed(drawn["at"])) <= 1, row
+        assert abs(drawn["bar"]["left"] - placed(drawn["lo"])) <= 1, row
+        assert abs(drawn["bar"]["right"] - placed(drawn["hi"])) <= 1, row
+        _, bar, dot = _FINISH_INKS[drawn["state"]]
+        assert (drawn["bar_ink"], drawn["dot_ink"]) == (_rgb(bar), _rgb(dot)), row
+    return read
 
 
 @pytest.mark.parametrize("width", list(shots.VIEWPORTS))
-def test_metagame_lists_the_most_played_with_every_share_drawn_as_stated(
-    chromium, explorer, width
-):
-    # Issue #334: who is played is a list, where it was a chart of dashed lines. How
-    # long a bar or a column is drawn is the stylesheet's arithmetic on what the markup
-    # carries, so only the drawn page can say the picture agrees with its numbers.
-    page = _loaded(chromium, explorer, width)
+def test_metagames_table_draws_every_share_and_finish_as_stated(chromium, seasons, width):
+    # Issues #334 and #441: who is played and what wins is one table. How long a bar
+    # is drawn and where a range sits are the stylesheet's arithmetic on what the
+    # markup carries, so only the drawn page can say the picture agrees with its
+    # numbers. On the seasons record all three states of a finish are on one page.
+    page = _loaded(chromium, seasons, width)
     try:
-        _assert_the_list_draws_the_shares_it_states(page, width)
+        read = _assert_the_table_draws_what_it_states(page, width)
+        assert [row["name"] for row in read["rows"]] == [
+            "Grixis", "Cradlehoof", "Oracle", "Rogue", "Storm", "Boros Moonshine",
+            "Reanimator"]
+        shots.chip(page, "Year", "2024")
+        page.locator(".field-card .t-result-title", has_text="2024").wait_for(timeout=30_000)
+        earlier = _assert_the_table_draws_what_it_states(page, width)
     finally:
         page.close()
 
+    # Oracle fills the first two places of every event and Rogue the last two;
+    # Boros Moonshine sat in the middle of 2024's and was clear under it in 2025.
+    assert {row["name"]: row["state"] for row in read["rows"]} == {
+        "Grixis": "above", "Cradlehoof": "above", "Oracle": "above", "Rogue": "below",
+        "Storm": "below", "Boros Moonshine": "below", "Reanimator": "below"}
+    assert {row["name"]: row["state"] for row in earlier["rows"]} == {
+        "Boros Moonshine": "", "Grixis": "above", "Oracle": "above", "Rogue": "below",
+        "Storm": "below"}
+
 
 @pytest.mark.parametrize("width", list(shots.VIEWPORTS))
-def test_the_list_draws_every_share_as_stated_on_the_real_record(chromium, record, width):
-    # The real record's list: some thirty rows over four years, with names long enough
-    # to wrap on a phone. Nothing in it is cut off at 390px, which the chart's legend
-    # was (#314: 20 of its 35 entries fell outside the figure at the widest cut).
+def test_the_table_draws_what_it_states_in_every_year_of_the_real_record(
+    chromium, record, width
+):
+    # The real record's table: some thirty rows a year over four years, with names
+    # long enough to wrap on a phone. Nothing in it is cut off at 390px, and no
+    # name is broken inside a word at any width.
     page = _loaded(chromium, record, width)
     try:
-        _assert_the_list_draws_the_shares_it_states(page, width)
-        assert page.locator(".share-list tbody tr").count() > 20
+        years = _chips(page)["Year"]
+        read = {years[0]: _assert_the_table_draws_what_it_states(page, width)}
+        for year in years[1:]:
+            shots.chip(page, "Year", year)
+            page.locator(".field-card .t-result-title", has_text=year).wait_for(
+                timeout=30_000)
+            read[year] = _assert_the_table_draws_what_it_states(page, width)
     finally:
         page.close()
+
+    assert len(years) > 1 and all(len(table["rows"]) > 20 for table in read.values())
+    # The first year on record has no change to state, so a column fewer.
+    heads = {year: [heading["words"] for heading in table["headings"]]
+             for year, table in read.items()}
+    assert [any(words.startswith("Change from") for words in heads[year])
+            for year in years] == [True] * (len(years) - 1) + [False]
+
+
+def _tabled(page) -> dict:
+    """What the tab holds, top to bottom: each card on show by its title, whether
+    the year's control is over the first of them, and how many charts of the
+    chart library are drawn."""
+    return page.evaluate(
+        "() => { const open = " + _OPEN_TAB + """;
+            const box = el => el.getBoundingClientRect();
+            // Gradio sets a group as two boxes of one class, one in the other.
+            const cards = [...open.querySelectorAll('.insight-card')]
+              .filter(card => box(card).height > 0
+                              && !card.parentElement.closest('.insight-card'));
+            const year = [...open.querySelectorAll('fieldset')]
+              .find(group => group.querySelector('[data-testid=block-info]')
+                                  .textContent.trim() === 'Year');
+            const lede = open.querySelector('.t-lede');
+            return {
+              titles: cards.map(card => card.querySelector('.t-result-title').textContent),
+              captions: [...cards[0].querySelectorAll('.caption')].map(c => c.textContent),
+              lede_over_year: box(lede).bottom <= box(year).top,
+              year_over_card: box(year).bottom <= box(cards[0]).top,
+              charts: open.querySelectorAll('.js-plotly-plot').length,
+              sideways: document.documentElement.scrollWidth
+                        - document.documentElement.clientWidth,
+            }; }""")
+
+
+@pytest.mark.parametrize("width", list(shots.VIEWPORTS))
+def test_metagame_is_its_lede_the_year_and_one_card_with_no_chart(chromium, seasons, width):
+    # Issue #441: Metagame is the whole field as one table, under the year it is
+    # of. It was a list of the latest year's shares and, under the year, a scatter
+    # of the picked one's. Nothing on the tab draws a chart, at any width, and the
+    # page does not scroll sideways.
+    errors = []
+    page = _loaded(chromium, seasons, width)
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    try:
+        _field_read(page)
+        opened = _tabled(page)
+        shots.chip(page, "Year", "2024")
+        page.locator(".field-card .t-result-title", has_text="2024").wait_for(timeout=30_000)
+        earlier = _tabled(page)
+    finally:
+        page.close()
+
+    # The captions by hand, off the seats. In 2025 Oracle, Cradlehoof and Grixis sit
+    # in the first seven places of twelve, and each is clear of the middle. Its 48
+    # seats and the suite's own three decks, at two more events, are 51 decks over
+    # 6 events, and it is the latest year, still filling. In 2024 Oracle and Grixis
+    # are above the middle and Boros Moonshine, 6th to 8th, is under it.
+    assert opened == {
+        "titles": ["The field in 2025"], "lede_over_year": True,
+        "year_over_card": True, "charts": 0, "sideways": 0,
+        "captions": [
+            "3 of the 7 most played archetypes finished above the middle of the field, "
+            "3 by more than their 90% range.",
+            "The archetypes with at least 1% of the year's decks, of 7 played. "
+            "2025 so far: 6 events, 51 decks."]}
+    assert earlier == {
+        **opened, "titles": ["The field in 2024"],
+        "captions": [
+            "2 of the 5 most played archetypes finished above the middle of the field, "
+            "2 by more than their 90% range.",
+            "The archetypes with at least 1% of the year's decks, of 5 played. "
+            "2024: 4 events, 48 decks."]}
+    assert errors == []
+
+
+def _sorted_by(read: dict) -> list[tuple]:
+    """The headings that say they are sorted by: their words, which way, and the
+    arrow drawn after them."""
+    return [(heading["words"], heading["sorted"], heading["arrow"])
+            for heading in read["headings"] if heading["sorted"]]
+
+
+@pytest.mark.parametrize("width", ["desktop", "phone"])
+def test_a_year_picked_is_the_tables_and_a_heading_sorts_it(chromium, seasons, width):
+    # AC (#441): the table is the picked year's, and a heading sorts it in the
+    # page. 2024 is the first year of the seasons record: five archetypes where
+    # 2025 has seven, no change to state, and its own bar lit, the first of two.
+    # A click on "Mean finish" puts the best first by the mean it is and not the
+    # one it reads, a second turns the order round, and "Archetype" is A to Z. The
+    # sorted heading says which way. On a phone the click is a tap.
+    page = _loaded(chromium, seasons, width)
+
+    def press(words: str) -> dict:
+        heading = page.locator(".field th button", has_text=words).locator("visible=true")
+        (heading.tap if width == "phone" else heading.click)()
+        return page.evaluate(_FIELD_TABLE)
+
+    try:
+        latest = _field_read(page)
+        shots.chip(page, "Year", "2024")
+        page.locator(".field-card .t-result-title", has_text="2024").wait_for(timeout=30_000)
+        picked = _field_read(page)
+        best = press("Mean finish")
+        worst = press("Mean finish")
+        named = press("Archetype")
+    finally:
+        page.close()
+
+    def headed(read: dict) -> list[str]:
+        return [heading["words"] for heading in read["headings"]]
+
+    assert (latest["title"], len(latest["rows"])) == ("The field in 2025", 7)
+    assert (picked["title"], len(picked["rows"])) == ("The field in 2024", 5)
+    assert "Change from 2024" in headed(latest)
+    assert not [words for words in headed(picked) if words.startswith("Change")]
+    assert {tuple(at["lit"] for at in row["years"]) for row in latest["rows"]} == {
+        (False, True)}
+    assert {tuple(at["lit"] for at in row["years"]) for row in picked["rows"]} == {
+        (True, False)}
+    # It opens most played first, which the share's heading says.
+    assert _sorted_by(picked) == [("Share of decks", "descending", '" ↓"')]
+
+    # Worked by hand off the seats: Oracle's two decks finished 1st and 2nd of
+    # twelve, Grixis 3rd to 5th, Boros Moonshine 6th to 8th, Storm 9th and 10th,
+    # and Rogue last.
+    by_mean = ["Oracle", "Grixis", "Boros Moonshine", "Storm", "Rogue"]
+    assert [row["name"] for row in best["rows"]] == by_mean
+    assert [row["by"] for row in best["rows"]] == sorted(
+        (row["by"] for row in picked["rows"]), reverse=True)
+    assert _sorted_by(best) == [("Mean finish 1 = first", "descending", '" ↓"')]
+    assert [row["name"] for row in worst["rows"]] == by_mean[::-1]
+    assert _sorted_by(worst) == [("Mean finish 1 = first", "ascending", '" ↑"')]
+    assert [row["name"] for row in named["rows"]] == sorted(by_mean)
+    assert _sorted_by(named) == [("Archetype", "ascending", '" ↑"')]
+
+
+# The three desktop widths the table is held to its card at (#415 is to widen the
+# page; until then the ten columns are exactly as wide as their card).
+_DESKTOPS = [1280, 1440, 1920]
+
+
+def _assert_every_heading_is_one_line_and_the_table_fits(chromium, url: str, pixels: int):
+    page = chromium.new_page(viewport={"width": pixels, "height": 900})
+    try:
+        page.goto(url, wait_until="networkidle")
+        shots.tab(page, "Metagame")
+        read = _field_read(page)
+        sideways = _sideways_scroll(page)
+    finally:
+        page.close()
+    assert [heading["words"] for heading in read["headings"]][:4] == [
+        "#", "Archetype", "Share of decks", "Decks"]
+    assert [heading["words"] for heading in read["headings"]][-4:] == [
+        "Mean finish 1 = first", "last90% rangefirst", "Events", "Deck example"]
+    assert {heading["lines"] for heading in read["headings"]} == {1}, read["headings"]
+    assert read["table"]["right"] <= read["inside"]["right"] + 0.5
+    assert read["table"]["left"] >= read["inside"]["left"] - 0.5
+    assert [row["split"] for row in read["rows"]] == [[]] * len(read["rows"])
+    assert sideways <= 0
+
+
+@pytest.mark.parametrize("pixels", _DESKTOPS)
+def test_every_heading_is_on_one_line_and_the_table_is_no_wider_than_its_card(
+    chromium, seasons, pixels
+):
+    # The owner on the prototype's head (2026-12-15): "columns overall should be a
+    # bit cleaner". Every heading is one line, the note in it included, and the ten
+    # columns are held to the card: measured, at each width.
+    _assert_every_heading_is_one_line_and_the_table_fits(chromium, seasons, pixels)
+
+
+@pytest.mark.parametrize("pixels", _DESKTOPS)
+def test_every_heading_is_on_one_line_on_the_real_record(chromium, record, pixels):
+    # The record's own names and figures, which are what the ten columns have to
+    # make room for: "Boros Moonshine", "+5.24%", a deck example in every row.
+    _assert_every_heading_is_one_line_and_the_table_fits(chromium, record, pixels)
 
 
 @pytest.mark.parametrize("width", ["phone", "desktop"])
-def test_an_archetype_in_the_list_opens_its_page_on_the_real_record(chromium, record, width):
+def test_an_archetype_in_the_table_opens_its_page_on_the_real_record(chromium, record, width):
     # Issues #333 and #334: an archetype's own share over the years was the focus
-    # picker's to draw, and is its page's now. A name in the list is the way there.
-    # The suite's snapshot has no archetype with a page, so this is the real record's,
-    # and whichever archetype stands tenth in it.
+    # picker's to draw, and is its page's now. A name in Metagame's table is the way
+    # there. The suite's snapshot has no archetype with a page, so this is the real
+    # record's, and whichever archetype stands tenth in it.
     page = _loaded(chromium, record, width)
     try:
-        _card_titled(page, "Meta share").wait_for(timeout=30_000)
+        _card_titled(page, "The field in").wait_for(timeout=30_000)
         address = _marked(page)
-        name = _names_on_show(page, "archetype", ".share-list").nth(9)
+        name = _names_on_show(page, "archetype", ".field").nth(9)
         archetype = name.inner_text()
         name.scroll_into_view_if_needed()
 
@@ -534,9 +907,9 @@ def test_an_archetype_in_the_list_opens_its_page_on_the_real_record(chromium, re
 
 # Every tab, the picks that put its charts on screen, and how many charts that is.
 # Cards is walked twice, since its two views each draw a chart of their own. The
-# suite's snapshot draws a card's adoption in both views; it has no year with a
-# landscape, no archetype with a timeline, no rivalry to chart, and no race. A
-# pilot's page draws none on any record (#411). Metagame's share card is a list since #334.
+# suite's snapshot draws a card's adoption in both views; it has no archetype with
+# a timeline, no rivalry to chart, and no race. A pilot's page draws none on any
+# record (#411), and nor does Metagame, a table since #441.
 SUITE_WALK = [
     ("Metagame", [], 0),
     ("Archetypes", [], 0),
@@ -608,13 +981,12 @@ def test_no_chart_shows_the_chart_librarys_toolbar(chromium, explorer, width):
 
 
 # The same walk over the real record, which draws the charts the suite's snapshot
-# cannot: the landscape, an archetype's share and its timeline. Pilots is walked
+# cannot: an archetype's share and its timeline. Pilots is walked
 # twice as Cards is, though neither of its views draws a plot of the library's: a
 # pilot's page none since #411, the head-to-head none since #422, and the
 # leaderboard none since #396. The picks are the acceptance script's own.
 RECORD_WALK = [
-    # The landscape, under the list of the most played.
-    ("Metagame", [], 1),
+    ("Metagame", [], 0),
     ("Archetypes", [("Archetype", shots.ARCHETYPE)], 2),
     ("Cards", [("Card", shots.CARD)], 1),
     ("Cards", [("View", "Co-occurrence"), ("Card", shots.CARD),
@@ -1141,7 +1513,7 @@ def test_the_small_options_are_chips_and_a_chip_redraws(page):
     # Issue #328: View, Board, Year and Cards to show were each a dropdown on a row of
     # its own, two clicks to change one of three values. Each is a row of chips, and
     # only a search is left as a dropdown. Metagame carries one control, the year
-    # beside the landscape it governs (#332): the cut and the focus search over the
+    # over the table it governs (#441): the cut and the focus search over the
     # share chart went with the chart (#334).
     ((year, years),) = _chips(page).items()
     assert year == "Year" and years and all(y.isdigit() for y in years)
@@ -1316,11 +1688,11 @@ def test_archetypes_offers_the_most_played_to_try_and_two_picked_are_the_compari
     # Issue #340, on the real record, since no archetype of the suite's snapshot has
     # a page. Archetypes opened as two empty boxes: it offers the five most played
     # archetypes to try, read here a second way, off the first five rows of
-    # Metagame's list. A chip is a pick like any other. With a second archetype the
+    # Metagame's table. A chip is a pick like any other. With a second archetype the
     # head is the comparison: named for the pair, every tile both sides' value.
     page = _loaded(chromium, record)
     try:
-        listed = page.locator(".share-list a[data-opens=archetype]").locator(
+        listed = page.locator(".field a[data-opens=archetype]").locator(
             "visible=true").all_inner_texts()[:5]
         shots.tab(page, "Archetypes")
         names = _example_chips(page).all_inner_texts()
@@ -1402,8 +1774,8 @@ def _label_lines(controls: list[dict]) -> set[float]:
 
 
 # Every state of every tab's control panel: the tab, and the chip that turns it to
-# its other view. Metagame's one panel is the year's own, over the landscape
-# (#332): it holds one control and is no row to grade.
+# its other view. Metagame's one panel is the year's own, over its table
+# (#441): it holds one control and is no row to grade.
 PANELS = [
     ("Archetypes", None),
     ("Cards", None), ("Cards", "Co-occurrence"),
@@ -2019,53 +2391,6 @@ def test_the_acceptance_script_says_when_a_build_has_no_pair_to_refuse(suite_bun
         shots.refused_pair(suite_bundle)
 
 
-def test_metagame_draws_the_landscape_under_the_share_list_with_its_year_beside_it(
-    chromium, record
-):
-    # Issue #332: Metagame is the whole field, so the landscape is drawn on it, under
-    # the list of the most played (a share chart until #334), when the app opens. The
-    # year governs the landscape alone and sits between the two cards, directly over
-    # the one it redraws. The landscape
-    # is drawn at the width of its card: on Archetypes it was drawn before its tab
-    # was ever shown and came up at the chart library's fallback width until the
-    # tab was opened. Read off the running page, at each of the three widths.
-    found = {}
-    for width in shots.VIEWPORTS:
-        page = _loaded(chromium, record, width)
-        try:
-            _card_titled(page, "Metagame landscape").wait_for(timeout=30_000)
-            page.wait_for_timeout(1500)
-            found[width] = page.evaluate(
-                "() => { const open = " + _OPEN_TAB + """;
-                    const box = el => el.getBoundingClientRect();
-                    // Gradio sets a group as two boxes of one class, one in the other.
-                    const cards = [...open.querySelectorAll('.insight-card')]
-                      .filter(card => box(card).height > 0
-                                      && !card.parentElement.closest('.insight-card'));
-                    const year = [...open.querySelectorAll('fieldset')]
-                      .find(group => group.querySelector('[data-testid=block-info]')
-                                          .textContent.trim() === 'Year');
-                    const landscape = cards[cards.length - 1];
-                    const plot = landscape.querySelector('.js-plotly-plot .main-svg');
-                    return {
-                      titles: cards.map(card =>
-                        card.querySelector('.t-result-title').innerText),
-                      year_under_share: box(year).top >= box(cards[0]).bottom,
-                      year_over_landscape: box(year).bottom <= box(landscape).top,
-                      fills: box(plot).width / landscape.clientWidth,
-                    }; }"""
-            )
-        finally:
-            page.close()
-
-    for width, read in found.items():
-        assert read["titles"] == ["Meta share", "Metagame landscape"], width
-        # Under the share list and over the landscape, with no card between: the
-        # two titles above are every card on show.
-        assert read["year_under_share"] and read["year_over_landscape"], width
-        assert read["fills"] >= 0.9, width
-
-
 # What a card's view holds besides its cards: anything that draws a graph, and the
 # name of the list the usage graph's panel had.
 _VIEW_GRAPHS = """(view) => {
@@ -2504,7 +2829,7 @@ def test_two_cards_year_by_year_table_fits_its_card_on_the_real_record(
 
 
 # Every caption on show on the open tab: its colour, how many figures it sets apart,
-# and whether any card still carries a caption in one of the two older roles.
+# and whether any card still carries a caption in the older role.
 _CAPTIONS = "() => { const open = " + _OPEN_TAB + """;
     const shown = el => el.getBoundingClientRect().height > 0;
     return {
@@ -2512,7 +2837,7 @@ _CAPTIONS = "() => { const open = " + _OPEN_TAB + """;
         said: el.innerText, colour: getComputedStyle(el).color,
         figures: el.querySelectorAll('.figure').length,
       })),
-      older: [...open.querySelectorAll('.insight-card .t-caption, .insight-card .t-fieldstat')]
+      older: [...open.querySelectorAll('.insight-card .t-caption')]
         .filter(shown).map(el => el.innerText),
     }; }"""
 
@@ -2681,7 +3006,7 @@ def _assert_in_view_on_the_faq(page, entry: str, address: str) -> None:
 # "How this is measured" link in that card's head names, or null where it has none.
 _MEASURED = "() => { const open = " + _OPEN_TAB + """;
     return [...open.querySelectorAll(
-        '.js-plotly-plot, .share-list, .finishes, .specialisation, .count-chart, .usage,'
+        '.js-plotly-plot, .field, .finishes, .specialisation, .count-chart, .usage,'
         + ' .played')]
       .filter(chart => chart.getBoundingClientRect().height > 0).map(chart => {
         const card = chart.closest('.insight-card');
@@ -2697,8 +3022,9 @@ def _assert_each_chart_opens_its_entry(page, walk, entries: dict) -> None:
     address = _marked(page)
     seen = {}
     for name, picks, charts in walk:
-        # Metagame's list of the most played is headed as the chart it replaced was
-        # (#334), so its card carries the link too, beside the charts of the walk.
+        # Metagame's table is headed as the charts it replaced were (#334, #441),
+        # so its card carries the link too, beside the charts of the walk, where
+        # the record has a field to table: the suite's snapshot has one line there.
         # So does a pilot's Finishes card, which is no chart of the chart library's,
         # and the Specialisation card under it where the pilot has one (#419), and
         # the head-to-head's card of finishes at shared events (#422) and, for a
@@ -2710,8 +3036,10 @@ def _assert_each_chart_opens_its_entry(page, walk, entries: dict) -> None:
         counted = shared and "Running count at shared events" in entries
         usage = name == "Cards" and [label for label, _ in picks] == ["Card"]
         played = name == "Cards" and ("View", "Co-occurrence") in picks
-        linked = (charts + (name == "Metagame") + finishes + carded + shared + counted
-                  + usage + played)
+        tabled = name == "Metagame" and any(
+            title.startswith("The field in") for title in entries)
+        linked = (charts + tabled + finishes + carded + shared + counted + usage
+                  + played)
         if not linked:
             continue
         _walked(page, [(name, picks, charts)])
@@ -2734,25 +3062,40 @@ def _assert_each_chart_opens_its_entry(page, walk, entries: dict) -> None:
 def test_each_chart_carries_a_link_that_opens_how_it_is_measured(page):
     # Issue #333: how a chart is worked out is the FAQ's to say, a tab away. Each
     # chart's head has a small link that opens the FAQ on that chart's own entry.
-    # The suite's snapshot draws one kind of chart, Metagame's list, a pilot's
-    # Finishes and a card's Usage and Played with cards.
+    # The suite's snapshot draws one kind of chart, a pilot's Finishes and a
+    # card's Usage and Played with cards.
     _assert_each_chart_opens_its_entry(page, SUITE_WALK, {
-        "Meta share": "faq-meta", "Adoption over time": "faq-adoption",
+        "Adoption over time": "faq-adoption",
         "Finishes": "faq-pilot-page", "Usage": "faq-usage",
         "Played with": "faq-cooccurrence",
     })
 
 
+def test_metagames_table_carries_the_link_that_opens_how_it_is_measured(chromium, seasons):
+    # Issue #441: the card is titled by the year picked, and whichever year that
+    # is, its head opens the FAQ on how a share and a finish are worked out.
+    page = _loaded(chromium, seasons)
+    try:
+        _assert_each_chart_opens_its_entry(
+            page, [("Metagame", [], 0)], {"The field in 2025": "faq-meta"})
+        shots.chip(page, "Year", "2024")
+        page.locator(".field-card .t-result-title", has_text="2024").wait_for(timeout=30_000)
+        _assert_each_chart_opens_its_entry(
+            page, [("Metagame", [], 0)], {"The field in 2024": "faq-meta"})
+    finally:
+        page.close()
+
+
 def test_each_chart_opens_how_it_is_measured_on_the_real_record(chromium, record):
-    # All five charts, which only the real record draws, Metagame's list, a pilot's
+    # All four charts, which only the real record draws, Metagame's table, a pilot's
     # Finishes and their Specialisation card, which the suite's pilot has none of,
     # and a head-to-head's card.
     assert _carded(shots.PILOT)
+    year = latest_deck_year(meta_share_over_time(open_for_reading(artifact_path())))
     page = _loaded(chromium, record)
     try:
         _assert_each_chart_opens_its_entry(page, RECORD_WALK, {
-            "Meta share": "faq-meta",
-            "Metagame landscape": "faq-landscape", "Share over time": "faq-meta",
+            f"The field in {year}": "faq-meta", "Share over time": "faq-meta",
             "Finishes over time": "faq-archetype-timeline",
             "Adoption over time": "faq-adoption", "Usage": "faq-usage",
             "Played with": "faq-cooccurrence",
@@ -2814,14 +3157,14 @@ def test_a_name_is_reached_by_keyboard_with_a_ring_and_opens_on_enter(page):
 
 
 # What is in the accent on the open tab, where it should not be: text inside a
-# table or a caption (the caption rule's, and the two older roles a chart's head
+# table or a caption (the caption rule's, and the older role a chart's head
 # still uses) that is no link, and a name that opens a page that is not in it.
 _ACCENTED = "(accent) => { const open = " + _OPEN_TAB + """;
     const shown = el => el.getBoundingClientRect().height > 0;
     const inked = el => [...el.childNodes].some(
       node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
     const said = [...open.querySelectorAll(
-      'table.data-table, .caption, .t-caption, .t-fieldstat')].filter(shown);
+      'table.data-table, .caption, .t-caption')].filter(shown);
     const names = [...open.querySelectorAll('a[data-opens]')].filter(shown);
     return {
       read: said.length,
@@ -2864,12 +3207,26 @@ def test_in_tables_and_captions_only_a_link_is_in_the_accent(page):
     read = _accented_on(page, SUITE_WALK)
 
     assert _assert_the_accent_is_kept_for_links(read) > 0
-    assert read[("Metagame",)]["read"] > 0
+
+
+def test_on_metagames_table_only_a_link_is_in_the_accent(chromium, seasons):
+    # The table's two captions and its rows (#441): a name and a deck example are
+    # links, and nothing else is in the accent. The two hues a finish clear of the
+    # middle is set in are the palette's, and neither is the accent.
+    page = _loaded(chromium, seasons)
+    try:
+        _field_read(page)
+        read = _accented_on(page, [("Metagame", [], 0)])
+    finally:
+        page.close()
+
+    assert _assert_the_accent_is_kept_for_links(read) == 7
+    assert read[("Metagame",)]["read"] == 3
 
 
 def test_only_a_link_is_in_the_accent_on_any_tab_of_the_real_record(chromium, record):
-    # The tabs the suite's snapshot cannot fill: the landscape states a reading
-    # under its title, and the standings name a hundred pilots.
+    # The tabs the suite's snapshot cannot fill: Metagame states a reading under
+    # its title, and the standings name a hundred pilots.
     page = _loaded(chromium, record)
     try:
         read = _accented_on(page, RECORD_WALK)
@@ -3601,226 +3958,6 @@ def test_a_pair_is_its_head_its_finishes_then_its_running_count_held_apart(
     assert sideways <= 0
 
 
-# The landscape's names (#337). Plotly prints a name beside every dot and has no way
-# to keep two of them apart, so the page decides which are drawn. What a reader gets
-# is a matter of pixels (how wide a name is set, where its dot lands at this width),
-# so it is read off the rendered chart: each name's box, each dot's, and the chart's
-# own frame.
-_LANDSCAPE_NAMES = """() => {
-  const chart = document.querySelector('#landscape-result .js-plotly-plot');
-  const main = selector => [...chart.querySelectorAll(selector)]
-    .filter(el => !el.closest('.rangeslider-container'));
-  const box = el => { const b = el.getBoundingClientRect();
-    return {left: b.left, right: b.right, top: b.top, bottom: b.bottom}; };
-  const shown = el => { const style = getComputedStyle(el);
-    return style.display !== 'none' && style.visibility !== 'hidden'; };
-  const frame = box(chart);
-  frame.right = Math.min(frame.right, document.documentElement.clientWidth);
-  return {
-    frame,
-    names: main('.scatterlayer .textpoint text').map(text => (
-      {name: text.textContent, drawn: shown(text) && shown(text.parentElement),
-       box: box(text)})),
-    dots: main('.scatterlayer .points path.point').filter(shown).map(box),
-  };
-}"""
-
-
-def _crowd(*rows: tuple) -> list[LandscapeCell]:
-    """Landscape cells from ``(name, decks of a thousand, finish[, events])``, with a
-    bar a tenth either side. A dot is sized by its events, eight unless a row says."""
-    return [
-        LandscapeCell(tag=name.lower(), archetype=name, year=2026, n=decks,
-                      share=decks / 1000, year_total=1000, year_events=10,
-                      mean_norm=1 - finish, events=events[0] if events else 8,
-                      scored=decks, mean_low=1 - finish - 0.1,
-                      mean_high=1 - finish + 0.1)
-        for name, decks, finish, *events in rows
-    ]
-
-
-@contextmanager
-def _landscape_of(chromium, cells: list[LandscapeCell], width: str = "desktop"):
-    """A page holding the landscape of ``cells`` in the card the app draws it in,
-    with the page script the app loads, at one of the three widths."""
-    with gr.Blocks() as demo:
-        with gr.Group(elem_classes="insight-card", elem_id="landscape-result"):
-            gr.Plot(value=_landscape_figure(cells))
-        demo.load(fn=None, js=_LANDSCAPE_NAMES_JS)
-    _, url, _ = demo.launch(prevent_thread_lock=True, **launch_kwargs())
-    tab = chromium.new_page(**shots.VIEWPORTS[width])
-    try:
-        tab.goto(url, wait_until="networkidle")
-        tab.locator("#landscape-result .scatterlayer .textpoint").first.wait_for(
-            state="attached", timeout=30_000)
-        tab.wait_for_timeout(1000)
-        yield tab
-    finally:
-        tab.close()
-        demo.close()
-
-
-def _overlap(a: dict, b: dict) -> bool:
-    return (a["left"] < b["right"] and b["left"] < a["right"]
-            and a["top"] < b["bottom"] and b["top"] < a["bottom"])
-
-
-def _drawn(read: dict) -> list[str]:
-    return [name["name"] for name in read["names"] if name["drawn"]]
-
-
-def _assert_every_drawn_name_is_legible(read: dict, where: str = "") -> None:
-    """No drawn name runs past the chart, into another name, or over a dot that is
-    not its own. A name sits beside its own dot, so no dot's box reaches it."""
-    drawn = [name for name in read["names"] if name["drawn"]]
-    frame = read["frame"]
-    cut = [name["name"] for name in drawn
-           if name["box"]["left"] < frame["left"] or name["box"]["right"] > frame["right"]
-           or name["box"]["top"] < frame["top"] or name["box"]["bottom"] > frame["bottom"]]
-    assert not cut, f"{where}: cut off at the chart's edge: {cut}"
-    stacked = [(a["name"], b["name"]) for i, a in enumerate(drawn) for b in drawn[i + 1:]
-               if _overlap(a["box"], b["box"])]
-    assert not stacked, f"{where}: printed over each other: {stacked}"
-    on_a_dot = [name["name"] for name in drawn
-                if any(_overlap(name["box"], dot) for dot in read["dots"])]
-    assert not on_a_dot, f"{where}: printed over another archetype's dot: {on_a_dot}"
-
-
-def test_a_name_that_would_run_off_the_plot_is_set_on_the_other_side_of_its_dot(chromium):
-    # Issue #337: at 390px the most played archetype of 2026 sits against the right
-    # edge and its name, set to the right of its dot, was cut off there. The dot at
-    # the edge is the most played one by construction, so it is the last name a
-    # reader should lose: it moves to the left of its dot.
-    cells = _crowd(("Grixis Control", 300, 0.55), ("Lands", 100, 0.45), ("Storm", 50, 0.6))
-    with _landscape_of(chromium, cells, "phone") as page:
-        read = page.evaluate(_LANDSCAPE_NAMES)
-
-    assert _drawn(read) == ["Grixis Control", "Lands", "Storm"]
-    _assert_every_drawn_name_is_legible(read)
-
-
-def test_two_names_wanting_one_spot_leave_it_to_the_more_played_archetype(chromium):
-    # Two archetypes a hundredth of a finish and a tenth of a point of share apart,
-    # against the left edge of a phone: neither name fits to the left of its dot,
-    # and to the right the two land on one spot, 12px apart. One name is drawn
-    # there, the more played archetype's, whichever the chart was handed first.
-    cells = _crowd(("Rakdos Eclipse", 19, 0.5), ("Grixis", 300, 0.6),
-                   ("Selesnya Lands", 20, 0.511))
-    with _landscape_of(chromium, cells, "phone") as page:
-        read = page.evaluate(_LANDSCAPE_NAMES)
-
-    assert _drawn(read) == ["Grixis", "Selesnya Lands"]
-    _assert_every_drawn_name_is_legible(read)
-
-
-def _hovered(page, index: int, *, tap: bool = False) -> str:
-    """What the chart says with the pointer on the middle of its dot number
-    ``index``, counted as the chart was handed them, or with a finger put there."""
-    point = page.locator(
-        "#landscape-result .cartesianlayer .scatterlayer path.point").nth(index)
-    point.scroll_into_view_if_needed()
-    dot = point.bounding_box()
-    x, y = dot["x"] + dot["width"] / 2, dot["y"] + dot["height"] / 2
-    if tap:
-        page.touchscreen.tap(x, y)
-    else:
-        # Moved onto the dot rather than placed on it: the library answers movement.
-        page.mouse.move(x - 40, y - 40)
-        page.mouse.move(x, y, steps=5)
-    said = page.locator("#landscape-result .hoverlayer .hovertext")
-    said.wait_for()
-    # The library answers a few times a second, and on the way in the pointer
-    # crosses whatever lies round the dot: the answer read is the one it rests on.
-    page.wait_for_timeout(300)
-    return said.text_content()
-
-
-# Three archetypes in a row on one finish, a point of share apart, and a fourth far
-# to the right that sets the axis. The middle one's name fits on neither side of
-# its dot: each side is another archetype's dot.
-_ROW = _crowd(("Grixis", 400, 0.6), ("Oracle", 200, 0.5), ("Blue Moon", 190, 0.5),
-              ("Walks", 180, 0.5))
-# The same row with two more archetypes on the middle one's share, a fiftieth of a
-# finish above and below it: 23px on a desktop, where a dot is 9px round, so the
-# middle one's name fits on no side of its dot.
-_BOXED = [*_ROW, *_crowd(("Death", 190, 0.52), ("Storm", 190, 0.48))]
-
-
-@pytest.mark.parametrize("dot_above", [False, True])
-def test_a_name_with_another_dot_on_both_sides_is_set_above_or_below_its_dot(
-    chromium, dot_above
-):
-    # Issue #382: on a phone the 2025 field left to the hover every name its two
-    # sides could not hold, though there was room above or below the dot for two
-    # more names in every year. A name whose sides are both taken is set above its
-    # dot, centred on it, or below it where another archetype's dot is above.
-    cells = [*_ROW, *_crowd(("Death", 190, 0.52))] if dot_above else _ROW
-    with _landscape_of(chromium, cells) as page:
-        read = page.evaluate(_LANDSCAPE_NAMES)
-
-    assert "Blue Moon" in _drawn(read)
-    _assert_every_drawn_name_is_legible(read)
-    name, dot = read["names"][2]["box"], read["dots"][2]
-    if dot_above:
-        assert name["top"] >= dot["bottom"]
-    else:
-        assert name["bottom"] <= dot["top"]
-    assert (name["left"] + name["right"]) / 2 == pytest.approx(
-        (dot["left"] + dot["right"]) / 2, abs=1)
-
-
-def test_a_name_with_another_dot_on_every_side_is_left_to_the_hover(chromium):
-    # A name printed across a neighbour's ring reads as neither archetype's. It is
-    # not drawn, and its dot still says whose it is under the pointer.
-    with _landscape_of(chromium, _BOXED) as page:
-        read = page.evaluate(_LANDSCAPE_NAMES)
-        said = _hovered(page, 2)
-
-    assert _drawn(read) == ["Grixis", "Oracle", "Walks", "Death", "Storm"]
-    _assert_every_drawn_name_is_legible(read)
-    assert said.startswith("Blue Moon · share 19%")
-
-
-def _drag_the_filter(page, handle: str, to: float) -> None:
-    """Drag one handle of the share range filter, ``min`` or ``max``, to a point
-    along its band, 0 its left end and 1 its right."""
-    spot = page.evaluate(
-        """(handle) => { const card = document.querySelector('#landscape-result');
-             const grab = card.querySelector(`.rangeslider-grabarea-${handle}`)
-               .getBoundingClientRect();
-             const band = card.querySelector('.rangeslider-bg').getBoundingClientRect();
-             return {x: grab.left + grab.width / 2, y: grab.top + grab.height / 2,
-                     left: band.left, width: band.width}; }""", handle)
-    page.mouse.move(spot["x"], spot["y"])
-    page.mouse.down()
-    page.mouse.move(spot["left"] + spot["width"] * to, spot["y"], steps=10)
-    page.mouse.up()
-    page.wait_for_timeout(800)
-
-
-def test_opening_the_crowded_end_with_the_range_filter_brings_its_names_back(chromium):
-    # The filter is how a reader opens a crowd (ADR 0013). A name left out for want
-    # of room is drawn once the drag has made the room.
-    cells = [*_BOXED, *_crowd(("Jund", 390, 0.6))]
-    with _landscape_of(chromium, cells) as page:
-        before = _drawn(page.evaluate(_LANDSCAPE_NAMES))
-        _drag_the_filter(page, "max", 0.6)
-        _drag_the_filter(page, "min", 0.3)
-        read = page.evaluate(_LANDSCAPE_NAMES)
-        stood_in_for = page.evaluate(
-            """() => document.querySelector('#landscape-result .js-plotly-plot')
-                 .data[0].customdata.map(row => row[row.length - 1])""")
-
-    assert "Blue Moon" not in before
-    # Grixis and Jund are off the right of the filtered range, where the chart
-    # draws nothing.
-    assert _drawn(read) == ["Oracle", "Blue Moon", "Walks", "Death", "Storm"]
-    _assert_every_drawn_name_is_legible(read)
-    # Two dots the chart no longer draws are not on one spot, and no dot's hover
-    # says they are.
-    assert stood_in_for == [""] * 7
-
-
 def _assert_a_plain_strip(strip: dict, words: list[str]) -> None:
     """A range control as the running page draws it is the one strip every chart
     carries (#335, #366): 24px deep, in the neutral ink a reference line is drawn in
@@ -3832,143 +3969,6 @@ def _assert_a_plain_strip(strip: dict, words: list[str]) -> None:
         assert [int(part) for part in re.findall(r"\d+", colour)[:3]] == neutral
     assert not [word for word in words
                 if re.search(r"filter|drag|zoom|slice", word, re.I)]
-
-
-def test_the_landscapes_range_control_is_drawn_as_the_strip_the_timelines_carry(chromium):
-    # AC (#366): one control, one look. The landscape kept a 44px bar in the app's
-    # accent with "◀ Share range filter (drag to zoom) ▶" written across it after
-    # #335 gave the timelines a plain strip. On the running page it is that strip, held
-    # to the same reading the timelines' is.
-    with _landscape_of(chromium, _ROW) as page:
-        read = page.evaluate(
-            """() => { const chart = document.querySelector(
-                   '#landscape-result .js-plotly-plot');
-                 const strip = chart.querySelector('.rangeslider-bg');
-                 return {strip: {height: strip.getBoundingClientRect().height,
-                                 fill: getComputedStyle(strip).fill,
-                                 edge: getComputedStyle(strip).stroke},
-                         words: [...chart.querySelectorAll('text')]
-                           .map(text => text.textContent)}; }""")
-
-    _assert_a_plain_strip(read["strip"], read["words"])
-
-
-def _landscape_years(page) -> list[str]:
-    """The years the landscape's selector offers, as it lists them."""
-    return page.evaluate(
-        """() => [...[...document.querySelectorAll('fieldset')]
-             .find(group => group.querySelector('[data-testid=block-info]')
-                                 .textContent.trim() === 'Year')
-             .querySelectorAll('label')].map(label => label.textContent.trim())""")
-
-
-def _landscape_read(page, year: str) -> dict:
-    """The landscape's names once it has drawn ``year``, and the most played
-    archetype of the ones it draws, off the chart's own data."""
-    page.wait_for_function(
-        """(year) => { const card = document.querySelector('#landscape-result');
-             return card.querySelector('.t-fieldstat')?.textContent.includes(year)
-                 && card.querySelector('.scatterlayer .textpoint'); }""",
-        arg=year, timeout=30_000)
-    page.wait_for_timeout(1500)
-    read = page.evaluate(_LANDSCAPE_NAMES)
-    read["most_played"] = page.evaluate(
-        """() => { const dots = document.querySelector(
-               '#landscape-result .js-plotly-plot').data[0];
-             return dots.text[dots.x.indexOf(Math.max(...dots.x))]; }""")
-    return read
-
-
-@pytest.mark.parametrize("width", list(shots.VIEWPORTS))
-def test_every_name_the_landscape_draws_is_legible_on_the_real_record(
-    chromium, record, width
-):
-    # Issue #337, measured on 2026-11-17 over the real record: the landscape printed
-    # 8 to 21 pairs of names over each other at 390px and 2 to 11 at 1440 and 1920,
-    # year by year, and at 390 cut the most played archetype's name off at the right
-    # edge in three of the four years. Every year the selector offers, each drawn by
-    # picking it, which is how a reader reaches all but the first.
-    page = _loaded(chromium, record, width)
-    try:
-        _card_titled(page, "Metagame landscape").wait_for(timeout=30_000)
-        years = _landscape_years(page)
-        reads = {years[0]: _landscape_read(page, years[0])}
-        for year in years[1:]:
-            shots.chip(page, "Year", year)
-            reads[year] = _landscape_read(page, year)
-    finally:
-        page.close()
-
-    assert len(reads) >= 4
-    for year, read in reads.items():
-        _assert_every_drawn_name_is_legible(read, f"{year} at {width}")
-        # The most played archetypes are the ones that keep their names, and the
-        # first of them stands clear of the rest by a point of share or more.
-        assert read["most_played"] in _drawn(read), f"{year} at {width}"
-        # Hiding names that fit would pass the lines above. A loose floor, not the
-        # measured counts (7 to 15 of 24 or 25 at 390, 18 to 24 at 1440 and 1920):
-        # a quarter of the dots keep a name on a phone and half on a desktop.
-        floor = len(read["names"]) / (4 if width == "phone" else 2)
-        assert len(_drawn(read)) >= floor, f"{year} at {width}"
-
-
-@pytest.mark.parametrize("width", list(shots.VIEWPORTS))
-def test_an_archetype_whose_name_is_not_drawn_gives_it_on_hover_on_the_real_record(
-    chromium, record, width
-):
-    # The names left out are not lost: the pointer on the middle of a dot gets a
-    # box with its archetype's name in it, and so does a finger on a phone, where
-    # half the names are left out (50 over the four years since #382, against 9 at
-    # 1440 and 1920).
-    # Every year, at the three widths. In 2024 the dots of Grixis and of Boros
-    # Moonshine are 1px apart and the box over the middle of Grixis is Boros
-    # Moonshine's, so the one box names both.
-    page = _loaded(chromium, record, width)
-    said = {}
-    try:
-        _card_titled(page, "Metagame landscape").wait_for(timeout=30_000)
-        assert page.evaluate("() => matchMedia('(hover: none)').matches") == (width == "phone")
-        years = _landscape_years(page)
-        for year in years:
-            if year != years[0]:
-                shots.chip(page, "Year", year)
-            read = _landscape_read(page, year)
-            said[year] = {name["name"]: _hovered(page, index, tap=width == "phone")
-                          for index, name in enumerate(read["names"]) if not name["drawn"]}
-    finally:
-        page.close()
-
-    # Enough names left out that the hover is tried at all: about half the fewest
-    # any width leaves out (9), so a shift of a few pixels does not trip it.
-    assert sum(len(left_out) for left_out in said.values()) >= 5
-    for year, left_out in said.items():
-        for name, box in left_out.items():
-            assert box.startswith(f"{name} · share ") or re.search(
-                rf" · also on this spot: (.+, )?{re.escape(name)}(,|$)", box
-            ), f"{name} in {year} at {width}: {box}"
-
-
-def test_a_dot_that_answers_the_pointer_in_anothers_place_names_both(chromium):
-    # Where two dots overlap, the chart library answers for the smaller one. In 2024
-    # Grixis and Boros Moonshine have the same share and finishes 0.0007 apart, and
-    # Grixis was scored at two more events: its ring is half a pixel wider all
-    # round, so the pointer finds Boros Moonshine on all of it but that rim. Here a
-    # like pair stands against the left edge of a phone, where one name fits, and the
-    # archetype left without one is the one the pointer cannot find. The box that
-    # comes up over its dot names it.
-    cells = _crowd(("Boros Moonshine", 20, 0.5, 8), ("Grixis Control", 20, 0.5, 9),
-                   ("Oracle", 300, 0.6))
-    with _landscape_of(chromium, cells, "phone") as page:
-        read = page.evaluate(_LANDSCAPE_NAMES)
-        over_the_covered_dot = _hovered(page, 1)
-        over_a_dot_alone = _hovered(page, 2)
-
-    assert _drawn(read) == ["Boros Moonshine", "Oracle"]
-    assert over_the_covered_dot == (
-        "Boros Moonshine · share 2% (20 / 1,000 decks) · finish 0.50 "
-        "(20 scored at 8 events) · also on this spot: Grixis Control")
-    assert over_a_dot_alone == (
-        "Oracle · share 30% (300 / 1,000 decks) · finish 0.60 (300 scored at 8 events)")
 
 
 # The Community page (issue #346): the first tab, and the one the site opens on. Its
@@ -5505,10 +5505,10 @@ def _opened_by(page, link) -> str:
     return url
 
 
-# Each row of the visible Meta share list: the archetype it names, then what its
+# Each row of Metagame's table on show: the archetype it names, then what its
 # last cell shows a reader and where that cell's link goes.
-_SHARE_EXAMPLES = """() => {
-    const list = [...document.querySelectorAll('.share-list')]
+_FIELD_EXAMPLES = """() => {
+    const list = [...document.querySelectorAll('.field')]
       .find(list => list.getBoundingClientRect().height > 0);
     return [...list.querySelectorAll('tbody tr')].map(row => {
       const last = row.cells[row.cells.length - 1], link = last.querySelector('a');
@@ -5519,18 +5519,18 @@ _SHARE_EXAMPLES = """() => {
 
 
 @pytest.mark.parametrize("width", ["phone", "desktop"])
-def test_the_meta_share_list_links_each_archetypes_deck_example_and_not_on_a_phone(
+def test_metagames_table_links_each_archetypes_deck_example_and_not_on_a_phone(
     chromium, record, width
 ):
-    # #430: the Meta share table's last column links each archetype's best recent
+    # #430: the last column of Metagame's table links each archetype's best recent
     # deck on Moxfield, reading its event's month and year, and a click opens that
     # deck in a new tab. On a phone the column is gone: the archetype's page, one
     # tap away through its name, carries the link.
     picks = _record_picks()
     page = _loaded(chromium, record, width)
     try:
-        rows = page.evaluate(_SHARE_EXAMPLES)
-        first = page.locator(".share-list tbody tr").locator("visible=true").first
+        rows = page.evaluate(_FIELD_EXAMPLES)
+        first = page.locator(".field tbody tr").locator("visible=true").first
         opened = (_opened_by(page, first.locator("td").last.locator("a"))
                   if width == "desktop" else None)
     finally:
@@ -5567,7 +5567,7 @@ def test_an_archetypes_page_links_its_deck_example_and_a_pair_one_each(chromium,
         pair_links = head.locator(".page-name a").evaluate_all(
             "links => links.map(a => a.getAttribute('href'))")
         tags = page.evaluate(
-            "() => [...document.querySelectorAll('.share-list a[data-opens=archetype]')]"
+            "() => [...document.querySelectorAll('.field a[data-opens=archetype]')]"
             ".slice(0, 2).map(a => a.dataset.key)")
     finally:
         page.close()

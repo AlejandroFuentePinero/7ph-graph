@@ -35,7 +35,8 @@ contrast pass and the findings further down are from the two-width run of #118.
 
 | State | What it shows |
 |---|---|
-| `meta-default` | Metagame on open: the list of the most played and, under it, the metagame landscape for the latest year (the landscape was `archetypes-landscape` until #332; the list was a share chart until #334, and `meta-focus`, two archetypes focused in a second card, went with it) |
+| `meta-default` | Metagame on open: the year control over one card, "The field in" the latest year, a table of share and finish with a row for each archetype on at least 1% of the year's decks (until #441 a list of the most played over the metagame landscape, a scatter; the landscape was `archetypes-landscape` until #332; the list was a share chart until #334, and `meta-focus`, two archetypes focused in a second card, went with it) |
+| `meta-first-year` | Metagame with the first year on record picked: the same table with no change column, the first bar of each trend lit (added by #441) |
 | `archetypes-nothing-picked` | Archetypes before a pick: the picker (added by #332) |
 | `archetypes-timeline` | One archetype's page: four tiles, its share over time and its finishes over time |
 | `archetypes-head-to-head` | Two archetypes compared on both charts |
