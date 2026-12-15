@@ -232,8 +232,7 @@ def _table(cells: list, listed: list, shares, pages, examples, latest: bool) -> 
             was = history[c.tag, before].share
             change = _cell(
                 f"{float(numfmt.percent(c.share) - numfmt.percent(was)):.2f}",
-                f"{numfmt.share_change(c.share, was)}"
-                f"<span class='share-from'>from {numfmt.share(was)}</span>", "num")
+                numfmt.share_change(c.share, was), "num")
         if c.mean_norm is None:
             finish = _cell(-1, "n/a", "num quiet") + _cell(0, "", "bar wide-only")
         else:
@@ -253,26 +252,28 @@ def _table(cells: list, listed: list, shares, pages, examples, latest: bool) -> 
                     f"<span class='sub'>{app._counted(c.n, 'deck')}</span>", "num")
             + _cell(c.n, f"{c.n:,}", "num quiet wide-only")
             + change
-            + _cell(0, columns(c.tag), "num years")
+            + _cell(0, columns(c.tag), "years")
             + finish
             + _cell(c.events, f"{c.events:,}", "num wide-only")
             + _cell(0, app._deck_example(examples.get(c.tag)), "wide-only")
             + "</tr>")
 
-    ends = "".join(
-        f"<span><span class='century'>{str(y)[:2]}</span>{str(y)[2:]}</span>"
-        for y in (years[0], years[-1]))
+    # Every heading on one line. The years' bars are named for what they are, and
+    # the range's heading sits over the middle of its track, between its two ends
+    # (the owner, 2026-12-15: "share trend or something to make explicit what are
+    # we looking at", and "columns overall should be a bit cleaner").
     head = (
         "<tr>"
         + _heading("#", "num", "num quiet", first="low")
         + _heading("Archetype", "text", first="low")
-        + _heading(f"Share of {year} decks", "num", "num", sorted_now=True)
+        + _heading("Share of decks", "num", "num", sorted_now=True)
         + _heading("Decks", "num", "num quiet wide-only")
         + (_heading(f"Change from {before}", "num", "num") if before is not None else "")
-        + _heading(f"<span class='share-years'>{ends}</span>", None, "num years")
+        + _heading(f"Share trend <span class='sense'>{years[0]} to {years[-1]}</span>",
+                   None, "years")
         + _heading("Mean finish <span class='sense'>1 = first</span>", "num", "num")
-        + _heading(f"{_ends()}<span class='p404-over'>90% range</span>", None,
-                   "bar wide-only")
+        + _heading("<span class='p404-ends'><span>last</span><span>90% range</span>"
+                   "<span>first</span></span>", None, "bar wide-only")
         + _heading("Events", "num", "num wide-only")
         + _heading("Deck example", None, "wide-only")
         + "</tr>")
@@ -453,6 +454,7 @@ def _page_css() -> str:
 .p404:has(> .insight-card) {{ padding-bottom: 1.25rem; }}
 .p404 .sense {{
   font-weight: 400; letter-spacing: 0; text-transform: none; margin-left: 0.3rem;
+  color: inherit;
 }}
 .p404 .n {{ color: var(--text-mute); font-weight: 400; margin-left: 0.45rem;
   font-variant-numeric: tabular-nums; }}
@@ -497,7 +499,7 @@ def _page_css() -> str:
 .p404-sw.down {{ background: {DOWN}; }}
 
 /* a: the table. The list's own bar, change and years, then the finish. */
-.p404-table {{ --track: clamp(3rem, 9vw, 9rem); }}
+.p404-table {{ --track: clamp(3rem, 8vw, 6.5rem); }}
 .p404-table th button {{
   margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit;
   letter-spacing: inherit; text-transform: inherit; text-align: inherit;
@@ -506,16 +508,23 @@ def _page_css() -> str:
 .p404-table th button:hover {{ color: var(--text); }}
 .p404-table th[aria-sort="ascending"] button::after {{ content: " \\2191"; }}
 .p404-table th[aria-sort="descending"] button::after {{ content: " \\2193"; }}
-.p404-table .share-from {{ min-width: 4.6rem; }}
+.p404-table th {{ white-space: nowrap; }}
+.p404-table :is(th, td).years {{ text-align: left; padding-left: 1.4rem; }}
+.p404-table th.bar .p404-ends {{ align-items: baseline; }}
+.p404-table th.bar .p404-ends > span:nth-child(2) {{
+  letter-spacing: 0.06em; text-transform: uppercase; font-weight: 600;
+}}
+.p404-table :is(th, td).bar {{ padding-left: 0.75rem; padding-right: 0.75rem; }}
+.p404-table .p404-strip, .p404-table th.bar .p404-ends {{ min-width: 10rem; }}
 .p404-table th.bar {{ width: 22%; min-width: 11rem; }}
 .p404-table td.bar {{ vertical-align: middle; }}
 /* On a phone the years and the share a change started from are left out, and the
    range is written under its mean. */
 @media (max-width: 640px) {{
-  .p404-table .years, .p404-table .share-from {{ display: none; }}
+  .p404-table .years {{ display: none; }}
   .p404-table th button {{ white-space: normal; text-align: right; }}
   .p404-table th:nth-child(2) button {{ text-align: left; }}
-  .p404-table th {{ letter-spacing: 0.02em; }}
+  .p404-table th {{ letter-spacing: 0.02em; white-space: normal; }}
   .p404-table .sense {{ display: block; margin-left: 0; }}
   .p404-table a[data-opens] {{ overflow-wrap: normal; }}
 }}
