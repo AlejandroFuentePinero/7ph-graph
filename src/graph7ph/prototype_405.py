@@ -333,21 +333,26 @@ def _count_card(sides, name_a, name_b, finishes, met) -> str:
     n = len(outcomes)
     up = "a" if paired else "up"
     down = "b" if paired else "down"
-    count, counts, decided, band = 0, [], 0, []
-    for _, outcome, _ in outcomes:
+    count, counts, level, band = 0, [], 0, []
+    for k, (_, outcome, _) in enumerate(outcomes, 1):
         count += (outcome == up) - (outcome == down)
+        level += outcome == "level"
         counts.append(count)
-        # The coin's range for the events so far: |ahead| a coin would not hand out
-        # is more than z * sqrt(k) + 1, the gate beats_a_coin puts on the end count.
-        decided += 1
-        band.append(INTERVAL_Z * math.sqrt(decided) + 1)
-    top = math.ceil(max(1, *(abs(c) for c in counts), *band))
+        # The coin's range after k events, exactly the gate beats_a_coin puts on the
+        # headline's count: z * sqrt(k) + 1 either side of level, moved by the level
+        # events so far. A pair's gate reads the leader's count, so a level event
+        # widens both edges by one; an archetype alone counts only the events it beat
+        # the middle at, so a level event moves the band up by one. Agrees with the
+        # headline's hedge on all 96 archetypes and 780 pairs of the top 40.
+        h = INTERVAL_Z * math.sqrt(k) + 1
+        band.append((h + level, h + level) if paired else (h + level, h - level))
+    top = math.ceil(max(1, *(abs(c) for c in counts), *(max(b) for b in band)))
     line = " ".join(f"{x:g},{top - c:g}" for x, c in (
         (0, 0), *((at + 0.5, c) for at, c in enumerate(counts)), (n, counts[-1])))
     ground = f"{line} {n},{top} 0,{top}"
     edge = [(at + 0.5, b) for at, b in enumerate(band)] + [(n, band[-1])]
-    funnel = (" ".join(f"{x:g},{top - b:.3f}" for x, b in edge)
-              + " " + " ".join(f"{x:g},{top + b:.3f}" for x, b in reversed(edge)))
+    funnel = (" ".join(f"{x:g},{top - hi:.3f}" for x, (hi, _) in edge)
+              + " " + " ".join(f"{x:g},{top + lo:.3f}" for x, (_, lo) in reversed(edge)))
     funnel = f"0,{top} {funnel} 0,{top}"
     hues = HUES if paired else (UP, DOWN)
     halves = "".join(
