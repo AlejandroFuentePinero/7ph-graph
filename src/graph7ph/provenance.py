@@ -26,10 +26,13 @@ PACKAGE_DIR = Path(__file__).parent
 # The modules whose content ends up baked into the artifact. Deliberately not the
 # whole package: render, explore, app, baseline and fetch are read live at gate
 # time or are not part of a build at all, so digesting them would demand a
-# rebuild for changes the gate already grades correctly. The query and trends
-# layers are read live by the gate too, but the build also runs them to derive
-# the figures file it seals into the bundle (issue #264), so a change to either
-# leaves a bundle whose figures were computed by other code, and they are inputs.
+# rebuild for changes the gate already grades correctly. The trends layer is
+# read live by the app too, but the build also runs it to derive the figures
+# file it seals into the bundle (issue #264), so a change to it leaves a bundle
+# whose figures were computed by other code, and it is an input. The query layer
+# and its formatting were inputs on the same ground until the last figures
+# derived from them, the hidden gems', were removed (#437): the build no longer
+# runs either.
 #
 # Granularity is the whole file, which errs towards refusing: `db.py` holds the
 # reader the app uses as well as the writer the build uses, so editing the reader
@@ -44,9 +47,7 @@ BUILD_INPUTS = (
     "identity_rules.py",
     "ingest.py",
     "models.py",
-    "numfmt.py",
     "pilots.py",
-    "query.py",
     "repairs.py",
     "trends.py",
 )

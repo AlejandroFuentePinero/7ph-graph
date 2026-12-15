@@ -1,5 +1,8 @@
 # Hidden gems are found inside their own archetype, and the list says how much of it is luck
 
+> **Superseded by [ADR 0032](0032-hidden-gems-are-removed.md) (2026-12-15).** Hidden
+> gems were removed from the app whole. This stays as the record of what was tried.
+
 A gem is a card that is rare inside one archetype and crowds that archetype's own best
 decks by more than chance explains. Every term is measured within the archetype, and
 nothing is compared across archetypes except the probability bar, which every drawn card

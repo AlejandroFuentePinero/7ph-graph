@@ -137,8 +137,7 @@ _BATCH = 5000
 
 # The smallest field a corrected event is normalised against: 7PH's top-8 cuts
 # come out of events of at least this size, so it is the floor a corrected field
-# can never fall below (issue #140). The two events it moves across the hidden-gem
-# band are robust to the choice: 16, 19, 24, 33 and 40 all produce the same pair.
+# can never fall below (issue #140).
 MIN_CUT_FIELD = 24
 
 # The widest spread of registration dates one running of an event can hold, in

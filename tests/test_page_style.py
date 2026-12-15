@@ -8,7 +8,7 @@ each plot gained a frame. None of it is visible to a test that reads the stylesh
 as text, or to one that asks the server for the page: which rule wins is decided in
 the browser. These tests ask the running page instead.
 
-A stand-in page with the same parts (the app's own header, the seven tabs, a card holding HTML
+A stand-in page with the same parts (the app's own header, the six tabs, a card holding HTML
 blocks and a control, the app's table in a card) rather than the real explorer: what is under test is that the stylesheet
 lands on Gradio's markup, not the data. It is launched with ``launch_kwargs``, the
 settings every real launch passes, so the stylesheet and theme are the shipped ones.
@@ -28,14 +28,14 @@ from graph7ph.trends import Series, SeriesCell
 
 sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
 
-# The explorer's own tab names: what is under test at phone width is that these seven,
+# The explorer's own tab names: what is under test at phone width is that these six,
 # at the width they are actually set in, stay on the strip.
-TABS = ["Metagame", "Archetypes", "Cards", "Hidden gems", "Pilots", "Player leaderboard", "FAQ"]
+TABS = ["Metagame", "Archetypes", "Cards", "Pilots", "Player leaderboard", "FAQ"]
 PHONE = {"width": 390, "height": 844}
 
 # The app's one table, as `parts.table` builds it: a header row, a line heading a
-# group, and two rows under it. The suite's small snapshot draws neither the standings
-# nor the gems, so the table is measured here.
+# group, and two rows under it. The suite's small snapshot does not draw the
+# standings, so the table is measured here.
 TABLE = table(
     [Column("Pilot"), Column("Score", numeric=True)],
     [Group("Majors"), ["one", "0.512"], ["two", "0.498"]],
@@ -90,8 +90,8 @@ def page():
                     padding=True,
                 )
                 gr.Radio(["one", "two"], value="one", label="Pick", info="A help line.")
-            # Set as the standings are (flush under a heading) and as the gems are
-            # (inset, the table being the whole of the result).
+            # Set as the standings are (flush under a heading) and inset, the table
+            # being the whole of the result.
             with gr.Group(elem_classes="insight-card"):
                 gr.HTML(TABLE, padding=False)
             with gr.Group(elem_classes="insight-card"):
@@ -233,9 +233,9 @@ def test_an_unselected_mark_has_no_outline(page):
 
 
 def test_every_tab_stays_on_the_strip_at_phone_width(page):
-    # AC (#172): at 390px the seven tabs need about 607px against 326px of container,
-    # and Gradio's answer is to slice the ones that do not fit into a "..." menu. The
-    # design keeps all seven on one strip that scrolls sideways instead. Gradio decides
+    # AC (#172): at 390px the tabs need more than the 326px the container has (the
+    # seven of the time needed about 607px), and Gradio's answer is to slice the ones that do not fit into a "..." menu. The
+    # design keeps them all on one strip that scrolls sideways instead. Gradio decides
     # the slice by measuring a hidden copy of the strip, and how it measures changed
     # from 5 to 6 (where a button's right edge fell, then the sum of the buttons'
     # widths), so a rule written against the first passed every stylesheet check while

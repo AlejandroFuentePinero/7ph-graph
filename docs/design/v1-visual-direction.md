@@ -540,6 +540,9 @@ _Amended 2026-11-16 (#332): the Meta row is the **Metagame** tab and holds the
 landscape under the share chart, and Archetypes is one archetype's page. See "The
 field and the archetype (#332)"._
 
+_Amended 2026-12-15 (#437): the **Hidden gems** row is gone. The feature was removed
+whole (ADR 0032). See "Hidden gems removed (#437)"._
+
 _Amended 2026-12-14 (#396): the Player leaderboard row is the standings alone, and
 its lede reads "Who the leading pilots are, and how settled each rank is." See the
 note of the same date under "The leaderboard (#336)"._
@@ -617,7 +620,8 @@ carries no plot. The gems view itself is unchanged by the move (its query, arche
 entry, and the `SliceTooSmall` refusal per ADR 0012 are intact); only its placement
 changed. _Amended 2026-11-16 (#332): still seven tabs, now **Metagame (1: meta share
 and the landscape), Archetypes (1: one archetype's page)** in place of Meta and the
-landscape's Archetypes._
+landscape's Archetypes._ _Amended 2026-12-15 (#437): hidden gems has no placement, the
+feature is removed. See "Hidden gems removed (#437)"._
 
 _Decided 2026-07-29 (#172): the tab strip **scrolls sideways** on a narrow screen,
 and every one of the seven tabs renders on it. Measured at 390px the seven tabs need
@@ -2292,3 +2296,33 @@ at `d75f3ba`) and after, for a pair with a turn, one with a leader throughout, 3
 - **Contrast.** The six pairs at three widths, branch against main: none below AA on
   either. The card adds no new pair of ink on ground: its labels are the muted ink on
   the card (4.57:1) and the names the text ink (15.02:1), both already counted on main.
+
+## Hidden gems removed (#437)
+
+_Added 2026-12-15. The owner's ruling and the evidence behind it are ADR 0032. Every
+earlier section that describes the gems tab, its table or its graph describes what
+was there, and none of it is drawn now._
+
+- **The tab is gone, and nothing takes its place.** The strip is Community, Pilots,
+  Player leaderboard, Metagame, Archetypes, Cards, FAQ. No page says a card is or was
+  a gem, and the FAQ lost its four entries on gems (17 are left). The entry
+  on finishes names two charts that keep the events with only a top cut, where it
+  named three.
+- **The phone's strip opens the same.** At 390px the first three tabs are whole and
+  "Metagame" is the one cut at the edge, at the same positions as on main: the tab
+  that left sat seventh, off the screen. The strip is 650px wide, from 763px.
+- **The Community page has five doorways.** They keep the grid they had, three
+  across at 1440px and two at 390px, so the last row is one short. The page is as
+  tall as it was on a phone (2,636px), where five doorways fill the three rows six
+  did.
+- **The co-occurrence graph is the last graph.** A node it draws is a card or a
+  pair's intersection. The panel beside a graph no longer states a deck's event,
+  finish, date or list, since no graph draws a deck, and no table the app draws
+  heads its rows with a group.
+- **What it does to the page.** No page error, no sideways scroll and no dead FAQ
+  link at 1440px or 390px, and the word "gem" is nowhere in the document.
+- **Weight.** The document as transferred is 252,156 bytes, from 265,144 (12,988
+  bytes less). Uncompressed it is 1,322,462 bytes, from 1,404,378.
+- **Contrast.** No audit was rerun: the removal restyles nothing and draws nothing
+  new. It takes away a pairing the acceptance record held below AA, the gem
+  table's muted odds on a banded row at 4.23:1.

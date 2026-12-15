@@ -14,10 +14,9 @@ Phone width is a real narrow viewport (Chromium device emulation), not a resized
 window: the page reflows exactly as it does on a phone, which the screenshot tool
 in the maintainer's browser cannot do (see #118).
 
-Two states cannot be reached from the controls on the shipped corpus: nothing in
-the graph exceeds the 250-node draw limit, and the gem dropdown only offers
-archetypes whose slice can answer (ADR 0012). ``--forced`` lowers those two floors
-so the refusals draw, and the shots it writes are named ``forced-`` to say so.
+One state cannot be reached from the controls on the shipped corpus: nothing in
+the graph exceeds the 250-node draw limit. ``--forced`` lowers that limit so the
+refusal draws, and the shot it writes is named ``forced-`` to say so.
 
 Usage (from the repo root, with the artifact at ``data/graph``)::
 
@@ -212,6 +211,13 @@ def draw(page: Page, settle: int = 6000) -> None:
     drawn(page, settle)
 
 
+@dataclass
+class Shot:
+    name: str
+    caption: str
+    steps: object  # Callable[[Page], None]
+
+
 def click_a_node(page: Page) -> None:
     """Click a node inside the pyvis iframe, so the panel beside it answers.
 
@@ -220,24 +226,18 @@ def click_a_node(page: Page) -> None:
     one at that point, which is what fires the ``selectNode`` handler the panel
     listens on (a programmatic ``selectNodes`` would not).
 
-    Both locators are filtered to the *visible* iframe, and have to be. Every tab's
-    graph stays in the DOM, so once the gems tab started drawing one of its own on
-    open (#176) the first iframe on the page stopped being the one on screen: the
-    point was read off the visible graph and the click was sent to a hidden one, whose
-    canvas is 0x0, which Playwright waits out as a 30s "element is not visible" rather
-    than reporting a wrong frame.
+    Both locators are filtered to the *visible* iframe: every tab's graph stays in
+    the DOM, and a click sent to a hidden one, whose canvas is 0x0, is waited out as
+    a 30s "element is not visible" rather than reported as a wrong frame.
     """
     frame = page.frame_locator("iframe >> visible=true").first
     handle = page.locator("iframe").locator("visible=true").first
     point = handle.element_handle().content_frame().evaluate(
         """() => {
-             // A deck, so the panel shows its Moxfield link as well as its facts;
-             // failing that (a graph of cards and archetypes holds no deck), the most
-             // connected node, which is the query's own seed in the middle.
+             // The most connected node, which is the query's own seed in the middle.
              const ids = network.body.data.nodes.getIds();
              const degree = id => network.getConnectedNodes(id).length;
-             const deck = ids.find(id => String(id).startsWith("deck:"));
-             const id = deck || ids.reduce((a, b) => (degree(b) > degree(a) ? b : a));
+             const id = ids.reduce((a, b) => (degree(b) > degree(a) ? b : a));
              return network.canvasToDOM(network.getPositions([id])[id]);
            }"""
     )
@@ -246,19 +246,11 @@ def click_a_node(page: Page) -> None:
     frame.locator("#mynetwork canvas").click(position=point)
     wait(page, 800)
     # The panel beside the graph (issue #330) opens on a prompt to click a node; if
-    # no node's facts are showing, the click missed and the shot would show the
-    # un-clicked state as if it were the answer.
+    # no node's facts are showing, the click missed.
     answered = page.locator(".graph-split").locator("visible=true").first.locator(
         ".node-facts:not([hidden])")
     if not answered.count():
         raise SystemExit("the node click selected nothing: the panel is unchanged")
-
-
-@dataclass
-class Shot:
-    name: str
-    caption: str
-    steps: object  # Callable[[Page], None]
 
 
 def recipes() -> list[Shot]:
@@ -312,17 +304,6 @@ def recipes() -> list[Shot]:
         pick(page, "Second card (optional)", CARD_B)
         drawn(page)
 
-    def gems(page):
-        # Nothing to pick and nothing to draw since #184: the tab renders the whole
-        # format's gems on open, so the shot is the tab.
-        tab(page, "Hidden gems")
-        wait(page, 1500)
-
-    def gems_node_details(page):
-        # The one graph left that draws decks, since the head-to-head's went (#422).
-        gems(page)
-        click_a_node(page)
-
     def pilots_nothing_picked(page):
         tab(page, "Pilots")
 
@@ -371,8 +352,7 @@ def recipes() -> list[Shot]:
         draw(page, settle=6000)
 
     def leaderboard(page):
-        # Fixed at build time like the gems: the standings, and nothing under them
-        # since #396.
+        # Fixed at build time: the standings, and nothing under them since #396.
         tab(page, "Player leaderboard")
         wait(page, 2000)
 
@@ -390,8 +370,6 @@ def recipes() -> list[Shot]:
         Shot("cards-nothing-picked", "Cards, nothing picked yet: the examples to try", cards_nothing_picked),
         Shot("cards-overview", "Cards, a card's usage table, its broad classes and adoption trend", cards_overview),
         Shot("cards-cooccurrence", "Cards, co-occurrence of a pair", cards_cooccurrence),
-        Shot("gems-drawn", "Hidden gems, the whole format's gems, drawn on open", gems),
-        Shot("gems-node-details", "Hidden gems, a deck node clicked: its facts in the panel and its Moxfield link", gems_node_details),
         Shot("pilots-nothing-picked", "Pilots, nothing picked yet", pilots_nothing_picked),
         Shot("pilots-running", "Pilots, mid-query: progress while a pick draws", pilots_running),
         Shot("pilots-overview", "Pilots, a pilot's player card, finishes and specialisation", pilots_overview),

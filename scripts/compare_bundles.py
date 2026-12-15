@@ -11,8 +11,8 @@ which archetypes gained or lost decks, and every difference is sorted:
 - **explained**: it involves an archetype that gained or lost decks, in the year,
   event or pilot the answer is about where it is about one;
 - **allowed with a reason**: an answer about an archetype that did not move, which by
-  construction reads the ones that did (a rank, an interval pooled over the year, a
-  gem pushed off a node budget), each checked against the move that justifies it;
+  construction reads the ones that did (a rank, an interval pooled over the year),
+  each checked against the move that justifies it;
 - **regression**: anything else, pilot identity, the record's totals and the player
   leaderboard included.
 
@@ -47,22 +47,14 @@ from pathlib import Path
 
 import ladybug
 
-# How far a float may move between two builds and still be the same answer: the
-# baseline gate's own, for the same reason (aggregation order redraws the last bits
-# of a mean between builds).
-from graph7ph.baseline import TOLERANCE
 from graph7ph.build import graph_counts, reconciliation_path
 from graph7ph.curation_report import latest_snapshot, unreportable
 from graph7ph.db import artifact_path, database_path, open_database, rows
 from graph7ph.figures import figures_path
 from graph7ph.ingest import _snapshot_dirs
 from graph7ph.query import (
-    _fit_to_budget,
-    _screen_gems,
     card_catalogue,
     card_usage_subgraph,
-    gem_archetypes,
-    hidden_gems_subgraph,
     pilot_affinity_subgraph,
     pilot_catalogue,
     pilot_record,
@@ -80,6 +72,11 @@ from graph7ph.trends import (
 )
 
 EXPLAINED, ALLOWED, REGRESSION = "explained", "allowed", "regression"
+
+# How far a float may move between two builds and still be the same answer:
+# aggregation order redraws the last bits of a mean between builds. The largest such
+# difference measured on the real graph is 5.6e-17.
+TOLERANCE = 1e-9
 
 # The board filters the Cards tab offers on card usage: either board, or one.
 BOARDS = {"any": None, "Main": "Main", "Side": "Side"}
@@ -307,33 +304,6 @@ def _card_usage(db: ladybug.Database) -> dict:
     return out
 
 
-def _gems(conn) -> dict:
-    """The gem list, one entry per gem with the top-cut decks drawn under it, the
-    list's own luck count, and whether the node budget cut it short."""
-    gems = hidden_gems_subgraph(conn)
-    nodes = {node.id: node for node in gems.nodes}
-    listed: dict[str, dict] = {}
-    for node in gems.nodes:
-        if node.kind == "Card":
-            _, tag, canon = node.id.split(":", 2)
-            listed[node.id] = {
-                "key": _key(tag, canon), "name": node.label, "decks": node.decks,
-                "total": node.total_decks, "pilots": node.pilots,
-                "top_decks": node.top_decks, "luck": node.gem_luck, "drawn": {}}
-    for edge in gems.edges:
-        if edge.source.startswith("deck:"):
-            deck = nodes[edge.source]
-            listed[edge.target]["drawn"][deck.id.removeprefix("deck:")] = [
-                deck.label, deck.event, edge.label.removeprefix("CONTAINS:")]
-    found, _ = _screen_gems(conn)
-    return {
-        "gems": {entry.pop("key"): entry for entry in listed.values()},
-        "gem_list": {_key("expected_by_luck"): gems.expected_by_luck,
-                     _key("budget_binds"): len(_fit_to_budget(found)) < len(found)},
-        "gem_archetypes": {_key(tag): name for name, tag in gem_archetypes(conn)},
-    }
-
-
 def _pilots(conn) -> dict:
     """Every pilot's name, archetype affinity and record of decks."""
     out = {name: {} for name in (
@@ -413,7 +383,6 @@ def capture(artifact: Path) -> dict:
         **_archetype_sections(conn),
         **_finishes(conn),
         **_card_usage(db),
-        **_gems(conn),
         **_pilots(conn),
         "leaderboard": _leaderboard(conn),
         "figures": _flatten(json.loads(figures_path(artifact).read_text())),
@@ -430,16 +399,13 @@ class _Context:
     in both builds; which archetypes gained or lost decks, overall and within each
     year, event and pilot (``moved_by``, by scope and then by its value); each build's
     deck counts by year and archetype; the archetypes hung under each broad class of
-    each card's usage in either build; the archetypes a gem can come from in either
-    build; whether the gem budget cut either build's list; and both captures."""
+    each card's usage in either build; and both captures."""
 
     deck_archetype: tuple[dict[str, str | None], dict[str, str | None]]
     moved: frozenset[str | None]
     moved_by: dict[str, dict[object, frozenset[str | None]]]
     deck_counts: tuple[dict[int, dict[str, int]], dict[int, dict[str, int]]]
     under: dict[tuple, set[str]]
-    gem_pool: frozenset[str]
-    budget_binds: bool
     captures: tuple[dict, dict]
 
 
@@ -487,9 +453,6 @@ def _context(before: dict, after: dict) -> _Context:
         moved_by=moved_by,
         deck_counts=(deck_counts(before), deck_counts(after)),
         under=under,
-        gem_pool=frozenset(json.loads(raw)[0]
-                           for capture in captures for raw in capture["gem_archetypes"]),
-        budget_binds=any(c["gem_list"][_key("budget_binds")] for c in captures),
         captures=captures,
     )
 
@@ -554,7 +517,7 @@ def _members_decks(entries, held):
 # Every figure a family's members add up to (issue #381): the position of the
 # archetype in the section's key, and each field's expectation from the members'
 # entries (and their decks between them). Ranks, intervals, the year's spread,
-# finish bounds and gems are not sums and keep the verdicts the sections give them.
+# and finish bounds are not sums and keep the verdicts the sections give them.
 ADDS_UP = {
     "meta_share": (0, {"n": _sum("n"), "share": _sum("share")}),
     "landscape": (0, {"n": _sum("n"), "share": _sum("share"), "scored": _sum("scored"),
@@ -757,23 +720,6 @@ def _card_macro_rule(d: Difference, ctx: _Context) -> tuple[str, str]:
     return REGRESSION, "a broad class's own usage does not move with archetypes"
 
 
-def _gem_rule(d: Difference, ctx: _Context) -> tuple[str, str]:
-    tag = d.key[0]
-    if tag in ctx.moved:
-        return EXPLAINED, f"{tag} gained or lost decks"
-    if d.field is None and ctx.budget_binds:
-        return ALLOWED, "gems compete for a fixed node budget, which cut the list"
-    return REGRESSION, f"{tag} gained and lost no decks"
-
-
-def _gem_list_rule(d: Difference, ctx: _Context) -> tuple[str, str]:
-    """The luck count sums over every card screened in every archetype a gem can come
-    from, so it moves when any of them gained or lost decks."""
-    if moved := ctx.gem_pool & ctx.moved:
-        return EXPLAINED, f"screened over {_moved_names(moved)}, which moved"
-    return REGRESSION, "no archetype a gem can come from gained or lost decks"
-
-
 def _record_rule(d: Difference, ctx: _Context) -> tuple[str, str]:
     deck = d.key[1]
     old, new = (side.get(_key(deck)) for side in ctx.deck_archetype)
@@ -782,10 +728,9 @@ def _record_rule(d: Difference, ctx: _Context) -> tuple[str, str]:
     return REGRESSION, "a pilot's record changed other than a deck's archetype"
 
 
-# The figures file's archetype figures: the Golgari example is one archetype's, the
-# gem list's are its luck rule's, and the rest are counted over every archetype.
+# The figures file's archetype figures: the Golgari example is one archetype's, and
+# the rest are counted over every archetype.
 _GOLGARI = {("golgari_tagged",), ("golgari_primary",)}
-_GEM_FIGURES = {("gems_listed",), ("gems_expected_by_luck",)}
 _ARCHETYPE_FIGURES = {
     ("decks_multi_archetype",), ("archetypes_offered",), ("archetypes_coin_close",),
     ("archetype_pairs_drawn",), ("archetype_pairs_bounded",),
@@ -796,8 +741,6 @@ _ARCHETYPE_FIGURES = {
 def _figures_rule(d: Difference, ctx: _Context) -> tuple[str, str]:
     if d.key in _GOLGARI:
         return _of_archetype(0)(replace(d, key=("golgari",)), ctx)
-    if d.key in _GEM_FIGURES:
-        return _gem_list_rule(d, ctx)
     if d.key in _ARCHETYPE_FIGURES:
         return _of_any_archetype("a figure counted over every archetype")(d, ctx)
     return REGRESSION, "a figure no archetype moves"
@@ -820,9 +763,6 @@ SECTIONS = {
     "card_usage": ("Card usage by archetype", _of_archetype(2)),
     "card_usage_macros": ("Card usage by broad class", _card_macro_rule),
     "card_usage_cards": ("Card usage overall", _regression),
-    "gems": ("Hidden gems", _gem_rule),
-    "gem_list": ("Hidden gem list", _gem_list_rule),
-    "gem_archetypes": ("Archetypes a gem can come from", _of_archetype(0)),
     "pilots": ("Pilot names", _regression),
     "affinity": ("Pilot archetype affinity", _of_archetype(1, "pilot", 0)),
     "affinity_macros": ("Pilot broad-class affinity", _regression),

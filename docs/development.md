@@ -142,16 +142,13 @@ always describes the corpus it names.
 A round is not done at the build. One more thing reads the
 corpus and goes stale silently:
 
-- **The measured constants.** `scripts/gem_sweep.py` says it itself: re-run it
-  whenever the artifact grows, because the winning cell is a property of the
-  corpus and has moved before. A shipped cell that stops qualifying is a
-  maintainer decision (ADR 0020), not a silent edit. ADR 0024's sign-test
-  premise is also corpus-bound: a second partially published event that clears
-  `MIN_FIELD_COVERAGE` reopens it, so check `_tail_bounds` still names one
-  event. Both premises are held by tests that grade the live bundle
-  (`test_query.py::test_the_drawn_list_qualifies_under_the_sweeps_own_bar`,
-  `test_app.py::test_the_bounded_event_the_answers_describe_is_still_the_only_one`),
-  so `uv run pytest` after the build is their loud form.
+- **The measured constants.** ADR 0024's sign-test premise is corpus-bound: a
+  second partially published event that clears `MIN_FIELD_COVERAGE` reopens it,
+  so check `_tail_bounds` still names one event. The premise is held by a test
+  that grades the live bundle
+  (`test_app.py::test_the_bounded_event_the_answers_describe_is_still_the_only_one`),
+  so `uv run pytest` after the build is its loud form. (The hidden gem sweep was
+  the other such constant until the feature was removed, ADR 0032.)
 
 Restart any `graph7ph app` that was already running: it keeps serving the old
 data, silently. Promotion renames the live directory, so the running app's open
@@ -239,8 +236,9 @@ uv run graph7ph baseline --capture --force  # rewrite it: the data moved and the
 
 `--capture` grades against the existing baseline first. Green, it rewrites only
 the oracle's `code_digest`: the digest of the code its answers were just proven
-under, which is the build stamp's module list plus the gate module itself (the
-query layer has been inside the stamp since issue #264), and without the two
+under, which is the build stamp's module list plus the modules the gate reads
+live (the gate module itself, the query layer and its number formatting), and
+without the two
 curation files, since a ruling there is
 made in the round about the data that just arrived, listed by the build, and
 accepted on the same terms as the data move. That is a one-line diff, so the
@@ -284,26 +282,28 @@ they existed (issue #290).
 
 Both forms refuse outright on an artifact the working tree has moved past. The
 gate re-runs the queries live, but ingest, build, schema, curation and repairs
-changes live *inside* the artifact, and since issue #264 so do query and trends
-changes, because the build runs both layers to derive the figures file it seals
-into the bundle: change one, skip the rebuild, and a gate that graded anyway
-would report "no regression" about code it never ran (issue #55). Each build stamps
+changes live *inside* the artifact, and since issue #264 so do trends changes,
+because the build runs that layer to derive the figures file it seals into the
+bundle: change one, skip the rebuild, and a gate that graded anyway would report
+"no regression" about code it never ran (issue #55). A query change needs no
+rebuild since #437: the build ran the query layer only for the hidden gem
+figures, and the gate reads it live. Each build stamps
 `data/graph/provenance.json` with a digest of the sources it was built from, and
 the gate compares that against the sources standing here. Rebuild to clear it.
 
 Rows are compared under each query's own rule: order-exact where the query sorts
-before emitting, order-insensitive for the one that does not, and floats within a
-tolerance, because aggregation order changes the last bits of a mean between
-engines. A case also carries any whole-of-answer number its query sets, which
-today is the gem list's expected-by-luck count: a claim the surface prints, and
-one that can move while every drawn row holds.
+before emitting, order-insensitive for the one that does not. Every value is
+compared exactly. A float riding on a node had a tolerance until #437: the gem
+view's odds were the last such value, and the tolerance left with them (ADR
+0032). A query that puts a mean on a node again needs it back, because
+aggregation order changes the last bits of a mean between engines.
 
 A case's *parameters* are part of the oracle, so a query whose signature changes
 invalidates its cases rather than regrading them: `compare` says "spec changed"
 and a case the new signature cannot express reads as "in the baseline but not in
-the cases being run". The gem query lost its archetype parameter at #184, which
-turned its two cases into one and was recaptured as an intended change (above);
-expect the same whenever a query's spec changes shape.
+the cases being run". The gem query, since removed, lost its archetype parameter
+at #184, which turned its two cases into one and was recaptured as an intended
+change (above); expect the same whenever a query's spec changes shape.
 
 A `--force` recapture over a red gate rewrites the file wholesale (a green gate
 never rewrites the answers), in the engine's row order and with the last bits of
@@ -314,11 +314,14 @@ code change (issues #67, #165, #272).
 
 A change that only *adds a field* to some nodes needs neither form. Splice it
 instead: take a live capture, assert every existing value, node set, edge list,
-count and catalogue equal (floats within `baseline.TOLERANCE`) and that the only
+count and catalogue equal and that the only
 difference anywhere is the new key, then write that key in, in the field order
 `dataclasses.asdict` emits, so a later `--force` moves nothing. Those assertions
 are the safeguard; without them a splice is a blind edit to the oracle. What comes
 out is a diff of exactly the rows that gained the field, no reordering and no
 float churn, which is why a splice can ride in the same commit as the change that
 adds the field where a `--force` recapture cannot: the reviewer can read every
-line of it. First used for the two gem node fields at issue #176 (ADR 0019).
+line of it. First used for the two gem node fields at issue #176 (ADR 0019). A case
+removed with its query is spliced out the same way: delete its key, then run
+`baseline --capture`, which must report no difference before it records the new
+digest (the `gems` case and the `gem_archetypes` catalogue at #437).

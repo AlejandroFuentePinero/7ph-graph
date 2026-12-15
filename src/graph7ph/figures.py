@@ -8,7 +8,6 @@ from pathlib import Path
 import ladybug
 
 from graph7ph.db import rows
-from graph7ph.query import hidden_gems_subgraph
 from graph7ph.trends import (
     MAJOR_FIELD_SIZE,
     NotEnoughHistory,
@@ -81,7 +80,7 @@ def derive(conn: ladybug.Connection, reconciliation: dict, cut_floor: int) -> di
             for entry in reconciliation["ruled_pairs"] if entry["state"] == "watching"
             for pilot in entry["pilots"]
         }),
-    } | _finishes(conn) | _archetypes(conn) | _leaderboard(conn) | _gems(conn) \
+    } | _finishes(conn) | _archetypes(conn) | _leaderboard(conn) \
         | {"community": _community(conn)}
 
 
@@ -197,15 +196,6 @@ def _leaderboard(conn: ladybug.Connection) -> dict:
     except NotEnoughHistory:
         ranked = set()
     return {"leaderboard_pilots": len(ranked)}
-
-
-def _gems(conn: ladybug.Connection) -> dict:
-    """The gem certainty answer: how long the list is, and how much of it is luck."""
-    gems = hidden_gems_subgraph(conn)
-    return {
-        "gems_listed": sum(1 for node in gems.nodes if node.kind == "Card"),
-        "gems_expected_by_luck": round(float(gems.expected_by_luck or 0.0), 3),
-    }
 
 
 def _finishes(conn: ladybug.Connection) -> dict:
