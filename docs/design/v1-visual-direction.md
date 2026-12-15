@@ -2537,14 +2537,12 @@ fresh in the app's own parts. The reasoning is the note on ADR 0013's #335 amend
   flat at exactly the middle. A pair: up one where the first finished better, down
   one where the second did, flat where level. One function steps both the line and
   the headline, so the line ends at the headline's count.
-- **A fair coin's range is drawn under the line**, a light fill with a dashed edge:
-  the counts a coin lands in nine times in ten after that many events. Its edges are
-  the headline's coin gate rewritten for the line, so a line outside the band is
-  exactly a count the headline states without its hedge. Measured on the 2026-12
-  record, the two agree on all 96 archetypes the picker offers and on all 780 drawable
-  pairs among the 40 with the most events. The edges count the level events (a pair's
-  widen both ways, an archetype alone's shift the band up); a band that ignores them
-  disagrees on 1 and 10. The scale reaches the furthest of the line and the band.
+- **No range of a fair coin's is drawn.** The pick drew one under the line, a light
+  fill with a dashed edge: the counts a coin lands in nine times in ten after that
+  many events. The owner removed it the same day, from every running count ("it is
+  just not adding much here nor anywhere using it", ruled at #406's pick). The
+  headline's hedge says in words what the band drew, and the scale reaches the
+  furthest the line goes from level.
 - **The ground between the line and level** is in the palette's third hue above and
   eighth below for an archetype alone, the two the Metagame table reads above and
   below the middle in (#441), and in the first two for a pair, the hues Share over
@@ -2554,11 +2552,10 @@ fresh in the app's own parts. The reasoning is the note on ADR 0013's #335 amend
   pair. The line is one count less the other, and a pair is never stated as its gap
   alone (ruled 2026-11-17, "The finish timelines" above).
 - **The card's head** is the title "Running count" with its link to how it is
-  measured, the headline word for word as it was, then the key: the band's swatch and
-  "A fair coin's range, nine times in ten".
+  measured, and the headline word for word as it was.
 - **A bounded meeting (ADR 0024) carries a ▽ on its step**, 12px whatever the plot's
-  stretch, and the key adds "▽ Drawn at the best it could have been" only where one is
-  drawn. On the record, Grixis and Goblins carry one.
+  stretch, and a key line under the headline reads "▽ Drawn at the best it could have
+  been" only where one is drawn. On the record, Grixis and Goblins carry one.
 - **A pair placed together at fewer than two events** keeps its sentence in the card,
   under the title, with no plot.
 - **Page height**, `#archetype-page`, measured on the running app over the real
