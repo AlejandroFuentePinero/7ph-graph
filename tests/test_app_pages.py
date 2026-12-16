@@ -175,7 +175,7 @@ def test_a_ranked_pilots_box_is_their_rank_of_the_field_and_the_leaderboards_tra
     box = _leaderboard_box(_ranked(94, 29, 151, majors=19), places=169, held=(19, 4))
 
     assert box.label == "Player leaderboard"
-    # The rank as an ordinal in the display face, of how many, and the track's two
+    # The rank as an ordinal in the title role, of how many, and the track's two
     # ends. No sentence: the owner took it off ("it is too much and not needed").
     assert "<span class='tile-value'>94th</span> of 169 ranked players" in box.body
     assert _said(box.body) == "94th of 169 ranked players 1st 169th"

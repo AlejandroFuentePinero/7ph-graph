@@ -1,10 +1,7 @@
-This directory redistributes two typefaces, each under the SIL Open Font License,
-Version 1.1. The reserved font names are "Fraunces" and "Hanken Grotesk".
+This directory redistributes one typeface, Inter, under the SIL Open Font License,
+Version 1.1. Inter declares no reserved font name.
 
-Copyright 2019 The Fraunces Project Authors
-  (https://github.com/undercasetype/Fraunces)
-Copyright 2020 The Hanken Grotesk Project Authors
-  (https://github.com/marcologous/hanken-grotesk)
+Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at

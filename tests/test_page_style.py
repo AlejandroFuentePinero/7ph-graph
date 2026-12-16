@@ -143,14 +143,16 @@ def _style(page, selector: str, *properties: str) -> list[str]:
     )
 
 
-def test_the_header_name_is_set_in_the_display_face_at_the_rows_scale(page):
+def test_the_header_name_is_set_in_the_one_face_at_the_rows_scale(page):
     # The first thing the reader sees, and the first thing lost: it is the page's
     # top-level heading, so without the stylesheet's lift Gradio's own heading rule
-    # wins and it is drawn at 26px in the body face, margins and all.
-    family, size, margin = _style(page, ".brand-name", "font-family", "font-size", "margin")
+    # wins and it is drawn at 26px, margins and all. In Inter since #456, at the
+    # size and weight it had in Fraunces.
+    family, size, weight, margin = _style(
+        page, ".brand-name", "font-family", "font-size", "font-weight", "margin")
 
-    assert (size, margin) == ("20px", "0px")
-    assert family.startswith("Fraunces")
+    assert (size, weight, margin) == ("20px", "600", "0px")
+    assert family.startswith("Inter,")
 
 
 def test_a_card_is_drawn_once_as_the_surface_the_design_names(page):

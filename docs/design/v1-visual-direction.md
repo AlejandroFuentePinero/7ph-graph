@@ -158,60 +158,67 @@ the first clears AA, which is what settled the chip's ink.
 now two self-hosted faces, a display serif + a grotesque sans, the same two-face
 shape Claude's own presentation system uses (a serif statement over a grotesque
 support), so copy reads as designed rather than as a neutral system-sans delivery
-vehicle:
+vehicle.
 
-| Slot | Face | Echoes | Used for | Licence |
-|---|---|---|---|---|
-| Display | **Fraunces** (variable) | Copernicus / Tiempos | page / section / insight titles | OFL |
-| Body / UI / numeric | **Hanken Grotesk** | Styrene | ledes, body, captions, control labels, tabular figures | OFL |
+**Revised again by #456** (the pick on #425): the type is **one** self-hosted face,
+Inter, for every role, each role at the size, weight, tracking and line-height it
+had in the two faces it replaced (Fraunces for titles, Hanken Grotesk for the rest).
+Titles are told from the text under them by size and weight alone.
 
-Why open echoes and not the literal Claude faces: Styrene and Copernicus/Tiempos
-are commercially licensed (and Copernicus is proprietary to Anthropic), so they
-cannot be self-hosted and redistributed on the public Space. Fraunces and Hanken
-Grotesk are the closest OFL match to that pairing and, being warm and
-high-contrast, harmonise with the warm near-black ground (§2) already committed
-to. Numerics ride Hanken Grotesk's `tabular-nums` rather than a third face, keeping
-the system to the same two families Anthropic's does.
+| Slot | Face | Used for | Licence |
+|---|---|---|---|
+| Every role | **Inter** (variable, 100 to 900) | titles, ledes, body, captions, control labels, tabular figures | OFL |
 
-**Loading.** Self-hosted woff2, latin-subset, base64-embedded as `@font-face` data
-URIs inside the injected stylesheet: no external request, no Space static-file
+Why one face: on #425 the owner was shown the app in Inter alone, in two other
+pairings and in today's, and picked Inter ("go with inter, lock it"), the face
+anzrcdata.com sets its sheets in. It is a sans drawn for screens at small sizes,
+which is most of this app's text, and it carries tabular figures, so numerics ride
+its `tabular-nums` rather than a second face. The fallback is the system sans, so
+no role falls back to a serif. Gradio's own `--font` and `--font-mono` name the same
+stack, so the page loads one face and nothing else: Gradio's IBM Plex Sans and Mono,
+which a visit used to fetch though no text was set in them, are no longer named.
+
+**Loading.** Self-hosted woff2, latin-subset (Fontsource's
+`@fontsource-variable/inter@5.3.2`, 48,368 bytes, where the two faces it replaced
+were 69,824), base64-embedded as an `@font-face` data URI inside the injected stylesheet: no external request, no Space static-file
 config, no CSP surprise, deploys as clean as the system-sans it replaces. The
-faces are named once (a `FONTS` mapping beside `TOKENS`), so a face swap is one
+face is named once (a `FONTS` mapping beside `TOKENS`), so a face swap is one
 edit, not a sweep. `font-display: swap` and a system-sans fallback stack keep the
 first paint legible before the woff2 lands.
 
-Eight roles (sizes lift slightly for the display face's presence):
+Eight roles (sizes lifted slightly for the display serif's presence while titles
+were in one, and kept at #456):
 
 | Role | Face | Size | Weight | Tracking | Line-height | Colour |
 |---|---|---|---|---|---|---|
-| Page title | Fraunces | 34 | 600 | -0.01em | 1.1 | text |
-| Section heading | Fraunces | 22 | 600 | -0.005em | 1.2 | text |
-| Insight title | Fraunces | 20 | 600 | none | 1.25 | text |
-| Lede | Hanken Grotesk | 17 | 400 | none | 1.5 | text-dim |
-| Control label | Hanken Grotesk | 12 | 600 | 0.06em, uppercase | none | text-mute |
-| Body | Hanken Grotesk | 15 | 400 | none | 1.6 | text |
-| Caption | Hanken Grotesk | 13 | 400 | none | 1.5 | text-mute |
-| Numeric readout | Hanken Grotesk | 14 | 550 | tabular-nums | none | text |
-| Subject line | Fraunces | 18 | 600 | none | 1.3 | text-dim |
+| Page title | Inter | 34 | 600 | -0.01em | 1.1 | text |
+| Section heading | Inter | 22 | 600 | -0.005em | 1.2 | text |
+| Insight title | Inter | 20 | 600 | none | 1.25 | text |
+| Lede | Inter | 17 | 400 | none | 1.5 | text-dim |
+| Control label | Inter | 12 | 600 | 0.06em, uppercase | none | text-mute |
+| Body | Inter | 15 | 400 | none | 1.6 | text |
+| Caption | Inter | 13 | 400 | none | 1.5 | text-mute |
+| Numeric readout | Inter | 14 | 550 | tabular-nums | none | text |
+| Subject line | Inter | 18 | 600 | none | 1.3 | text-dim |
 
 _Amended 2026-11-15 (#327): the **page title** role is no longer on the page. The
 full-width title row is gone, and the page's top-level heading is the short name in
-the header, set in Fraunces 600 at 20 so it sits on the tab strip's row. No tab opens
+the header, set in Inter 600 at 20 so it sits on the tab strip's row. No tab opens
 with a **section heading** either, which reverses #113 (see §14). Nothing on the
 page uses either role now, so the stylesheet no longer carries a rule for them._
 
 _Added 2026-11-16 (#329): three roles for the pilot and card pages, defined under
-"The pages (#329)". The **page name** is Fraunces 600 at 30 (24 at 640px and under),
--0.01em, in text: the subject's name over its page. The **tile figure** is Fraunces
+"The pages (#329)". The **page name** is Inter 600 at 30 (24 at 640px and under),
+-0.01em, in text: the subject's name over its page. The **tile figure** is Inter
 600 at 26 (22), in text, proportional figures as a standalone number takes. The
-**caption** on those two tabs is Hanken Grotesk 400 at 14, line-height 1.5, in text,
+**caption** on those two tabs is Inter 400 at 14, line-height 1.5, in text,
 where the caption role above is 13 in text-mute and was drawn in the accent inside a
 card; the other tabs keep that role until their own tickets._ _Amended 2026-11-16
 (#333): inside a card that role is in the text colour on every tab, as the field-standing
 line is. The accent is a link's._
 
 The **subject line** (§14) is the one role added by #132: it states the subject once
-above the cards, in the display face at 18 (between the insight title and the lede),
+above the cards, at 600 at 18 (between the insight title and the lede),
 so it reads as the heading of the answer, not another control label.
 
 - **Reading measure** bounded to ~62ch; no paragraph runs the full width of a
@@ -244,7 +251,7 @@ so it reads as the heading of the answer, not another control label.
   _Amended 2026-12-16 (#455): the page is open, the window less a 32px gutter each
   side, and the FAQ alone keeps the column: 1,216px of content, centred, at every
   width from 1,280 up._
-- **Figures**: `font-variant-numeric: tabular-nums` (Hanken Grotesk carries tabular
+- **Figures**: `font-variant-numeric: tabular-nums` (Inter carries tabular
   figures) only where digits align in a column (axis ticks, table rows). Standalone
   large numbers (coverage stats, hero) use proportional figures, since tabular makes
   a `121` look loose at display size.
@@ -805,6 +812,13 @@ of "Metagame" shows at 390, so the test that holds the cut there asks for 10px
 where it asked for 20. At 360 and at 440 the edge falls in a gap, as it did at 360
 before. The narrowest tab, "FAQ", is 58px wide._
 
+_Amended 2026-12-16 (#456): in Inter the first three labels are set wider, and at
+16px a side the edge fell 8.9px into "Metagame" at 390 and in the gap before it at
+375. A phone's tabs take 14px a side: 7.9px of "Metagame" shows at 375, 22.9px at
+390, 44.9px at 412 and 62.9px at 430, each a little more than the faces before gave
+at 16px. Linux in Inter is not measured here; the check that holds 10px at 390 runs
+there._
+
 ---
 
 ## 12. Insight-card system (#132)
@@ -929,7 +943,7 @@ and its on-surface methodology blocks.
   subject picked on the tab, and with the table the whole of the page its title is
   where a reader, or a screenshot, learns which year the rows are. See "Metagame as one table (#441)"._
   _Amended 2026-11-16 (#329): a pilot's or a card's page
-  states its subject as the page head, the name in the display face over a descriptor
+  states its subject as the page head, the name in the title role over a descriptor
   and four tiles, where it was the one-line subject line. The pilot head-to-head
   keeps the subject line, since it names a pair. See "The pages (#329)"._
   _Amended 2026-12-14 (#411): a pilot's head is the name over its descriptor, with no
@@ -1003,8 +1017,8 @@ frontend-design brief's own instruction to prototype a signature and confirm bef
 locking, resolving to "not this one").
 
 For v1 the app carries **no separate signature mark**: its identity rests on the warm
-near-black ground, the single amber accent, and the display-serif titles (§2/§3), the
-"spend boldness in one place" restraint landing on the type and palette rather than an
+near-black ground, the single amber accent, and the titles (§2/§3; in a display serif
+until #456), the "spend boldness in one place" restraint landing on the type and palette rather than an
 applied emblem. A distinct signature remains open for a later pass if one is wanted.
 
 ## Chrome cleanup (#115, referenced here)
@@ -1147,7 +1161,7 @@ the app's query glue. Two earlier sections carry dated notes pointing here: the 
 head's caption (§12) and "subject once" (§14).
 
 - **A page opens with its numbers.** A drawn pilot or card page starts with the
-  subject's name in the display face (30px, 24px at 640px and under), a one-line
+  subject's name in the title role (30px, 24px at 640px and under), a one-line
   descriptor, and four tiles. It was graphs first: a leading pilot's one headline
   sentence sat 2,641px down, and nothing on the page was a table. _Amended
   2026-12-14 (#411): a pilot's page has no tiles and opens with the Finishes card
@@ -1155,7 +1169,7 @@ head's caption (§12) and "subject once" (§14).
   a pilot's page opens with its numbers again, as a player card. See "A pilot's
   player card (#412)"._
 - **Tile.** A small card: what the figure is in the control-label role, the figure in
-  the display face at 26px, a quiet note under it. Four across, two across at 640px
+  the title role at 26px, a quiet note under it. Four across, two across at 640px
   and under. _Added 2026-11-16, after the maintainer's look:_ the tiles stand 24px
   clear of the first card, a step more than the 20px between two cards. They sat 1px
   over it, because the space was a margin that fell outside the block Gradio sets the
@@ -1267,7 +1281,7 @@ head's caption (§12) and "subject once" (§14).
   right-aligned in tabular figures. A column that qualifies the one beside it is set
   back. A group of rows is headed by a line of its own, with any figures of its own
   under the columns they belong to. _Changed 2026-11-16, after the maintainer's
-  look:_ that line's name is in the display face at 16px, where it was the row's own
+  look:_ that line's name is in the title role at 16px, where it was the row's own
   face in bold and read as one more row. Text breaks wherever it must
   and a number never does, so a table is never wider than its card: at 390px the
   standings were 306px in a 284px card and the gems table ran 125 to 157px past its
@@ -1397,7 +1411,8 @@ The prototype is kept as the tag `archive/prototype-330-graph-side-panel`.
   face, so its labels were drawn in Arial. It now asks the app for Hanken Grotesk,
   one 35 KB download cached for a year, and does not fit the graph until the face is
   in: a label's box is measured at the fit, and a face arriving later leaves the
-  graph fitted to another face's letters.
+  graph fitted to another face's letters. _(#436 took the graph out, and #456 the
+  face: the app is set in Inter alone.)_
 - **What it costs.** The page as transferred is 236.4 KB, from 233.6 KB. The chart
   library is unchanged. Every node's facts ride with its graph, so a draw is heavier
   on the stream, which is not compressed: a 100-node pilot neighbourhood is 133 KB
@@ -2192,7 +2207,7 @@ note of it.
   arithmetic. The FAQ entry that explained it is replaced by one on the page as it
   is now (`faq-pilot-page`), which "How this is measured" on the Finishes card opens.
 - **The leaderboard's box leads, for every pilot.** Ranked: the rank as an ordinal in
-  the display face, "of 169 ranked players", and the standings' own track from "1st"
+  the title role, "of 169 ranked players", and the standings' own track from "1st"
   to "169th" with the range as a bar and the rank as a tick. No sentence is under it
   (the owner's word of 2026-12-13); the range in numbers and the major events it was
   read off are the track's accessible name and hover text (ADR 0017). Not ranked:

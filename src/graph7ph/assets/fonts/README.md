@@ -1,25 +1,18 @@
-# Self-hosted fonts (v1 visual direction §3, #132)
+# Self-hosted font (v1 visual direction §3, #132, #456)
 
-Two latin-subset woff2 faces, base64-embedded into the injected stylesheet by
+One latin-subset woff2 face, base64-embedded into the injected stylesheet by
 `theme.build_css()` so the Space serves no external font request:
 
 | File | Family | Weights | Source |
 |---|---|---|---|
-| `fraunces-600.woff2` | Fraunces (display serif) | 600, opsz 9–144 variable | Google Fonts |
-| `hanken.woff2` | Hanken Grotesk (body sans) | 400–700 variable | Google Fonts |
+| `inter.woff2` | Inter | 100–900 variable | Fontsource, npm `@fontsource-variable/inter@5.3.2` |
 
-Both are licensed under the SIL Open Font License 1.1, which permits
-self-hosting and redistribution; the license text and copyright notices are in
-`OFL.txt` beside the fonts (the OFL requires each redistributed copy to carry
-them). They echo the Claude presentation pairing (Copernicus/Tiempos + Styrene),
-whose actual faces are commercially licensed and cannot be self-hosted here.
+It is licensed under the SIL Open Font License 1.1, which permits self-hosting
+and redistribution; the license text and copyright notice are in `OFL.txt`
+beside the font (the OFL requires each redistributed copy to carry them). It
+replaced Fraunces and Hanken Grotesk on #456, the pick on #425.
 
-Regenerate (latin subset only) from Google Fonts:
+Regenerate from the package's latin subset (48,368 bytes at 5.3.2):
 
-    curl -A "<modern browser UA>" \
-      "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&display=swap"
-    curl -A "<modern browser UA>" \
-      "https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap"
-
-then download the `/* latin */` block's woff2 for each (Hanken serves one
-variable file across all weights).
+    curl -L -o inter.woff2 \
+      "https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5.3.2/files/inter-latin-wght-normal.woff2"
