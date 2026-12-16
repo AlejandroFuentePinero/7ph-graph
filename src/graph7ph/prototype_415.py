@@ -49,19 +49,24 @@ def css() -> str:
 
 /* B: the page is open, and the column is put back as padding on the page's grid, so
    everything sits in it as today; each result card then takes the padding back with
-   negative margins. Inside the padding box, so no ancestor's overflow clips it. */
-{b} .gradio-container .app {{ max-width: none; }}
-{b} .column:has(> .masthead) {{
-  padding-left: max(0px, calc((100% - {FAQ_PX}px) / 2));
-  padding-right: max(0px, calc((100% - {FAQ_PX}px) / 2));
+   negative margins. Inside the padding box, so no ancestor's overflow clips it.
+   Only where the column bit (a window over 1,280px): below it nothing changes. */
+{b} {{
+  @media (min-width: {FAQ_PX + 2 * GUTTER_PX + 1}px) {{
+    .gradio-container .app {{ max-width: none; }}
+    .column:has(> .masthead) {{
+      padding-left: max(0px, calc((100% - {FAQ_PX}px) / 2));
+      padding-right: max(0px, calc((100% - {FAQ_PX}px) / 2));
+    }}
+    .tabitem:not(:has(.faq-card)) {_OUTER} {{
+      margin-left: calc((100vw - var(--p415-sb, 0px) - {2 * GUTTER_PX + FAQ_PX}px) / -2);
+      margin-right: calc((100vw - var(--p415-sb, 0px) - {2 * GUTTER_PX + FAQ_PX}px) / -2);
+      max-width: none; width: auto;
+    }}
+    /* Gradio's groups clip what overflows them, the card's margins included. */
+    .tabitem :has({_OUTER}) {{ overflow: visible; }}
+  }}
 }}
-{b} .tabitem:not(:has(.faq-card)) {_OUTER} {{
-  margin-left: min(0px, calc((100vw - var(--p415-sb, 0px) - {2 * GUTTER_PX + FAQ_PX}px) / -2));
-  margin-right: min(0px, calc((100vw - var(--p415-sb, 0px) - {2 * GUTTER_PX + FAQ_PX}px) / -2));
-  max-width: none; width: auto;
-}}
-/* Gradio's groups clip what overflows them, the card's margins included. */
-{b} .tabitem :has({_OUTER}) {{ overflow: visible; }}
 
 /* C: two result cards to a row once each can keep today's 1,216px, tops aligned.
    Narrower than that a card's inside (laid out by the window's width, not the
