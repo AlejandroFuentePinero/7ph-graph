@@ -142,13 +142,13 @@ def _years_card(record: dict) -> str:
     most = max(row["pilots"] for row in record["pilots_by_year"])
 
     def segment(row: dict, first: int, pilots: int) -> str:
-        # The number is set in whichever of the page's two inks reads better on its hue.
-        ink = max(("text", "bg"),
-                  key=lambda ink: theme.contrast_ratio(theme.TOKENS[ink], hues[first]))
+        # The number is set in whichever of the palette's two inks reads better on
+        # its hue (``theme.ink_on``).
+        ink = theme.ink_on(hues[first])
         share = f"{numfmt.share(pilots / row['pilots'])} of {row['year']}"
         return (
             f"<div class='cm-seg' tabindex='0' role='img' "
-            f"style='--k:{hues[first]};color:var(--{ink});flex:{pilots} 0 0' "
+            f"style='--k:{hues[first]};color:{ink};flex:{pilots} 0 0' "
             f"aria-label='{pilots:,} pilots, first played in {first}, {share}' "
             f"data-tip='{pilots:,} pilots' "
             f"data-tip-more='first played in {first} · {share}'>"

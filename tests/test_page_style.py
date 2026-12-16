@@ -125,7 +125,7 @@ def page():
                 engine = play.chromium.launch()
             except Exception as missing:  # noqa: BLE001 - any launch failure is the same skip
                 pytest.skip(f"no Chromium to measure the page on: {missing}")
-            tab = engine.new_page(viewport={"width": 1440, "height": 900})
+            tab = engine.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark")
             tab.goto(url, wait_until="networkidle")
             tab.wait_for_selector(".insight-card .flush")
             yield tab
@@ -257,7 +257,7 @@ def test_every_tab_stays_on_the_strip_at_phone_width(page):
     # from 5 to 6 (where a button's right edge fell, then the sum of the buttons'
     # widths), so a rule written against the first passed every stylesheet check while
     # five tabs went behind the menu. Only the running page shows which tabs are drawn.
-    phone = page.context.browser.new_page(viewport=PHONE)
+    phone = page.context.browser.new_page(viewport=PHONE, color_scheme="dark")
     try:
         phone.goto(page.url, wait_until="networkidle")
         phone.wait_for_selector("[role=tablist] [role=tab]")
@@ -287,7 +287,7 @@ def test_metagames_table_fits_a_phone(page):
     # name that wraps, a share and a change at full length, and a mean with its
     # mark. Five columns are left: the decks go under the share and the range, in
     # words, under the mean, and a name wraps between its words, never inside one.
-    phone = page.context.browser.new_page(viewport=PHONE)
+    phone = page.context.browser.new_page(viewport=PHONE, color_scheme="dark")
     try:
         phone.goto(page.url, wait_until="networkidle")
         phone.wait_for_selector(".field tbody tr")

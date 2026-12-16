@@ -1,15 +1,21 @@
-"""The v1 dark theme: the design tokens, the type system, and the CSS that commits
-every surface to them.
+"""The v1 theme: the design tokens of its two palettes, the type system, and the CSS
+that commits every surface to them.
 
 The single source of truth is ``docs/design/v1-visual-direction.md`` (§2 tokens, §3
 type system, §12 insight cards, §13 control panel, §15 signature). This module is that
 document as data: the tokens defined once, the two self-hosted faces, the eight type
 roles, the card / panel surfaces, and a ``build_css`` that serialises them into the
 ``:root`` custom properties and role styles the app injects at the ``gr.Blocks`` level.
-``dark_theme`` binds Gradio's own chrome to the same tokens and ``serve`` tells the
-page to draw dark whatever the browser prefers, so the app reads as one coherent dark
-build. ``contrast_ratio`` lets the tests hold every text role to WCAG AA on the ground,
-so a token edited to an illegible value fails a test rather than a reader.
+``dark_theme`` binds Gradio's own chrome to the same tokens, so the app reads as one
+coherent build in either palette.
+
+Two palettes (issue #451): the dark one, and Paper, a light one, each a value for the
+same roles. A first visit gets the one the reader's system asks for, and the switch at
+the end of the header picks the other and is remembered in the reader's browser
+(``theme_head``). Every colour the server writes is a variable, so a page drawn before
+the server can know the reader's palette follows it. ``contrast_ratio`` lets the tests
+hold every text role to WCAG AA on each palette's grounds, so a token edited to an
+illegible value fails a test rather than a reader.
 """
 
 import base64
@@ -34,6 +40,34 @@ TOKENS: dict[str, str] = {
     "accent": "#e26a2c",  # primary action, active state
     "accent-bright": "#f4823f",  # on-surface emphasis, links, raised chart line
 }
+
+# Paper (issue #451, the pick on #410): the same roles for a light page, a warm paper
+# ground with near-white cards raised on it and the house clay as the accent. The inks
+# were solved, not picked: the muted ink holds 4.6 on all three grounds (4.65 on the
+# well, where the dark one's 4.23 is why that pairing is banned in the dark palette),
+# and the bright accent holds 4.6 on every accent tint the stylesheet lays over a card
+# or a well.
+PAPER: dict[str, str] = {
+    "bg": "#f5f2ea",
+    "surface": "#fdfcf9",
+    "surface-2": "#f0ece2",
+    "border": "#dcd6c9",
+    "text": "#1e1a14",
+    "text-dim": "#534d45",
+    "text-mute": "#6f6860",
+    "accent": "#ac4d25",
+    "accent-bright": "#95390a",
+}
+
+# The two palettes by the name the page carries (``data-theme``).
+PALETTES: dict[str, dict[str, str]] = {"dark": TOKENS, "light": PAPER}
+
+# The one ink that is no token: a name on a deep fill is set in white in either palette.
+WHITE = "#ffffff"
+
+# A menu's shadow. The dark one is 45% black; on a light page that is a smudge, so
+# Paper's is a faint warm brown.
+SHADOWS: dict[str, str] = {"dark": "rgba(0, 0, 0, 0.45)", "light": "rgba(40, 30, 20, 0.16)"}
 
 # §3 (revised by #132). Two self-hosted faces echoing Claude's presentation pairing:
 # a display serif for titles, a grotesque sans for everything else. Named once (a face
@@ -123,10 +157,73 @@ def contrast_ratio(fg: str, bg: str) -> float:
     return (hi + 0.05) / (lo + 0.05)
 
 
+def _inks(name: str) -> tuple[tuple[str, str], tuple[str, str]]:
+    """The two pairs of inks a figure set on a fill is chosen between, in the palette
+    ``name``: for a name on a hue or the grey (issue #419), and for a number on a step
+    of the first-played ramp (#346). In the dark palette they are the dark ground or
+    white, and the ink or the dark ground. On Paper the ground is light, so it is no
+    longer the dark one of either pair: both are the ink or white (#451)."""
+    if name == "dark":
+        return (TOKENS["bg"], WHITE), (TOKENS["text"], TOKENS["bg"])
+    tokens = PALETTES[name]
+    return (tokens["text"], WHITE), (tokens["text"], WHITE)
+
+
+def variables(name: str) -> dict[str, str]:
+    """Every variable the stylesheet defines, as its value in the palette ``name``:
+    the tokens, each colour ``palette`` hands out, the ink on each of those a figure
+    is set on, and the shadow. The property name without its ``--``, to the colour."""
+    tokens = PALETTES[name]
+    on_hue, on_step = _inks(name)
+    found = dict(tokens) | palette.values(name)
+
+    def better(fill: str, inks: tuple[str, str]) -> str:
+        return max(inks, key=lambda ink: contrast_ratio(ink, fill))
+
+    for fill in [*(f"hue-{n}" for n in range(1, palette.MAX_SLOTS + 1)), "text-mute"]:
+        found[f"ink-on-{fill}"] = better(found[fill], on_hue)
+    for fill in [key for key in found if key.startswith("first-played-")]:
+        found[f"ink-on-{fill}"] = better(found[fill], on_step)
+    found["shadow"] = SHADOWS[name]
+    return found
+
+
+@lru_cache(maxsize=1)
+def _inked() -> frozenset[str]:
+    """The names of the ink variables, the same in either palette."""
+    return frozenset(key for key in variables("dark") if key.startswith("ink-on-"))
+
+
 def ink_on(fill: str) -> str:
-    """The ink a name set on ``fill`` reads better in: the page's dark ground or
-    white (issue #419, a segment of the Specialisation strip)."""
-    return max((TOKENS["bg"], "#ffffff"), key=lambda ink: contrast_ratio(ink, fill))
+    """The ink a name set on ``fill`` reads better in, as the variable each palette
+    gives its own value (``_inks``). ``fill`` is a variable this module or ``palette``
+    hands out: a hue, the grey, or a step of the first-played ramp."""
+    ink = f"ink-on-{fill.removeprefix('var(--').removesuffix(')')}"
+    if not fill.startswith("var(--") or ink not in _inked():
+        raise ValueError(f"no ink is defined for a name on {fill}")
+    return f"var(--{ink})"
+
+
+def _themed(values: dict[str, dict[str, str]], root: str = ":root") -> str:
+    """The rules that give each palette's ``values`` to the page: the dark palette on
+    ``root``, Paper where the reader pressed the switch for it (``data-theme``), and
+    Paper where nothing was pressed and the reader's system asks for light.
+
+    The light rules outrank a plain ``:root`` and a ``:root:root``, so neither the
+    dark rule here nor the one the page is served with can win over them. The media
+    query is nested in its rule: Gradio rewrites a top-level ``@media`` in the app's
+    stylesheet with its own container in front, which no root sits inside.
+    """
+    def body(name: str, indent: str) -> str:
+        return "\n".join(f"{indent}--{key}: {value};" for key, value in values[name].items())
+
+    return (
+        f"{root} {{\n{body('dark', '  ')}\n}}\n"
+        f':root:root[data-theme="light"] {{\n{body("light", "  ")}\n}}\n'
+        ':root:root:not([data-theme="dark"]) {\n'
+        "  @media (prefers-color-scheme: light) {\n"
+        f"{body('light', '    ')}\n  }}\n}}"
+    )
 
 
 # The highlighted figure in a caption (`.caption .figure`), taken from the shared
@@ -153,24 +250,22 @@ def _faq_tag_tints() -> str:
     for name, hue in FAQ_TAGS.items():
         fill, edge = (
             ("var(--surface-2)", "var(--border)") if hue is None
-            else (_rgba(hue, 0.18), _rgba(hue, 0.55))
+            else (_translucent(hue, 0.18), _translucent(hue, 0.55))
         )
         rules.append(f".faq-tag-{name.lower()} {{ background: {fill}; border-color: {edge}; }}")
     return "\n".join(rules)
 
 
-def _rgba(hex_colour: str, alpha: float) -> str:
-    """A hex colour as an ``rgba()`` string at the given alpha."""
-    r, g, b = (int(hex_colour[i:i + 2], 16) for i in (1, 3, 5))
-    return f"rgba({r}, {g}, {b}, {alpha})"
+def _translucent(colour: str, alpha: float) -> str:
+    """A colour variable at the given alpha, mixed in the browser so that it follows
+    the palette (#451). It was an ``rgba()`` of a hex until then."""
+    return f"color-mix(in srgb, {colour} {alpha * 100:g}%, transparent)"
 
 
-def _tint(hex_colour: str, alpha: float, ground: str) -> str:
-    """``hex_colour`` at ``alpha`` over ``ground``, as the one solid colour that
+def _tint(colour: str, alpha: float, ground: str) -> str:
+    """``colour`` at ``alpha`` over ``ground``, as the one solid colour that
     draws: for a tinted cell that must hide what passes under it."""
-    over, under = ([int(colour[i:i + 2], 16) for i in (1, 3, 5)]
-                   for colour in (hex_colour, ground))
-    return "#" + "".join(f"{round(g + (c - g) * alpha):02x}" for c, g in zip(over, under))
+    return f"color-mix(in srgb, {colour} {alpha * 100:g}%, {ground})"
 
 
 def build_css() -> str:
@@ -184,11 +279,20 @@ def build_css() -> str:
     prose to ``MEASURE_CH``. A quiet quality floor (reduced motion, visible focus) rides
     at the end, and the default-Gradio footer is retired (#115).
     """
-    root = "\n".join(f"  --{name}: {hex_};" for name, hex_ in TOKENS.items())
+    palettes = _themed({name: variables(name) for name in PALETTES})
     return f"""{_font_faces()}
 
-:root {{
-{root}
+{palettes}
+
+/* The switch's icon (#451): the moon while the page is light, on the same two
+   conditions as the light palette's values above. */
+:root:root:root[data-theme="light"] .theme-switch .sun {{ display: none; }}
+:root:root:root[data-theme="light"] .theme-switch .moon {{ display: block; }}
+:root:root:root:not([data-theme="dark"]) {{
+  @media (prefers-color-scheme: light) {{
+    .theme-switch .sun {{ display: none; }}
+    .theme-switch .moon {{ display: block; }}
+  }}
 }}
 
 /* Everything below is nested in this one block, which adds three pseudo-classes of
@@ -198,8 +302,8 @@ def build_css() -> str:
    and loses the design: the title falls to Gradio's 26px, a card to Gradio's group
    surface and radius, a plot gains Gradio's block border (issue #307). Lifted once
    here rather than with `!important` on each declaration, so a rule added later is
-   lifted with the rest and none can be forgotten. The tokens stay outside, on a plain
-   `:root`, and so do the `@font-face` rules, which cannot be nested. */
+   lifted with the rest and none can be forgotten. The palettes stay outside, on the
+   root, and so do the `@font-face` rules, which cannot be nested. */
 :root:root:root {{
 
 .gradio-container {{ font-family: {FONT_STACK}; }}
@@ -246,7 +350,26 @@ def build_css() -> str:
 }}
 .freshness {{
   grid-area: 1 / 3; font-size: 13px; line-height: 1.5; color: var(--text-mute);
-  white-space: nowrap;
+  white-space: nowrap; display: flex; align-items: center; gap: 0.75rem;
+}}
+/* The switch between the palettes ends the row (#451): round, the height of a
+   finger's least target less a margin, in the set-back ink until a pointer finds it.
+   Gradio gives a button in an HTML block margins of its own, which `all` clears. */
+.theme-switch {{
+  all: unset; box-sizing: border-box; flex: none; cursor: pointer;
+  width: 36px; height: 36px; border-radius: 999px; border: 1px solid var(--border);
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--text-dim);
+}}
+.theme-switch:hover {{ color: var(--accent-bright); border-color: var(--accent); }}
+.theme-switch:focus-visible {{ outline: 2px solid var(--accent-bright); outline-offset: 2px; }}
+.theme-switch svg {{ width: 18px; height: 18px; }}
+.theme-switch .moon {{ display: none; }}
+/* On a phone the name, the freshness line and the switch do not fit one row
+   (measured at 390px on #410: the line ran 24px under the name), so the line takes
+   two, beside the switch. */
+@media (max-width: 480px) {{
+  .freshness span {{ white-space: normal; text-align: right; line-height: 1.3; }}
 }}
 /* Below the width where the tabs fit beside the rest, the strip takes a row of its
    own under the name and the freshness, and scrolls sideways there (#172, below). */
@@ -365,7 +488,7 @@ def build_css() -> str:
   right: calc(max(0px, 50vw - {COLUMN_PX // 2}px) + 32px);
   align-items: center; height: {TAB_PX}px; padding: 0 1.1rem;
   background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 8px 24px var(--shadow);
   font-size: 13px; font-weight: 600;
 }}
 .faq-index a.faq-up.shown {{ display: inline-flex; }}
@@ -692,11 +815,11 @@ a[data-opens]:hover {{ text-decoration: underline; }}
    one measured 3.76:1. The headings over the two bodies keep their place as the
    table scrolls sideways. */
 .standings tr.found, .standings tr.lit {{
-  --ground: {_tint(TOKENS["accent"], 0.15, TOKENS["surface"])};
+  --ground: {_tint("var(--accent)", 0.15, "var(--surface)")};
 }}
 .standings tr.found > td, .standings tr.lit > td {{ background: var(--ground); }}
 .standings tr.found > td:first-child, .standings tr.lit > td:first-child {{
-  box-shadow: inset 3px 0 0 {TOKENS["accent"]}; padding-left: 0.5rem;
+  box-shadow: inset 3px 0 0 var(--accent); padding-left: 0.5rem;
 }}
 .standings tr.found td.quiet, .standings tr.lit td.quiet,
 .standings tr.found .times, .standings tr.lit .times {{ color: var(--text-dim); }}
@@ -1477,7 +1600,7 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   background: var(--surface); color: var(--text-dim); font-size: 14px;
 }}
 .control-panel .checkbox-container:has(input:checked) {{
-  background: {_rgba(TOKENS["accent"], 0.14)}; border-color: {_rgba(TOKENS["accent"], 0.55)};
+  background: {_translucent("var(--accent)", 0.14)}; border-color: {_translucent("var(--accent)", 0.55)};
   color: var(--accent-bright);
 }}
 .control-panel .checkbox-container .label-text {{ color: inherit; font-size: inherit; margin: 0; }}
@@ -1539,7 +1662,7 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
 }}
 .gradio-container .row.examples .example-chip:hover {{
-  background: {_rgba(TOKENS["accent"], 0.08)}; border-color: {_rgba(TOKENS["accent"], 0.55)};
+  background: {_translucent("var(--accent)", 0.08)}; border-color: {_translucent("var(--accent)", 0.55)};
   color: var(--accent-bright);
 }}
 
@@ -1587,8 +1710,8 @@ a[data-opens]:hover {{ text-decoration: underline; }}
      is visible as a control rather than as a glyph floating beside the field. The
      resting state is the hover state at lower strength, so hovering brightens what is
      already there instead of introducing a box that was not there a moment ago. */
-  background: {_rgba(TOKENS["accent"], 0.10)}; box-shadow: none;
-  border: 1px solid {_rgba(TOKENS["accent"], 0.30)}; border-radius: 8px;
+  background: {_translucent("var(--accent)", 0.10)}; box-shadow: none;
+  border: 1px solid {_translucent("var(--accent)", 0.30)}; border-radius: 8px;
   color: var(--accent); font-weight: 400; line-height: 1;
   transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
   /* The label ("Clear") is the button's accessible name and must stay in the DOM;
@@ -1600,7 +1723,7 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   content: "\\00d7"; font-size: 20px; line-height: 1;
 }}
 .gradio-container .row.clearable .clear-btn:hover {{
-  background: {_rgba(TOKENS["accent"], 0.22)}; border-color: var(--accent);
+  background: {_translucent("var(--accent)", 0.22)}; border-color: var(--accent);
   color: var(--accent-bright); transform: none;
 }}
 
@@ -1750,9 +1873,10 @@ footer {{ display: none !important; }}
   font-variant-numeric: tabular-nums;
 }}
 .cm-plot text.cm-ink {{ fill: var(--text); font-weight: 600; font-size: 13px; }}
-/* A dot's own number, on the dot. White and not the main ink, which is 4.25 to 1
-   on the event green at a size that needs 4.5: white is 4.95. */
-.cm-plot text.cm-on {{ fill: #fff; font-weight: 600; font-size: 11px; pointer-events: none; }}
+/* A dot's own number, on the dot, in whichever ink reads better on the event green
+   (`ink_on`). In the dark palette that is white and not the main ink, which is 4.25
+   to 1 on the green at a size that needs 4.5: white is 4.95. */
+.cm-plot text.cm-on {{ fill: {ink_on(palette.KIND_COLOURS['Event'])}; font-weight: 600; font-size: 11px; pointer-events: none; }}
 .cm-grid {{ stroke: var(--border); stroke-width: 1; }}
 /* A dot: solid where the event is a major, a ring where it is not, and edged in
    the main ink while it is the one speaking. */
@@ -1833,7 +1957,7 @@ footer {{ display: none !important; }}
   position: fixed; z-index: 20; display: none; pointer-events: none; max-width: 240px;
   white-space: pre-line;
   padding: 8px 11px; border-radius: 8px; background: var(--surface-2);
-  border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  border: 1px solid var(--border); box-shadow: 0 8px 24px var(--shadow);
   font-size: 13px; line-height: 1.4; color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }}
@@ -1867,13 +1991,14 @@ footer {{ display: none !important; }}
 
 
 def dark_theme():
-    """A Gradio theme that binds the chrome to the tokens, in both light and dark
-    mode, so the app renders the dark palette regardless of the browser preference.
+    """A Gradio theme that binds the chrome to the tokens, in both of Gradio's modes.
 
     Every colour var points at a ``--token`` (defined by :func:`build_css`), so the
-    tokens stay the single source; the light variants are set to the same dark tokens
-    so no rule of either mode can paint a light surface, and ``serve`` asks the page for
-    Gradio's own dark component rules on top.
+    tokens stay the single source and the palette on the page is the one painted;
+    Gradio's light and dark variants are set to the same tokens, so its mode decides
+    only which of its own component rules apply, and the head's script holds that to
+    the palette (``theme_head``, issue #451). The name is the one it had when the app
+    was dark only.
     """
     import gradio as gr
 
@@ -1937,14 +2062,14 @@ def dark_theme():
         # out).
         checkbox_label_background_fill="var(--surface)",
         checkbox_label_background_fill_dark="var(--surface)",
-        checkbox_label_background_fill_hover=_rgba(TOKENS["accent"], 0.08),
-        checkbox_label_background_fill_hover_dark=_rgba(TOKENS["accent"], 0.08),
-        checkbox_label_background_fill_selected=_rgba(TOKENS["accent"], 0.14),
-        checkbox_label_background_fill_selected_dark=_rgba(TOKENS["accent"], 0.14),
+        checkbox_label_background_fill_hover=_translucent("var(--accent)", 0.08),
+        checkbox_label_background_fill_hover_dark=_translucent("var(--accent)", 0.08),
+        checkbox_label_background_fill_selected=_translucent("var(--accent)", 0.14),
+        checkbox_label_background_fill_selected_dark=_translucent("var(--accent)", 0.14),
         checkbox_label_border_width="1px", checkbox_label_border_width_dark="1px",
         checkbox_label_border_color="var(--border)", checkbox_label_border_color_dark="var(--border)",
-        checkbox_label_border_color_selected=_rgba(TOKENS["accent"], 0.55),
-        checkbox_label_border_color_selected_dark=_rgba(TOKENS["accent"], 0.55),
+        checkbox_label_border_color_selected=_translucent("var(--accent)", 0.55),
+        checkbox_label_border_color_selected_dark=_translucent("var(--accent)", 0.55),
         checkbox_label_text_color="var(--text-dim)", checkbox_label_text_color_dark="var(--text-dim)",
         checkbox_label_text_color_selected="var(--accent-bright)",
         checkbox_label_text_color_selected_dark="var(--accent-bright)",
@@ -1991,6 +2116,24 @@ _APP_URL = "https://www.7phgraph.com"
 # one in the header are the same words.
 TAB_TITLE = "7PH Graph"
 
+# The switch between the two palettes at the end of the header (issue #451): the
+# portfolio's sun and moon. Both are drawn and the stylesheet shows one, the sun while
+# the page is dark and the moon while it is light, so the markup is the same in either
+# palette and the server need not know which the reader has. The head's script
+# answers the press (``theme_head``).
+_ICON = ("<svg class='{}' viewBox='0 0 24 24' fill='none' stroke='currentColor' "
+         "stroke-width='2' stroke-linecap='round' stroke-linejoin='round' "
+         "aria-hidden='true'>{}</svg>")
+SWITCH_HTML = (
+    "<button type='button' class='theme-switch' "
+    "aria-label='Switch between the light and dark theme'>"
+    + _ICON.format("sun", "<circle cx='12' cy='12' r='4'/><path d='M12 2v2M12 20v2"
+                   "M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4"
+                   "M17.7 6.3l1.4-1.4'/>")
+    + _ICON.format("moon", "<path d='M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z'/>")
+    + "</button>"
+)
+
 # The graph mark: three nodes joined in a triad, which is the least a node-link diagram
 # can be and still read as one, so the favicon says what the app is. It replaces the
 # 7-pip mark, which §15 had already dropped from the page for reading as an ambiguous
@@ -2000,9 +2143,12 @@ TAB_TITLE = "7PH Graph"
 _NODES = [(16, 7.5), (23.5, 21), (8.5, 21)]
 
 
-def mark_svg() -> str:
-    """The graph mark as SVG source: the favicon, and the mark in the page's header."""
-    accent = TOKENS["accent-bright"]
+def mark_svg(accent: str = TOKENS["accent-bright"], ground: str = TOKENS["bg"]) -> str:
+    """The graph mark as SVG source: the favicon, and the mark in the page's header.
+
+    The favicon is the dark palette's, in hexes, since an icon file reads no
+    stylesheet. The header's is drawn from the variables (issue #451), so it follows
+    the palette on the page."""
     # Edges first, so the nodes cap their ends rather than the strokes crossing them.
     edges = "".join(
         f"<line x1='{x1}' y1='{y1}' x2='{x2}' y2='{y2}' stroke='{accent}' "
@@ -2014,7 +2160,7 @@ def mark_svg() -> str:
     )
     return (
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'>"
-        f"<rect width='32' height='32' rx='7' fill='{TOKENS['bg']}'/>"
+        f"<rect width='32' height='32' rx='7' fill='{ground}'/>"
         f"{edges}{nodes}</svg>"
     )
 
@@ -2067,21 +2213,68 @@ def title_tag() -> str:
     return f"<title>{html.escape(TAB_TITLE)}</title>"
 
 
-def ground_style() -> str:
-    """The ground and the ink as the page is served, ahead of the stylesheet (#327).
+# Where a press of the switch is kept, in the reader's own browser (issue #451).
+THEME_KEY = "theme"
+
+# The page's script for its palette (issue #451), run in the head before the page
+# draws. It puts back a palette the reader pressed the switch for on an earlier
+# visit, flips the palette at a press and keeps it, and holds Gradio's `dark` class to
+# the palette on the page: Gradio's own dark rules hang off that class on the body,
+# which Gradio sets from the system's setting when it mounts and again when the
+# setting changes, so it would undo a press. The body is not there yet when this
+# runs, so its class is watched from the moment it is.
+_THEME_SCRIPT = """(function () {
+  var root = document.documentElement;
+  try {
+    var kept = localStorage.getItem("%(key)s");
+    if (kept === "light" || kept === "dark") root.setAttribute("data-theme", kept);
+  } catch (blocked) {}
+  var light = matchMedia("(prefers-color-scheme: light)");
+  function current() {
+    return root.getAttribute("data-theme") || (light.matches ? "light" : "dark");
+  }
+  function align() {
+    var dark = current() === "dark";
+    if (document.body.classList.contains("dark") !== dark)
+      document.body.classList.toggle("dark", dark);
+  }
+  function watch() {
+    align();
+    new MutationObserver(align).observe(document.body,
+      { attributes: true, attributeFilter: ["class"] });
+  }
+  if (document.body) watch();
+  else new MutationObserver(function (_, waiting) {
+    if (document.body) { waiting.disconnect(); watch(); }
+  }).observe(root, { childList: true });
+  document.addEventListener("click", function (event) {
+    if (!event.target.closest || !event.target.closest(".theme-switch")) return;
+    var next = current() === "dark" ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    try { localStorage.setItem("%(key)s", next); } catch (blocked) {}
+    align();
+  });
+})();"""
+
+
+def theme_head() -> str:
+    """The ground, the ink and the palette's script as the page is served, ahead of
+    the stylesheet (#327, #451).
 
     The stylesheet reaches the page through its script. Until that runs, the page is
     painted by a rule in Gradio's own template, which reads the theme's body fill and
     text colour. This theme points both at tokens (``var(--bg)``, ``var(--text)``),
     and the template stores them in variables of its own, one of them also named
     ``--bg``: so it wrote ``--bg: var(--bg)``, a variable defined as itself, and the
-    page was painted with nothing. The two tokens are defined here as well, on a
-    selector that outranks the template's, so its rule paints the ground it was
-    asked for.
+    page was painted with nothing. The two tokens are defined here as well, for each
+    palette, on selectors that outrank the template's, so its rule paints the ground
+    the reader's system asks for, or the one they pressed the switch for, with no
+    script deciding it.
     """
-    return (
-        f"<style>:root:root {{ --bg: {TOKENS['bg']}; --text: {TOKENS['text']}; }}</style>"
-    )
+    # The dark ground on a `:root:root`, which outranks the template's `:root`.
+    grounds = _themed({name: {"bg": tokens["bg"], "text": tokens["text"]}
+                       for name, tokens in PALETTES.items()}, root=":root:root")
+    return f"<style>{grounds}</style><script>{_THEME_SCRIPT % {'key': THEME_KEY}}</script>"
 
 
 def preview_tags() -> str:

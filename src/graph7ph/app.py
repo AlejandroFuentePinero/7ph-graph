@@ -730,7 +730,7 @@ def _finishes_chart(played: list[PilotDeck], pages: Pages, majors: frozenset[str
     counts = dict(_archetypes_played(played))
     ranked = list(counts)
     hue = _archetype_hues(ranked)
-    neutral = theme.TOKENS["text-mute"]
+    neutral = "var(--text-mute)"
     # Where the Specialisation card is under this one (issue #419), each dot says
     # which of its rows it answers to, and the key counts nothing: the table does.
     carded = _has_specialisation(played)
@@ -898,7 +898,7 @@ def _classes_drawn(ranked: Sequence[tuple[str, int]], n: int, steps: Sequence[st
     how many they are (the owner's note of 2026-12-14). One class has no pie: it
     would be a disc.
     """
-    neutral = theme.TOKENS["text-mute"]
+    neutral = "var(--text-mute)"
     named, rest = ranked[:len(steps)], ranked[len(steps):]
     fills = [*steps, *[neutral] * len(rest)]
     bars = "".join(
@@ -962,7 +962,7 @@ def _specialisation_card(
         answer + f"<div class='spec-breadth'>{html.escape(breadth)}</div>"))
 
     hue = _archetype_hues([name for name, _ in played])
-    neutral = theme.TOKENS["text-mute"]
+    neutral = "var(--text-mute)"
 
     def row(at: int, name: str, events: int) -> str:
         with_it: dict[str, int] = {}
@@ -2128,13 +2128,20 @@ def _masthead_html(cov: Coverage, built_iso: str | None) -> str:
     it (``theme.build_css``). The name is the tab's (``theme.TAB_TITLE``) rather than
     the full one, which would not leave the strip its room, and it is the page's one
     top-level heading. The mark is decoration beside a name that says the same.
+
+    The switch between the two palettes ends the row, after the freshness line
+    (issue #451): a sun while the page is dark, a moon while it is light. The
+    stylesheet shows the one that fits and the head's script answers the press
+    (``theme.theme_head``), so the markup is the same in either palette.
     """
     return (
         "<div class='brand'>"
-        f"<span class='brand-mark' aria-hidden='true'>{theme.mark_svg()}</span>"
+        "<span class='brand-mark' aria-hidden='true'>"
+        f"{theme.mark_svg('var(--accent-bright)', 'var(--bg)')}</span>"
         f"<h1 class='brand-name'>{theme.TAB_TITLE}</h1>"
         "</div>"
-        f"<div class='freshness tabular'>{_freshness(cov, built_iso)}</div>"
+        f"<div class='freshness tabular'><span>{_freshness(cov, built_iso)}</span>"
+        f"{theme.SWITCH_HTML}</div>"
     )
 
 
