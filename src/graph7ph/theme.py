@@ -108,9 +108,9 @@ TAB_PX = 44
 # and from 1140 to 1209px the row clipped the last tab by up to 69px.
 HEADER_ONE_ROW_PX = 1240
 
-# The page's column, padding included (#327). Gradio caps the page by the window it
-# is in, in steps, and from 1536px up the step is the window itself. This is the
-# step a 1440 window gets, held at every width above it.
+# The FAQ's column, the page's 32px gutters included. The whole page was held to it
+# from #327 until #455 opened the page to the window (the pick on #415); the FAQ
+# alone keeps it, since nothing else holds an answer's line length.
 COLUMN_PX = 1280
 
 
@@ -308,9 +308,15 @@ def build_css() -> str:
 
 .gradio-container {{ font-family: {FONT_STACK}; }}
 
-/* One column, centred (#327). On a 1920 window the page was 1,856px of content,
-   and an FAQ answer ran the width of it. `.app` is the element Gradio caps. */
-.gradio-container .app {{ max-width: {COLUMN_PX}px; margin-left: auto; margin-right: auto; }}
+/* The page is open (#455): the window less Gradio's own 32px padding on `.app` each
+   side, as anzrcdata.com sets its page. Gradio's own cap on `.app` steps with the
+   window (1,280px at a 1,440 window), so it is lifted too. Up to a 1,280px window
+   this is the page the column gave. The FAQ alone keeps the column #327 set,
+   centred: nothing else holds an answer's line length. */
+.gradio-container .app {{ max-width: none; }}
+.tabitem:has(.faq-card) {{
+  max-width: {COLUMN_PX - 64}px; margin-left: auto; margin-right: auto;
+}}
 
 /* The header (#327): the mark and the short name, the tab strip, and how fresh the
    data is, on one row. It replaced a full-width title, the strip on a row of its own
@@ -478,11 +484,11 @@ def build_css() -> str:
 .faq-index a {{ color: var(--accent-bright); text-decoration: none; }}
 .faq-index a:hover {{ text-decoration: underline; }}
 /* The way back to the list, for as long as the list is out of view (`app._FAQ_UP_JS`
-   marks it shown): a button held in the bottom right corner of the page's column, at
+   marks it shown): a button held in the bottom right corner of the FAQ's column, at
    the height a finger can hit. Under the list there are several screens of answers,
    and without it the next question is a long scroll away. Its edge is the boxes' edge:
-   the page's padding in from the window, and on a window wider than the column, the
-   column's margin as well. */
+   the page's padding in from the window, and on a window wider than the FAQ's column,
+   the column's margin as well. */
 .faq-index a.faq-up {{
   display: none; position: fixed; z-index: 10; bottom: 1.25rem;
   right: calc(max(0px, 50vw - {COLUMN_PX // 2}px) + 32px);

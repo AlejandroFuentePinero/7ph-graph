@@ -17,6 +17,7 @@ its first dropdown, and nothing said so until someone next ran it.
 Skipped where playwright or its browser is missing, as ``tests/test_page_style.py`` is.
 """
 
+import gc
 import importlib.util
 import json
 import re
@@ -876,8 +877,8 @@ def test_a_year_picked_is_the_tables_and_a_heading_sorts_it(chromium, seasons, w
     assert _sorted_by(named) == [("Archetype", "ascending", '" ↑"')]
 
 
-# The three desktop widths the table is held to its card at (#415 is to widen the
-# page; until then the ten columns are exactly as wide as their card).
+# The three desktop widths the table is held to its card at. The page is open since
+# #455 (the pick on #415), so the card is the window less its gutters at each of them.
 _DESKTOPS = [1280, 1440, 1920]
 
 
@@ -1167,22 +1168,85 @@ def test_a_kept_palette_wins_over_the_system_from_the_first_frame(chromium, expl
     assert (late["ground"], late["dark"], late["moon"]) == (paper, False, True)
 
 
-def test_the_page_is_one_capped_column_centred_on_a_wide_screen(chromium, explorer):
-    # Issue #327: the page ran the width of the window, 1,856px of content at 1920,
-    # and an FAQ answer ran the width of it. It is held to the column a 1440 window
-    # already gave it, and that column sits in the middle.
-    page = _loaded(chromium, explorer, "wide")
+def test_throttle_holds_a_new_page_after_an_old_one_is_closed(chromium):
+    # Issue #455: the acceptance script kept a page's CDP session under `id(page)`,
+    # and a closed page's id is handed to a new one, so a state shot in a fresh
+    # context reused a dead session and Playwright raised (the 57th of 80 shots).
+    # Python hands a closed page's id on only some of the time, so pages are opened
+    # until three new ones have come back with an id already used, and the test
+    # fails if fewer did: it would have graded too little.
+    seen, reused = set(), 0
+    for _ in range(300):
+        context = chromium.new_context()
+        page = context.new_page()
+        reused += id(page) in seen
+        seen.add(id(page))
+        shots.throttle(page, 0)
+        context.close()
+        del page, context
+        gc.collect()
+        if reused == 3:
+            break
+    assert reused == 3, f"only {reused} of {len(seen)} pages came back with a used id"
+
+
+def _open_tab_across(page) -> tuple[float, float, int]:
+    """The open tab's left and right edges, and the window's width less its scrollbar."""
+    return page.evaluate(
+        "() => { const box = " + _OPEN_TAB + ".getBoundingClientRect();"
+        " return [box.left, box.right, document.documentElement.clientWidth]; }"
+    )
+
+
+@pytest.mark.parametrize("pixels", [1100, 1280, 1440, 1920, 2560])
+def test_every_page_but_the_faq_takes_the_window_less_a_32px_gutter(
+    chromium, explorer, pixels
+):
+    # Issue #455, the pick on #415 (2026-12-16): the column #327 capped at 1,280px
+    # left most of a wide window empty. The page takes the window less a 32px gutter
+    # each side, as anzrcdata.com does. At 1,280 and below that is what the column
+    # gave too, so nothing there moves.
+    page = chromium.new_page(viewport={"width": pixels, "height": 900})
+    found = {}
     try:
-        left, right, window = page.evaluate(
-            "() => { const box = " + _OPEN_TAB + ".getBoundingClientRect();"
-            " return [box.left, box.right, document.documentElement.clientWidth]; }"
-        )
+        page.goto(explorer, wait_until="networkidle")
+        page.locator("circle.cm-event").first.wait_for()
+        found["Community"] = _open_tab_across(page), _sideways_scroll(page)
+        for name in ("Player leaderboard", "Metagame"):
+            shots.tab(page, name)
+            found[name] = _open_tab_across(page), _sideways_scroll(page)
+        for name, label, subject in (("Pilots", "Pilot", PILOT), ("Cards", "Card", CARD)):
+            shots.tab(page, name)
+            shots.pick(page, label, subject)
+            _results_on_show(page).first.wait_for(timeout=20_000)
+            shots.wait(page, 1500)
+            found[name] = _open_tab_across(page), _sideways_scroll(page)
     finally:
         page.close()
 
-    assert window == 1920
-    assert 1200 <= right - left <= 1280
+    for name, ((left, right, window), sideways) in found.items():
+        assert window == pixels, name
+        assert (left, window - right) == (32, 32), name
+        assert sideways <= 0, name
+
+
+@pytest.mark.parametrize("pixels", [1920, 2560])
+def test_the_faq_alone_keeps_the_column_centred(chromium, explorer, pixels):
+    # Issue #455: an answer's line length is held by nothing but the column, so the
+    # FAQ keeps today's 1,216px of content, in the middle of the window.
+    page = chromium.new_page(viewport={"width": pixels, "height": 900})
+    try:
+        page.goto(explorer, wait_until="networkidle")
+        shots.tab(page, "FAQ")
+        left, right, window = _open_tab_across(page)
+        sideways = _sideways_scroll(page)
+    finally:
+        page.close()
+
+    assert window == pixels
+    assert right - left == 1216
     assert abs(left - (window - right)) <= 1
+    assert sideways <= 0
 
 
 def _header_parts(page) -> dict[str, dict]:
