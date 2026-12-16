@@ -12,7 +12,7 @@ value in the code disagree, this document is the intent and the code is the bug.
 
 ## 1. Theme: two palettes, the reader's system first
 
-Decided 2026-12-16 (#451, the pick on #410). The app has two palettes, the dark one
+Decided 2026-12-16 (#451, the pick on #410; ADR 0034). The app has two palettes, the dark one
 and **Paper**, a light one: a warm paper ground with near-white cards raised on it and
 the house clay as the accent, the light the portfolio and anzrcdata.com already wear.
 Each is a value for the same nine roles (§2) and the same eight hue families (§5);
