@@ -187,10 +187,12 @@ def test_a_ranked_pilots_box_is_their_rank_of_the_field_and_the_leaderboards_tra
     assert _stated(track) == {"--low": "29", "--high": "151", "--rank": "94"}
     assert "<span class='rank-bar'></span><span class='rank-mark'></span>" in box.body
     # The range in numbers and what it was read off are the track's name, for a
-    # screen reader, and its hover text, for a pointer.
+    # screen reader, and what the box says under a pointer (#448), with no title.
     said = "Could sit anywhere from 29th to 151st, read off 19 major events"
     assert _attributes(track)["aria-label"] == said and _attributes(track)["role"] == "img"
-    assert f"title='{said}'" in box.body
+    assert _tips(box.body) == [("Could sit anywhere from 29th to 151st",
+                                "read off 19 major events")]
+    assert " title=" not in box.body
 
 
 def _pips(box) -> list[bool]:
@@ -1587,11 +1589,13 @@ def test_the_box_cuts_the_decks_running_the_card_by_broad_class_as_bars_and_a_pi
         ("Aggro", _FOUR_VIOLETS[3], 0.06, "6 (6%)"),
         ("Combo", _GREY, 0.06, "6 (6%)"), ("Ramp", _GREY, 0.06, "6 (6%)")]
     assert [(fill, said) for _, fill, said in box["slices"]] == [
-        (_FOUR_VIOLETS[0], "Control, 50 of 100 decks running it"),
-        (_FOUR_VIOLETS[1], "Tempo, 20 of 100 decks running it"),
-        (_FOUR_VIOLETS[2], "Midrange, 12 of 100 decks running it"),
-        (_FOUR_VIOLETS[3], "Aggro, 6 of 100 decks running it"),
-        (_GREY, "2 others, 12 of 100 decks running it")]
+        (_FOUR_VIOLETS[0], ("50 of 100 decks running it", "Control")),
+        (_FOUR_VIOLETS[1], ("20 of 100 decks running it", "Tempo")),
+        (_FOUR_VIOLETS[2], ("12 of 100 decks running it", "Midrange")),
+        (_FOUR_VIOLETS[3], ("6 of 100 decks running it", "Aggro")),
+        (_GREY, ("12 of 100 decks running it", "2 others"))]
+    # A bar's row says what it prints, the figure first (#448).
+    assert box["tips"] == [(beside, name) for name, _, _, beside in box["bars"]]
     assert sorted(box["names"]) == ["2 others", "Aggro", "Control", "Midrange", "Tempo"]
     # Half the decks: the first slice runs from twelve o'clock to six.
     assert box["slices"][0][0] == "M0 0 L0.0000 -1.0000 A1 1 0 0 1 0.0000 1.0000 Z"
@@ -1716,8 +1720,8 @@ def _cooccurrence(*partners: tuple[str, int, int], decks: int, others: int,
 def _played_table(card: str) -> dict:
     """A Played with card's table as :func:`_usage_table` reads one, and each
     heading's short form, the one a phone shows."""
-    table = _usage_table(card.replace("<td class='bar wide-only'>",
-                                      "<td class='bar wide-only' data-v=''>"))
+    table = _usage_table(card.replace("<td class='bar wide-only' ",
+                                      "<td class='bar wide-only' data-v='' "))
     head = card.split("<tbody>")[0]
     table["short"] = [_said(re.sub(r"<span class='long'>.*?</span>", "", heading))
                       for heading in re.findall(r"<th[^>]*>(.*?)</th>", head)]
@@ -1769,11 +1773,15 @@ def test_a_played_with_cell_sorts_by_its_share_unrounded_and_the_difference_as_w
     assert _played_table(card)["keys"] == [[
         "stoneforge mystic", "31", repr(31 / 33), "329", repr(329 / 6772), "89", ""]]
     # Each count heading wears the colour of its bar: blue with it, the mute without.
-    (bars,) = re.findall(r"<span class='both-bars'>(.*?)</span>", card)
+    (bars,) = re.findall(r"<span class='both-bars' data-tip-at>(.*?)</span>", card)
     assert [_stated(bar) for bar in re.findall(r"<i [^>]*>", bars)] == [
         {"--w": f"{31 / 33:.4f}"}, {"--w": f"{329 / 6772:.4f}"}]
     assert re.findall(r"<span class='swatch (with|without)'></span>", card) == [
         "with", "without"]
+    # The two bars say both shares and their decks in one box (#448), no title.
+    assert _tips(card) == [("94% with it · 5% without",
+                            "31 / 33 decks with it\n329 / 6,772 decks without")]
+    assert " title=" not in card.split("<tbody>")[1]
 
 
 def test_a_pairs_played_with_card_names_its_sides_for_the_pair():
@@ -2121,9 +2129,14 @@ def _class_box(card: str) -> dict:
         "said": _said(re.search(r"<div class='caption'>(.*?)</div>", lit)[1]),
         "bars": [(name, fill, float(share), _said(beside)) for name, share, fill, beside
                  in re.findall(
-                     r"<span>([^<]*)</span><span class='spec-bar'><i style='--w:([\d.]+);"
-                     r"--c:([^']*)'></i></span><span>(.*?)</span>(?=<span>|</div>)", box)],
-        "slices": re.findall(r"<path d='([^']*)' fill='([^']*)'><title>(.*?)</title>", box),
+                     r"<span>([^<]*)</span><span class='spec-bar' data-tip-at><i style="
+                     r"'--w:([\d.]+);--c:([^']*)'></i></span><span>(.*?)</span></span>", box)],
+        # What a bar's row says in the box, and what a slice does (#448).
+        "tips": _tips(box.split("<svg")[0]),
+        "slices": [(d, fill, (html.unescape(strong), html.unescape(more)))
+                   for d, fill, strong, more in re.findall(
+                       r"<path d='([^']*)' fill='([^']*)' data-tip='([^']*)' "
+                       r"data-tip-more='([^']*)'></path>", box)],
         "names": re.findall(r"<text[^>]*>(.*?)</text>", box),
     }
 
@@ -2153,8 +2166,8 @@ def test_the_broad_classes_have_a_box_with_a_bar_for_each_and_a_pie_of_the_large
         ("aggro", _VIOLETS[2], 0.1, "1 (10%)"), ("control", _GREY, 0.1, "1 (10%)"),
         ("ramp", _GREY, 0.1, "1 (10%)")]
     assert [(fill, said) for _, fill, said in box["slices"]] == [
-        (_VIOLETS[0], "combo, 5 of 10 events"), (_VIOLETS[1], "tempo, 2 of 10 events"),
-        (_VIOLETS[2], "aggro, 1 of 10 events"), (_GREY, "2 others, 2 of 10 events")]
+        (_VIOLETS[0], ("5 of 10 events", "combo")), (_VIOLETS[1], ("2 of 10 events", "tempo")),
+        (_VIOLETS[2], ("1 of 10 events", "aggro")), (_GREY, ("2 of 10 events", "2 others"))]
     assert sorted(box["names"]) == ["2 others", "aggro", "combo", "tempo"]
     # The largest slice starts at twelve o'clock and, at half the events, ends at six.
     assert box["slices"][0][0] == "M0 0 L0.0000 -1.0000 A1 1 0 0 1 0.0000 1.0000 Z"
@@ -2791,6 +2804,52 @@ def test_an_archetype_alone_counts_against_the_middle_in_the_hues_above_and_belo
     assert plot["aria-label"] == "Running count over 4 events: 1 above the middle"
     # The count runs 1, 0, 0, 1, never further than 1 from level.
     assert _scale(card) == ["+1", "Level", "+1"]
+
+
+def _steps(card: str) -> list[tuple[str, str, str]]:
+    """Each step's lane of a running count, oldest first: its place and what it
+    says under the pointer (issue #448)."""
+    return [(at, html.unescape(strong), html.unescape(more)) for at, strong, more in re.findall(
+        r"<span class='count-step' style='--at:(\d+)[^']*' "
+        r"data-tip='([^']*)' data-tip-more='([^']*)'", card)]
+
+
+def test_each_step_of_a_head_to_heads_running_count_says_its_event_who_and_the_count():
+    # Issue #448, worked by hand. A week apart from 1 January 2024: Ann 1st and Bob
+    # 2nd (Ann ahead, count 1), both 3rd (level, still 1), Bob with no finish (no
+    # move), then Bob 1st and Ann 4th (Bob ahead, back to level).
+    card = _running_count_card(_shared_events(_met((1, 2), (3, 3), (2, None), (4, 1))),
+                               ("Ann Q", "Bob R"))
+
+    assert _steps(card) == [
+        ("0", "Ann Q 1 ahead", "E0 · 1 Jan 2024\nAnn Q finished ahead"),
+        ("1", "Ann Q 1 ahead", "E1 · 8 Jan 2024\nLevel finish"),
+        ("2", "Ann Q 1 ahead", "E2 · 15 Jan 2024\nBob R has no finish"),
+        ("3", "Level", "E3 · 22 Jan 2024\nBob R finished ahead"),
+    ]
+    assert " title=" not in card and "<title>" not in card
+
+
+def test_each_step_of_an_archetypes_running_count_says_its_event_who_and_the_count():
+    # Alone: above the middle (1), below (level), at the middle (level), above (1);
+    # the event with no scored deck is no step. A pair: Grixis ahead, Storm ahead,
+    # level to within the level gap.
+    alone = _archetype_count_card("Grixis", None, _meetings(
+        (0.2, None), (0.8, None), (0.5, None), (0.1, None), (None, None)))
+    pair = _archetype_count_card("Grixis", "Storm", _meetings(
+        (0.1, 0.4), (0.5, 0.2), (0.3, 0.3)))
+
+    assert _steps(alone) == [
+        ("0", "1 above the middle", "E0 · 1 Jan 2024\nFinished above the middle"),
+        ("1", "Level", "E1 · 2 Jan 2024\nFinished below the middle"),
+        ("2", "Level", "E2 · 3 Jan 2024\nFinished at the middle"),
+        ("3", "1 above the middle", "E3 · 4 Jan 2024\nFinished above the middle"),
+    ]
+    assert _steps(pair) == [
+        ("0", "Grixis 1 ahead", "E0 · 1 Jan 2024\nGrixis finished ahead"),
+        ("1", "Level", "E1 · 2 Jan 2024\nStorm finished ahead"),
+        ("2", "Level", "E2 · 3 Jan 2024\nLevel finish"),
+    ]
 
 
 def test_a_bounded_meeting_carries_a_triangle_on_its_step_and_its_key_line_only_then():
@@ -3444,6 +3503,15 @@ def test_the_built_page_answers_a_clicked_name_on_the_controls_that_draw_its_pag
 # --- Metagame's one card: the field in a year (issue #441) ---
 
 
+def _trend_years(trend: str) -> list[tuple[str, str, str]]:
+    """Each year's bar of a row's trend: its classes, and what its lane says in the
+    box, the share and then its decks and year (#448)."""
+    return [(classes, html.unescape(strong), html.unescape(more))
+            for strong, more, classes in re.findall(
+                r"<span class='share-lane' data-tip='([^']*)' data-tip-more='([^']*)'>"
+                r"<span class='(share-year(?: now)?)'", trend)]
+
+
 def _field_rows(markup: str) -> list[dict]:
     """Each row of the field's table as what it states, by its column's heading,
     read off its markup. A heading is its words, the note in it included."""
@@ -3519,9 +3587,9 @@ def test_a_row_is_an_archetypes_rank_share_decks_change_and_trend_that_year():
     # The trend is a bar a year on record, each with the decks it rests on, the
     # picked year's lit, and every row's on the scale of the tallest: Storm's 15%.
     trend = listed[1]["Share trend 2023 to 2024"]
-    assert re.findall(r"class='(share-year(?: now)?)'.*?title='(.*?)'", trend) == [
-        ("share-year", "2023: 10%, 5 / 50 decks"),
-        ("share-year now", "2024: 6%, 12 / 200 decks")]
+    assert _trend_years(trend) == [
+        ("share-year", "10%", "5 / 50 decks · 2023"),
+        ("share-year now", "6%", "12 / 200 decks · 2024")]
     assert "--tallest:0.15000" in markup
     # A name is the way to its page where the archetype has one (#333).
     assert [re.findall(r"data-key='(.*?)'", row["Archetype"]) for row in listed] == [
@@ -3671,8 +3739,7 @@ def test_the_caption_says_none_when_no_range_clears_the_middle():
 
 def _lit(row: dict, trend: str) -> list[str]:
     """The years of a row's trend whose bar is lit."""
-    return [title[:4] for lit, title in re.findall(
-        r"class='share-year( now)?'.*?title='(.*?)'", row[trend]) if lit]
+    return [more[-4:] for classes, _, more in _trend_years(row[trend]) if "now" in classes]
 
 
 def test_the_first_year_on_record_has_no_change_column_and_lights_its_own_bar():
@@ -3930,9 +3997,9 @@ def test_every_share_and_change_of_the_table_is_the_one_the_share_chart_draws(li
         for row in listed:
             tag = re.search(r"data-key='(.*?)'", row["Archetype"])[1]
             drawn = _share_drawn(_archetype_share([(tag, names[tag])], shares, quarters))
-            printed = [f"{named.split()[0]}: {share}, {decks}"
+            printed = [(share, f"{decks} · {named.split()[0]}")
                        for named, share, decks in drawn["years"]]
-            assert re.findall(r"title='(.*?)'", row[trend]) == printed, (year, tag)
+            assert [said[1:] for said in _trend_years(row[trend])] == printed, (year, tag)
             now = drawn["years"][at][1]
             assert re.search(r"class='share-now'>(.*?)<", row["Share of decks"])[1] == now
             if year == years[-1]:

@@ -882,6 +882,7 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   display: inline-flex; width: 6rem; height: 28px; align-items: flex-end; gap: 4px;
   vertical-align: middle; box-shadow: 0 1px 0 var(--border);
 }}
+.field .share-lane {{ flex: 1 1 0; height: 100%; display: flex; align-items: flex-end; }}
 .field .share-year {{
   flex: 1 1 0; border-radius: 1px 1px 0 0; background: var(--text-mute);
   height: calc(var(--share) / var(--tallest) * 100%);
@@ -1203,6 +1204,18 @@ a[data-opens]:hover {{ text-decoration: underline; }}
 }}
 .count-who.first {{ top: 6px; }}
 .count-who.second {{ bottom: 6px; }}
+/* A step's lane (#448): its column of the plot, the whole height, answers the
+   pointer with the step's value, and lights the step's point while it does. */
+.count-step {{
+  position: absolute; top: 0; bottom: 0;
+  left: calc(var(--at) / var(--n) * 100%); width: calc(100% / var(--n));
+}}
+.count-step b {{
+  position: absolute; left: 50%; top: calc(30px + var(--y) * (100% - 60px));
+  width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%;
+  background: var(--text); box-shadow: 0 0 0 2px var(--surface); visibility: hidden;
+}}
+.count-step.hot b {{ visibility: visible; }}
 /* An archetype's running count (#442) carries a ▽ on a step drawn at a bound (ADR
    0024), set at a fixed size over the stretched plot, and a key line over the plot
    where one is drawn. */
@@ -1399,9 +1412,11 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.5rem 0.7rem;
   align-items: center; font-size: 13px;
 }}
-.spec-bars > span {{ color: var(--text-dim); font-variant-numeric: tabular-nums; }}
-.spec-bars > span:nth-child(3n) {{ text-align: right; }}
-.spec-bars > span i {{ font-style: normal; color: var(--text-mute); }}
+/* A class's row is one mark (#448) that leaves its three cells on the grid. */
+.spec-row {{ display: contents; }}
+.spec-row > span {{ color: var(--text-dim); font-variant-numeric: tabular-nums; }}
+.spec-row > span:nth-child(3) {{ text-align: right; }}
+.spec-row > span i {{ font-style: normal; color: var(--text-mute); }}
 .spec-bar {{ height: 10px; }}
 .spec-bar i {{
   display: block; height: 100%; width: calc(var(--w) * 100%); min-width: 2px;
@@ -1450,7 +1465,7 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   .usage-table .example {{ display: none; }}
   .usage-table .sub-example {{ display: block; font-size: 12px; }}
 }}
-.usage .spec-bars > span:nth-child(3n) {{ color: var(--text); }}
+.usage .spec-row > span:nth-child(3) {{ color: var(--text); }}
 @media (max-width: 640px) {{
   .usage-table th.num {{ width: 3.9rem; letter-spacing: 0.02em; }}
   .usage-table th.num:nth-child(3) {{ width: 5.6rem; }}
@@ -1940,6 +1955,7 @@ footer {{ display: none !important; }}
 /* What a mark says under the pointer, a finger or the keyboard's focus. */
 .cm-tip {{
   position: fixed; z-index: 20; display: none; pointer-events: none; max-width: 240px;
+  white-space: pre-line;
   padding: 8px 11px; border-radius: 8px; background: var(--surface-2);
   border: 1px solid var(--border); box-shadow: 0 8px 24px var(--shadow);
   font-size: 13px; line-height: 1.4; color: var(--text-dim);
@@ -2449,8 +2465,10 @@ const say = (x, y, strong, more, undo) => {
 };
 // A finger lifted leaves the box up; a pointer moved off takes it down.
 const leaving = (ev) => { if (ev.pointerType !== 'touch') hush(); };
+// A tap on another block's mark takes this one's box down too: one box is up.
 document.addEventListener('pointerdown', (ev) => {
-  if (!ev.target.closest || !ev.target.closest(__MARKS__)) hush();
+  const hit = ev.target.closest && ev.target.closest(__MARKS__);
+  if (!hit || !element.contains(hit)) hush();
 });
 // A scroll takes the box down, since it is set where the mark was. Not the box of
 // the part the keyboard is on: focus is what scrolled the page to it, so that one
@@ -2488,6 +2506,42 @@ const point = (ev) => {
 element.addEventListener('pointermove', point);
 element.addEventListener('pointerdown', point);
 element.addEventListener('pointerleave', leaving);
+"""
+
+
+# Every other chart's marks (issue #448), as the end of a block's own script: a mark
+# is an element with ``data-tip`` (the box's strong line) and ``data-tip-more`` (the
+# rest), and says them in the one box (`tip_js`) under the pointer at once, under a
+# finger, and on the keyboard's focus where it is a button. A mark too small to point
+# at is drawn inside a larger one that carries the tip, its lane or its row, and the
+# box is set over the part marked ``data-tip-at`` where there is one. Delegated from
+# the block, since a pick writes the chart anew.
+MARKS_JS = tip_js("[data-tip]") + """
+let hot = null;
+const speak = (mark) => {
+  if (mark === hot) return;
+  const box = (mark.querySelector('[data-tip-at]') || mark).getBoundingClientRect();
+  say(box.left + box.width / 2, box.top, mark.dataset.tip, mark.dataset.tipMore,
+      () => { mark.classList.remove('hot'); hot = null; });
+  mark.classList.add('hot');
+  hot = mark;
+};
+const point = (ev) => {
+  const mark = ev.target.closest && ev.target.closest('[data-tip]');
+  if (mark) speak(mark);
+  else if (ev.pointerType !== 'touch') hush();
+};
+element.addEventListener('pointermove', point);
+element.addEventListener('pointerdown', point);
+element.addEventListener('pointerleave', leaving);
+element.addEventListener('focusin', (ev) => {
+  const mark = ev.target.closest('[data-tip]');
+  // The keyboard's focus, not a click's: a dot clicked keeps its focus.
+  if (!mark || !mark.matches(':focus-visible')) return;
+  focused = () => { hot = null; speak(mark); };
+  focused();
+});
+element.addEventListener('focusout', () => { focused = null; hush(); });
 """
 
 
