@@ -10,30 +10,38 @@ value in the code disagree, this document is the intent and the code is the bug.
 
 ---
 
-## 1. Theme: dark-only
+## 1. Theme: two palettes, the reader's system first
 
-One `theme=` at the `gr.Blocks` level; the app no longer inherits the browser's
-light/dark preference. Committing to a known background retires the compromises
-that existed only because the background was unknown:
+Decided 2026-12-16 (#451, the pick on #410; ADR 0034). The app has two palettes, the dark one
+and **Paper**, a light one: a warm paper ground with near-white cards raised on it and
+the house clay as the accent, the light the portfolio and anzrcdata.com already wear.
+Each is a value for the same nine roles (§2) and the same eight hue families (§5);
+type, cards, spacing and copy are the same in both.
 
-- The Plotly `#9ca3af` text is re-derived against the dark surface. The `_PALETTE`
-  mid-luminance band is removed outright (issue #117): it existed to keep ~15 cycled
-  hues legible on an unknown background, and emphasis (§6) retires the cycle itself.
-- The pyvis details panel's `color:#333` on white and the inline-styled `<div>`
-  state messages move onto theme tokens.
+- **A first visit follows the reader's operating system.** A phone in light mode gets
+  Paper; one in dark mode gets the dark page, as it was before Paper existed.
+- **A switch at the end of the header row picks the other**, and the reader's browser
+  remembers the press: it wins over the system from then on. Nothing about it goes in
+  the address or the usage record. See "The shell (#327)".
+- **Every colour the server writes is a stylesheet variable**, never a hex of one
+  palette: the server draws a card before it can know which palette the reader's page
+  is in. A hue is `var(--hue-3)`, a name on a fill is set in `var(--ink-on-hue-3)`, a
+  tint of the accent is mixed in the browser (`color-mix()`), and each palette gives
+  every variable its own value. The hexes are written in two places only, the tokens
+  (`theme.py`) and the hue sets (`palette.py`).
+- **The one exception is the favicon**, an icon file that reads no stylesheet: it
+  keeps the dark palette.
 
-A light theme is explicitly out of scope for v1 (a proper light+dark pair is a
-later issue, not a split-the-difference default).
-
-_Amended 2026-11-15 (#327): dark is asked for in the page as it is served, and the
-page is dark before its script runs. Until then the page committed to dark by
-reloading itself at an address carrying a `__theme=dark` marker, so every visit
-downloaded it twice (two downloads of 228KB, about 1.5s more from the live site) with
-a blank flash between, and a page with scripts off painted no ground at all. Now the
-page's own element carries the theme as an attribute and the served head carries the
-ground and ink tokens: one download, the address the visitor arrived at, and the same
-dark result under a light or a dark operating system setting. See "The shell" at the
-foot of this document._
+_History. Until #451 the app was dark only, committed at the `gr.Blocks` level so
+that it no longer inherited the browser's light/dark preference. Committing to a known
+background retired the compromises that existed only because the background was
+unknown (the Plotly `#9ca3af` text re-derived against the dark surface, the `_PALETTE`
+mid-luminance band removed by #117, the pyvis panel's `color:#333` on white), and a
+light theme was out of scope for v1, "a proper light+dark pair is a later issue, not a
+split-the-difference default". Paper is that pair: each palette is solved for its own
+known grounds, not a compromise between them. From #327 the page was told to draw dark
+as it was served, with no reload; from #451 the served page paints the ground the
+reader's system asks for instead (see "The shell")._
 
 ## 2. Design tokens
 
@@ -51,8 +59,28 @@ Defined once as CSS custom properties; every surface reads them by role.
 | Accent | `--accent` | `#e26a2c` | the app's existing orange — primary action, active state |
 | Accent bright | `--accent-bright` | `#f4823f` | on-surface emphasis, links, the raised chart line |
 
-All text roles clear WCAG AA on `--bg`. No hardcoded colour may assume a
-background the app does not control.
+Paper's values for the same roles (#451):
+
+| Role | Token | Dark | Paper |
+|---|---|---|---|
+| Ground | `--bg` | `#131110` | `#f5f2ea` |
+| Surface | `--surface` | `#1c1917` | `#fdfcf9` |
+| Surface raised | `--surface-2` | `#24201d` | `#f0ece2` |
+| Border | `--border` | `#37312b` | `#dcd6c9` |
+| Text | `--text` | `#f2ede6` | `#1e1a14` |
+| Text dim | `--text-dim` | `#b4aca2` | `#534d45` |
+| Text muted | `--text-mute` | `#8a8178` | `#6f6860` |
+| Accent | `--accent` | `#e26a2c` | `#ac4d25` |
+| Accent bright | `--accent-bright` | `#f4823f` | `#95390a` |
+
+Paper's inks were solved, not picked: the muted ink is the lightest step of its
+neutral that holds 4.6 on all three grounds, and the bright accent the lightest step of
+its hue that holds 4.6 on every accent tint the stylesheet lays over a card or a well.
+A menu's shadow is `rgba(40, 30, 20, 0.16)` on Paper, where the dark one's 45% black
+would be a smudge.
+
+All text roles clear WCAG AA on `--bg`, in each palette. No hardcoded colour may assume
+a background the app does not control.
 
 _Decided 2026-07-29 (#172): the same applies to the colours the app never wrote
 but ships anyway. Gradio's own `--color-accent` (`#3b82f6`) and
@@ -97,8 +125,24 @@ rather than reading the table above. The ink roles against the three grounds:
 | `--accent` | 5.68 | 5.27 | 4.87 |
 | `--accent-bright` | 7.27 | 6.76 | 6.24 |
 
-The muted role is the tight one, and on the raised well it misses AA: **no
-caption, label, or tick may be set in `--text-mute` on `--surface-2`**. That is
+Paper's, computed from the tokens (#451) and confirmed by the acceptance pass, which
+found no text node below AA in either palette:
+
+| Ink | on `--bg` | on `--surface` | on `--surface-2` |
+|---|---|---|---|
+| `--text` | 15.47 | 16.87 | 14.67 |
+| `--text-dim` | 7.46 | 8.14 | 7.08 |
+| `--text-mute` | 4.91 | 5.35 | 4.65 |
+| `--accent` | 4.89 | 5.33 | 4.63 |
+| `--accent-bright` | 6.55 | 7.14 | 6.21 |
+
+White on Paper's accent (the checkbox tick) is 5.47, and the ground on it (the
+primary button's label) 4.89.
+
+In the dark palette the muted role is the tight one, and on the raised well it misses
+AA: **no caption, label, or tick may be set in `--text-mute` on `--surface-2`**.
+Paper's muted ink clears it there (4.65), but a rule that holds in one palette only is
+not a rule the stylesheet can use, so the ban stands for both. That is
 the whole reason Gradio's floating "Plot" chip is retired in the chrome cleanup
 below rather than recoloured, and it is the constraint to check before putting
 new text on a well.
@@ -274,10 +318,35 @@ worst adjacent CVD ΔE **8.4**, all eight clear **3:1** contrast.
 | 7 | violet | `#9085e9` |
 | 8 | red | `#e66767` |
 
+Paper's eight (#451), the same families in the same slots, stepped for its light
+card: each at least **3.1** on the ground and the card, and the three set as text (the
+blue figure, the aqua and red finishes) at least 4.5. The violet is deeper than that
+asks, so that its palest class step still clears 3:1 (3.06). Validated on Paper's card
+(`#fdfcf9`) on #410: worst adjacent CVD ΔE **9.1**.
+
+| Slot | Hue | Hex (Paper) |
+|---|---|---|
+| 1 | blue | `#0568ca` |
+| 2 | orange | `#e65f0d` |
+| 3 | aqua | `#00785d` |
+| 4 | yellow | `#ad8308` |
+| 5 | magenta | `#e8538a` |
+| 6 | green | `#299e1f` |
+| 7 | violet | `#5e4eb3` |
+| 8 | red | `#be3a40` |
+
+Paper's class steps are its violet mixed toward its card as the dark ones are toward
+theirs (`#5e4eb3, #796cbf, #9489cb`, and `#5e4eb3, #7062bb, #8275c3, #9489cb` for a
+card's four), and its first-played ramp is `#9f3200`, the orange, `#e28555`, `#ddaa8a`,
+whose palest stop is 2.0 to 1 on the card where the dark ramp's would be 1.5. A name or
+a number on a fill is set in the ink or white, whichever reads better: on Paper the
+ground is no longer the dark one of that pair.
+
 Re-validate after any change:
 
 ```sh
 node scripts/validate_palette.js "#3987e5,#d95926,#199e70,#c98500,#d55181,#008300,#9085e9,#e66767" --mode dark --surface "#1c1917"
+node scripts/validate_palette.js "#0568ca,#e65f0d,#00785d,#ad8308,#e8538a,#299e1f,#5e4eb3,#be3a40" --mode light --surface "#fdfcf9"
 ```
 
 **Assignment rules (non-negotiable):**
@@ -942,7 +1011,13 @@ carries a dated note pointing here.
 
 - **One load, dark from the start.** One download of the page per visit (it was two),
   dark under either operating system setting, dark with scripts off, and the address
-  left as the visitor typed it (§1).
+  left as the visitor typed it (§1). _Amended 2026-12-16 (#451): one load, in the
+  palette the reader's system asks for. The served head paints both grounds from
+  `prefers-color-scheme`, so no script decides the first paint, and a few lines of
+  script in the same head put back a palette the reader pressed for on an earlier visit
+  before the page draws. Gradio is no longer told to draw dark: it follows the system,
+  and the head's script holds its own dark rules (its `dark` class on the body, which
+  it sets when it mounts) to the palette on the page._
 - **One capped, centred column.** 1,280px with its padding, 1,216px of content, at
   every width from 1440 up (§3).
 - **One slim header.** The graph mark, the short name ("7PH Graph"), the tab strip and
@@ -952,6 +1027,11 @@ carries a dated note pointing here.
   its own row under the name and the freshness (§11). _Amended 2026-11-16 (#332):
   below 1140px, for a first tab 33px wider._ _Amended 2026-11-17 (#346): below
   1240px, for an eighth tab._
+- **The switch ends the header row** (#451), after the freshness line: a round 36px
+  button, a sun while the page is dark and a moon while it is light. A press flips the
+  page at once and is kept in the reader's browser. On a phone the freshness line wraps
+  to two lines beside it (without the wrap it ran 24px under the name at 390px). The
+  row still fits one line from 1240px.
 - **The privacy note is one line.** Pilots and the player leaderboard carried the note
   in full above what they draw, 384px tall at 390px wide, which put the pilot picker
   at 697px of an 844px screen. It is one line there now (three on a phone, 72px, the

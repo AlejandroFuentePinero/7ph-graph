@@ -182,11 +182,14 @@ def test_a_share_is_written_as_every_share_in_the_app_is():
     assert "first played in 2024 · 13% of 2025" in html.unescape(community.page(record))
 
 
-def _parts(record: dict) -> list[tuple[str, str]]:
+def _parts(record: dict, palette: str = "dark") -> list[tuple[str, str]]:
     """Each part of the newest year's bar, oldest first-played year first: the hue
-    it is filled with and the ink its count is set in, as the page names them."""
+    it is filled with and the ink its count is set in, as the page names them, in
+    the colours ``palette`` gives those (issue #451)."""
     newest = community.page(record).rsplit("class='cm-row'", 1)[1]
-    return re.findall(r"class='cm-seg'[^>]*--k:(#[0-9a-f]{6});color:var\(--(\w+)\)", newest)
+    values = theme.variables(palette)
+    return [(values[hue], values[ink]) for hue, ink in re.findall(
+        r"class='cm-seg'[^>]*--k:var\(--([\w-]+)\);color:var\(--([\w-]+)\)", newest)]
 
 
 def _part_hues(record: dict) -> list[str]:
@@ -230,14 +233,15 @@ def test_the_count_on_every_part_is_legible_however_many_years_are_on_record():
     # read off the page: the hue the part is filled with and the ink its count is
     # set in. With five to eight years the ramp used to hold one step between the
     # deep stop and the pilot orange, too light for the light ink and too dark for
-    # the dark one (issue #363).
+    # the dark one (issue #363). Held in both palettes (#451).
     floor = 4.5
     below = []
-    for count in range(2, 9):
-        parts = _parts(_years_on_record(count))
-        assert len(parts) == count
-        below += [(count, hue, ink) for hue, ink in parts
-                  if theme.contrast_ratio(theme.TOKENS[ink], hue) < floor]
+    for palette in theme.PALETTES:
+        for count in range(2, 9):
+            parts = _parts(_years_on_record(count), palette)
+            assert len(parts) == count
+            below += [(palette, count, hue, ink) for hue, ink in parts
+                      if theme.contrast_ratio(ink, hue) < floor]
 
     assert below == []
 

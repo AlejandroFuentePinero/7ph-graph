@@ -1813,7 +1813,7 @@ def _tiles_of(markup: str) -> list[tuple[str, str]]:
 def _share_key(card: str) -> list[tuple[str, str]]:
     """What a Share over time card names in its key, with each name's hue."""
     return [(name, hue) for hue, name in re.findall(
-        r"<span class='share-who'><span class='key-dot' style='background:(#\w+)'></span>"
+        r"<span class='share-who'><span class='key-dot' style='background:(var\(--[\w-]+\))'></span>"
         r"([^<]*)</span>", card)]
 
 
@@ -1923,7 +1923,7 @@ def test_a_second_archetype_makes_the_page_the_comparison(tmp_path, snapshot_dir
     # An archetype is one colour down the page, and the two are told apart: each
     # corner of the running count takes its archetype's colour in the share's key.
     corners = dict(re.findall(
-        r"<div class='count-who \w+'><span class='key-dot' style='background:(#\w+)'>"
+        r"<div class='count-who \w+'><span class='key-dot' style='background:(var\(--[\w-]+\))'>"
         r"</span>(\w+) ahead", count["value"]))
     assert {name: hue for hue, name in corners.items()} == shares
     assert shares["Grixis"] != shares["Jund"]

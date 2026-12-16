@@ -1,7 +1,7 @@
 # v1 acceptance evidence (#118)
 
 The evidence for #85's two measurable gates: a screenshot of every tab and state at
-phone and desktop width in the shipped dark theme, and a WCAG AA contrast pass on
+phone and desktop width in each of the app's palettes, and a WCAG AA contrast pass on
 what those screenshots actually rendered. The third gate, human sign-off, is
 recorded on #85 itself.
 
@@ -30,8 +30,12 @@ automated rather than captured by hand.
 ## The matrix
 
 Every state below is captured at three widths: `phone/<name>.png` (390px),
-`desktop/<name>.png` (1440px) and, since #324, `wide/<name>.png` (1920px). The
-contrast pass and the findings further down are from the two-width run of #118.
+`desktop/<name>.png` (1440px) and, since #324, `wide/<name>.png` (1920px). Since #451
+each is captured in both palettes as well, the page as a first visit gets it under a
+dark and a light system setting, so the paths are `dark/phone/<name>.png`,
+`light/phone/<name>.png` and so on, and the contrast report counts each palette's
+nodes on its own line. The contrast pass and the findings further down are from the
+two-width run of #118.
 
 | State | What it shows |
 |---|---|
