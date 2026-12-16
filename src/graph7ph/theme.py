@@ -1971,7 +1971,7 @@ footer {{ display: none !important; }}
 }}
 
 }}
-"""
+""" + __import__("graph7ph.prototype_415", fromlist=["css"]).css()  # PROTOTYPE #415
 
 
 def dark_theme():
@@ -2258,7 +2258,10 @@ def theme_head() -> str:
     # The dark ground on a `:root:root`, which outranks the template's `:root`.
     grounds = _themed({name: {"bg": tokens["bg"], "text": tokens["text"]}
                        for name, tokens in PALETTES.items()}, root=":root:root")
-    return f"<style>{grounds}</style><script>{_THEME_SCRIPT % {'key': THEME_KEY}}</script>"
+    from graph7ph import prototype_415  # PROTOTYPE #415
+
+    return (f"<style>{grounds}</style><script>{_THEME_SCRIPT % {'key': THEME_KEY}}</script>"
+            + prototype_415.head())
 
 
 def preview_tags() -> str:
