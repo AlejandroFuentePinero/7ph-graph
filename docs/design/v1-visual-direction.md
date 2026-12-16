@@ -241,6 +241,9 @@ so it reads as the heading of the answer, not another control label.
   contents list, which had gone as a page of links to what the reader could already
   see: at 21 boxes over several screens the reader cannot see them. A box brought
   into view by any link to it stops 16px short of the window's edge._
+  _Amended 2026-12-16 (#455): the page is open, the window less a 32px gutter each
+  side, and the FAQ alone keeps the column: 1,216px of content, centred, at every
+  width from 1,280 up._
 - **Figures**: `font-variant-numeric: tabular-nums` (Hanken Grotesk carries tabular
   figures) only where digits align in a column (axis ticks, table rows). Standalone
   large numbers (coverage stats, hero) use proportional figures, since tabular makes
@@ -1032,8 +1035,14 @@ carries a dated note pointing here.
   before the page draws. Gradio is no longer told to draw dark: it follows the system,
   and the head's script holds its own dark rules (its `dark` class on the body, which
   it sets when it mounts) to the palette on the page._
-- **One capped, centred column.** 1,280px with its padding, 1,216px of content, at
-  every width from 1440 up (§3).
+- **An open page.** _Decided 2026-12-16 (#455, the pick on #415), replacing one
+  column capped at 1,280px._ Every tab takes the window less a 32px gutter each side,
+  as anzrcdata.com sets its page: 1,376px of content at a 1,440 window, 1,856px at
+  1,920 and 2,496px at 2,560. Up to a 1,280px window the page is the width the column
+  gave. The FAQ alone keeps the column, 1,216px of content centred, since nothing
+  else holds an answer's line length (§3). Running text keeps its measure, each
+  result card takes the full width, one below the other, and the tables' drawn marks
+  keep their capped sizes, so the extra width goes to the space between columns.
 - **One slim header.** The graph mark, the short name ("7PH Graph"), the tab strip and
   the data freshness on one 44px row, where the title, the strip and a heading
   repeating the open tab took three. The first result card on Meta starts at 363px at
@@ -1330,6 +1339,8 @@ The prototype is kept as the tag `archive/prototype-330-graph-side-panel`.
   756 by 761) and 11% for two cards' (719 by 671 against 805 by 761). The page's
   column is capped at 1280px at every width (#327), so a wider window gives the graph
   no more width, where the old frame grew with the window's height to 950px.
+  _Amended 2026-12-16 (#455): the column is gone, and the page takes the window less
+  its gutters; the graph went with #436, so nothing here was redrawn for it._
 - **A click is answered where the reader is looking.** The clicked node's facts show
   at the top of the panel. If the page has the top of the panel off screen, or the
   reader has scrolled the panel down its list, the answer is brought into view by the
@@ -2615,7 +2626,10 @@ ADR 0013's amendment of the same date.
 - **Every heading is one line, and the table is held to its card.** 1,174px in a card
   whose inside is 1,176px, at 1280, 1440 and 1920px, for both years. The owner on the
   ten columns: "a bit close together but i imagine when we make the page wider it will
-  fix it" (#415).
+  fix it" (#415). _Amended 2026-12-16 (#455): the page is open, and the table fills
+  its card at every width: 1,174px at 1280, 1,334px at 1440, 1,814px at 1920 and
+  2,454px at 2560 on the real record. Its drawn marks keep their capped sizes, so the
+  extra width goes to the space between columns._
 - **A name never breaks inside a word.** With the default wrapping "Cradlehoof",
   "Reanimator", "Brightglass", "Boros Moonshine" and "Stoneblade" broke mid-word at one
   width or another. Names wrap between words only, at every width, which costs the

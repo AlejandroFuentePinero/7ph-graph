@@ -29,6 +29,7 @@ import argparse
 import itertools
 import json
 import socket
+import weakref
 from dataclasses import dataclass
 from itertools import combinations
 from pathlib import Path
@@ -109,7 +110,9 @@ def tab(page: Page, name: str) -> None:
     wait(page, 900)
 
 
-_SESSIONS: dict[int, object] = {}
+# Keyed by the page itself and dropped with it: a closed page's `id` is handed to a
+# new page, which then got the closed one's session (#455).
+_SESSIONS: weakref.WeakKeyDictionary[Page, object] = weakref.WeakKeyDictionary()
 
 
 def throttle(page: Page, latency_ms: int) -> None:
@@ -120,11 +123,11 @@ def throttle(page: Page, latency_ms: int) -> None:
     would leave every state captured after it loading over a slow link (which is how
     the graph came up missing on the state that follows it).
     """
-    session = _SESSIONS.get(id(page))
+    session = _SESSIONS.get(page)
     if session is None:
         session = page.context.new_cdp_session(page)
         session.send("Network.enable")
-        _SESSIONS[id(page)] = session
+        _SESSIONS[page] = session
     session.send("Network.emulateNetworkConditions", {
         "offline": False, "latency": latency_ms,
         "downloadThroughput": -1, "uploadThroughput": -1,
