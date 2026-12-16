@@ -994,6 +994,52 @@ RECORD_WALK = [
 ]
 
 
+# The first family each painted text and each field computes to, with one text in
+# it to name it by, and the faces the document has loaded and the font files it
+# fetched. A field's typed text is its value and no text node, so fields are read
+# too: Gradio sets them in its own `--font`.
+_FACES = r"""() => {
+  const faces = {};
+  for (const el of document.querySelectorAll('*')) {
+    const text = el.matches('input, textarea') ? el.value || el.placeholder :
+      [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim();
+    const box = el.getBoundingClientRect();
+    if (!text || box.width < 1 || box.height < 1) continue;
+    const first = getComputedStyle(el).fontFamily.split(',')[0].replace(/["']/g, '').trim();
+    faces[first] = faces[first] || text.slice(0, 40);
+  }
+  return {faces,
+          loaded: [...document.fonts].filter(face => face.status !== 'unloaded')
+            .map(face => face.family.replace(/["']/g, '')),
+          files: performance.getEntriesByType('resource').map(entry => entry.name)
+            .filter(name => /\.(woff2?|ttf|otf)(\?|$)/.test(name))};
+}"""
+
+
+@pytest.mark.parametrize(("over", "walk"), [("explorer", SUITE_WALK), ("record", RECORD_WALK)],
+                         ids=["suite", "real record"])
+def test_every_text_is_set_in_inter_and_the_page_loads_that_one_face(
+        chromium, request, over, walk):
+    # Issue #456 (the pick on #425): every word and figure is in one face, Inter.
+    # Community as a visit finds it, then every tab with its picks drawn. Main set
+    # titles in Fraunces and the rest in Hanken Grotesk, and a visit fetched Gradio's
+    # IBM Plex Sans or Mono as well, though no text was set in either.
+    page = _loaded(chromium, request.getfixturevalue(over), on=None)
+    try:
+        page.locator("circle.cm-event").first.wait_for()
+        read = {"Community": page.evaluate(_FACES)}
+        for step in walk:
+            _walked(page, [step])
+            read[" ".join([step[0], *(text for _, text in step[1])])] = page.evaluate(_FACES)
+    finally:
+        page.close()
+
+    assert {state: sorted(seen["faces"]) for state, seen in read.items()} == {
+        state: ["Inter"] for state in read}, {state: seen["faces"] for state, seen in read.items()}
+    assert {family for seen in read.values() for family in seen["loaded"]} == {"Inter"}
+    assert [name for seen in read.values() for name in seen["files"]] == []
+
+
 def _picked_by_typing(page, tab: str, label: str, text: str) -> str:
     """What a picker holds once ``text`` is typed into it and Enter is pressed.
 
@@ -1555,11 +1601,11 @@ def test_a_phone_shows_the_pilots_tabs_whole_and_cuts_the_next_at_the_edge(
     # The strip scrolls sideways (#172), and what says so is a tab cut at its edge:
     # its label starts inside the strip and ends outside, with enough of it on screen
     # to read as one. Read as a visit finds the strip, since opening a tab off its
-    # edge scrolls it. The next tab is "Metagame", cut with a tab's own 16px a side:
-    # 19.7px of it shows in Chromium on macOS and 13px on the Linux the checks run
-    # on, which sets the same labels about 7px wider. At the 9px a side a phone's
-    # tabs took until now, the edge fell in the gap after that label and nothing was
-    # cut.
+    # edge scrolls it. The next tab is "Metagame", cut with 14px a side in Inter
+    # (#456): 22.9px of it shows in Chromium on macOS. On the Linux the checks run on
+    # less shows: in Hanken Grotesk it set the first three labels about 7px wider,
+    # and Inter there is unmeasured. At the 9px a side a phone's tabs took before
+    # #394, the edge fell in the gap after that label and nothing was cut.
     cut = {tab["name"]: tab["showing"] for tab in tabs if tab["showing"]}
     assert list(cut) == ["Metagame"] and cut["Metagame"] >= 10
 
@@ -2179,8 +2225,8 @@ _PAGE_FROM_THE_TOP = "() => { const open = " + _OPEN_TAB + """;
 _HEAD = ["page-name", "page-descriptor", "tiles"]
 
 
-def _display_face(read: dict) -> bool:
-    return read["face"].strip("'\"").startswith(FONTS["display"]["family"])
+def _in_the_face(read: dict) -> bool:
+    return read["face"].strip("'\"").startswith(FONTS["text"]["family"])
 
 
 def _pilot_with(events: int | None = None) -> tuple[str, int]:
@@ -2235,7 +2281,7 @@ def _pilot_page(charted: bool, carded: bool = False) -> list[str]:
 
 
 def test_a_drawn_pilot_page_runs_head_then_finishes_and_no_graph(page):
-    # Issues #411 and #412: a pilot's page is its name in the display face and a
+    # Issues #411 and #412: a pilot's page is its name in the title role and a
     # descriptor, then the player card, then the Finishes card. The suite's pilot
     # played two events, which are no chart: the leaderboard's box alone in the
     # head, and the facts of each event. And no archetype at three events, so no
@@ -2254,7 +2300,7 @@ def test_a_drawn_pilot_page_runs_head_then_finishes_and_no_graph(page):
     # four cards to draw: the usage record counts a pilot looked up by that key.
     assert [data[0] for data in asked if len(data) == 2] == ["pilot_overview"]
     assert read["order"] == _pilot_page(charted=False)
-    assert [box["label"] for box in read["boxes"]] == _BOXES[:1] and _display_face(read)
+    assert [box["label"] for box in read["boxes"]] == _BOXES[:1] and _in_the_face(read)
     assert read["finishes"]["said"] == "2 events."
     assert (read["finishes"]["dots"], read["finishes"]["facts"]) == (0, 2)
     assert read["rows"] == [] and page.locator("iframe").locator("visible=true").count() == 0
@@ -2398,11 +2444,11 @@ def test_a_rank_is_drawn_on_the_leaderboards_track_with_its_range_as_a_bar(chrom
     assert read["track"] > 100
     assert read["bar"] == pytest.approx([28 / 169, 123 / 169], abs=0.005)
     assert read["tick"] == pytest.approx(93.5 / 169, abs=0.005)
-    # The rank in the display face, of how many, the track's two ends, and no
+    # The rank in the title role, of how many, the track's two ends, and no
     # sentence: the range in numbers is the track's name and its hover text.
     assert read["said"] == ["PLAYER LEADERBOARD", "94th of 169 ranked players",
                             "1st", "169th"]
-    assert read["rank"].strip("'\"").startswith(FONTS["display"]["family"])
+    assert read["rank"].strip("'\"").startswith(FONTS["text"]["family"])
     assert named == 1 and hover == said
 
 
@@ -2430,7 +2476,7 @@ def test_a_pilot_who_is_not_ranked_is_drawn_a_pip_for_each_major_event_of_the_fi
 
 def test_a_drawn_archetype_page_runs_head_then_share_then_finishes(chromium, record):
     # Issue #332: everything about one archetype was split across two tabs, two picks
-    # and no numbers. One pick draws its page: the name in the display face, a
+    # and no numbers. One pick draws its page: the name in the title role, a
     # descriptor and three tiles (four until #445), then its share over time and its
     # running count (#442), with the page's top brought into view. A second
     # archetype is compared on both cards and named in the descriptor. The suite's
@@ -2458,7 +2504,7 @@ def test_a_drawn_archetype_page_runs_head_then_share_then_finishes(chromium, rec
     # It opens on its picker and nothing else: no head and no card.
     assert opened_on == 0
     assert read["order"] == [*_HEAD, "Share over time", "Running count"]
-    assert read["tiles"] == 3 and _display_face(read) and name == shots.ARCHETYPE
+    assert read["tiles"] == 3 and _in_the_face(read) and name == shots.ARCHETYPE
     # Alone the share card names no archetype (the head does); a pair's key names
     # the two, the first picked first.
     assert alone == []
@@ -3140,7 +3186,7 @@ def test_a_drawn_card_page_opens_with_its_head_and_carries_a_list_on_each_view(p
     drawn_beside = page.evaluate(_VIEW_GRAPHS, "card-cooccurrence")
 
     assert overview["order"] == [*_HEAD, "Usage", "Adoption over time"]
-    assert overview["tiles"] == 2 and _display_face(overview)
+    assert overview["tiles"] == 2 and _in_the_face(overview)
     # Brainstorm is in all three decks: its two archetypes are the table's two rows.
     assert overview["rows"] == [2]
     assert drawn == {"graphs": 0, "named": False}

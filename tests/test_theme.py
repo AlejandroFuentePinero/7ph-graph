@@ -101,21 +101,33 @@ def test_a_fill_with_no_ink_of_its_own_is_refused():
             theme.ink_on(fill)
 
 
-def test_the_two_faces_are_embedded_as_woff2_data_uris():
-    # AC (#132, §3): the type system is two self-hosted faces, base64-embedded so the
-    # Space serves no external font request. The stylesheet carries an @font-face for
-    # each family with a woff2 data URI, and the fallback stacks name each family first.
+def test_the_one_face_is_inter_embedded_as_a_woff2_data_uri():
+    # AC (#456, the pick on #425): every word and figure is in one face, Inter's
+    # variable latin file from Fontsource (48,368 bytes, weights 100 to 900),
+    # base64-embedded so the Space serves no external font request (#132).
     css = theme.build_css()
 
-    for spec in theme.FONTS.values():
-        assert f"font-family: '{spec['family']}'" in css
-    assert css.count("src: url(data:font/woff2;base64,") == len(theme.FONTS)
-    # No external font request: the faces travel in the CSS, never a gstatic link.
+    [face] = re.findall(r"@font-face \{[^}]*\}", css)
+    assert "font-family: 'Inter';" in face and "font-weight: 100 900;" in face
+    # The byte count pins the release the README names (5.3.2): a new one is a
+    # deliberate edit to both.
+    embedded = re.search(r"base64,([A-Za-z0-9+/=]+)\)", face).group(1)
+    assert len(base64.b64decode(embedded)) == 48_368
+    # No external font request: the face travels in the CSS, never a gstatic link.
     assert "fonts.gstatic.com" not in css
     assert "fonts.googleapis.com" not in css
-    # The display roles name the serif, the container the sans, each face first.
-    assert theme.FONTS["display"]["family"] in theme.DISPLAY_STACK
-    assert theme.FONTS["body"]["family"] in theme.FONT_STACK
+    # One stack, Inter then the system sans: no role falls back to a serif.
+    assert theme.FONT_STACK.startswith("'Inter', ")
+    assert theme.FONT_STACK.endswith(", sans-serif")
+    assert not re.search(r"\bserif\b|Georgia|Fraunces|Hanken", css.replace("sans-serif", ""))
+
+
+def test_gradios_own_font_variables_name_the_one_face():
+    # AC (#456): the page loads one face. Gradio's theme names IBM Plex Sans and
+    # Plex Mono as its own `--font` and `--font-mono`, and on main a visit fetched one
+    # or both of their files; the theme is given the one stack for both.
+    made = theme.dark_theme()
+    assert made.font == made.font_mono == theme.FONT_STACK
 
 
 def test_insight_card_and_control_panel_read_the_surface_tokens():

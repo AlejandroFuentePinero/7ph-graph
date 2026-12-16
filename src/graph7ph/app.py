@@ -863,7 +863,10 @@ def _class_pie(slices: Sequence[tuple[str, int, str]], n: int, counted: str,
                   f"{_tip(f'{events:,} of {n:,} {counted}', name)}></path>")
         labels.append((*at((start + turned) / 2), name))
 
-    reach, line = 1.16, 0.24
+    # Inter (#456) sets a name wider than the faces before it did, so the names
+    # start nearer the pie than the 1.16 they did, or the longest, "midrange",
+    # comes within 2px of the frame on a phone.
+    reach, line = 1.12, 0.24
     marks = ""
     for side in (1, -1):
         down = sorted(((x, y, name) for x, y, name in labels if (x >= 0) == (side > 0)),

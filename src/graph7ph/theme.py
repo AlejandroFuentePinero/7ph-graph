@@ -3,7 +3,7 @@ that commits every surface to them.
 
 The single source of truth is ``docs/design/v1-visual-direction.md`` (§2 tokens, §3
 type system, §12 insight cards, §13 control panel, §15 signature). This module is that
-document as data: the tokens defined once, the two self-hosted faces, the eight type
+document as data: the tokens defined once, the one self-hosted face, the eight type
 roles, the card / panel surfaces, and a ``build_css`` that serialises them into the
 ``:root`` custom properties and role styles the app injects at the ``gr.Blocks`` level.
 ``dark_theme`` binds Gradio's own chrome to the same tokens, so the app reads as one
@@ -69,23 +69,21 @@ WHITE = "#ffffff"
 # Paper's is a faint warm brown.
 SHADOWS: dict[str, str] = {"dark": "rgba(0, 0, 0, 0.45)", "light": "rgba(40, 30, 20, 0.16)"}
 
-# §3 (revised by #132). Two self-hosted faces echoing Claude's presentation pairing:
-# a display serif for titles, a grotesque sans for everything else. Named once (a face
-# swap is one edit here, not a sweep across the stylesheet), each mapped to its woff2
-# and the weights the type roles ask of it.
+# §3 (revised by #456, the pick on #425). One self-hosted face for every role, Inter,
+# at the sizes and weights each role had in the two faces it replaced (Fraunces for
+# titles, Hanken Grotesk for the rest). Named once (a face swap is one edit here, not a
+# sweep across the stylesheet), mapped to its woff2 and the weights it covers.
 FONT_DIR = Path(__file__).parent / "assets" / "fonts"
 FONTS: dict[str, dict] = {
-    # (family, file, css font-weight declaration). Hanken is a variable font: one woff2
-    # covers the 400-700 range, so its face declares the range, not a single weight.
-    "display": {"family": "Fraunces", "file": "fraunces-600.woff2", "weight": "600"},
-    "body": {"family": "Hanken Grotesk", "file": "hanken.woff2", "weight": "400 700"},
+    # (family, file, css font-weight declaration). Inter is a variable font: one woff2
+    # covers the 100-900 range, so its face declares the range, not a single weight.
+    "text": {"family": "Inter", "file": "inter.woff2", "weight": "100 900"},
 }
 
-# The fallback stacks: a system serif/sans stands in for the first paint before the
-# woff2 decodes (``font-display: swap``), so nothing renders in an invisible face.
-DISPLAY_STACK = f"'{FONTS['display']['family']}', Georgia, 'Times New Roman', serif"
+# The fallback stack: the system sans stands in for the first paint before the woff2
+# decodes (``font-display: swap``), so nothing renders in an invisible face.
 FONT_STACK = (
-    f"'{FONTS['body']['family']}', -apple-system, BlinkMacSystemFont, "
+    f"'{FONTS['text']['family']}', -apple-system, BlinkMacSystemFont, "
     '"Segoe UI", Roboto, sans-serif'
 )
 
@@ -105,7 +103,9 @@ TAB_PX = 44
 # the seven needed 626px: "Metagame" (#332) is 33px wider, and from 1100 to 1105px
 # the row clipped the last tab by up to 5px. An eighth tab, "Community" (#346), is
 # 104px more: the eight need 763px, which is 1,145px of column and a 1,209px window,
-# and from 1140 to 1209px the row clipped the last tab by up to 69px.
+# and from 1140 to 1209px the row clipped the last tab by up to 69px. Those widths
+# are Hanken Grotesk's. In Inter (#456) the name is 4px narrower and the tabs 23px
+# wider: at a 1,240px window they end at 864px, 60px short of the strip's end.
 HEADER_ONE_ROW_PX = 1240
 
 # The FAQ's column, the page's 32px gutters included. The whole page was held to it
@@ -121,7 +121,7 @@ PANEL_STACK_PX = 760
 
 @lru_cache(maxsize=1)
 def _font_faces() -> str:
-    """The ``@font-face`` rules for the two faces, woff2 base64-embedded as data URIs.
+    """The ``@font-face`` rule for the one face, its woff2 base64-embedded as a data URI.
 
     Embedding (rather than linking) means the Space serves no external font request and
     needs no static-file config: the whole face travels in the injected stylesheet. Read
@@ -271,7 +271,7 @@ def _tint(colour: str, alpha: float, ground: str) -> str:
 def build_css() -> str:
     """The stylesheet the app injects at the ``gr.Blocks`` level.
 
-    Prepends the two ``@font-face`` faces (§3), defines the tokens once in ``:root``,
+    Prepends the ``@font-face`` face (§3), defines the tokens once in ``:root``,
     and reads them by role for the eight-role type system (§3), the insight-card and
     control-panel surfaces (§12/§13), and the graph mark (§15). The insight title
     lands on the page's own markdown; the control label lands on Gradio's field title
@@ -348,7 +348,7 @@ def build_css() -> str:
 /* The page's one top-level heading, set at the row's scale. Every property Gradio
    gives a heading in an HTML block is stated, margin and padding included. */
 .brand .brand-name {{
-  font-family: {DISPLAY_STACK}; font-size: 20px; font-weight: 600; letter-spacing: -0.005em;
+  font-family: {FONT_STACK}; font-size: 20px; font-weight: 600; letter-spacing: -0.005em;
   line-height: 1; color: var(--text); margin: 0; padding: 0; white-space: nowrap;
 }}
 .column:has(> .masthead) > .tabs > .tab-wrapper {{
@@ -386,16 +386,16 @@ def build_css() -> str:
   .freshness {{ grid-area: 1 / 2; justify-self: end; }}
 }}
 
-/* §3 type system. Titles take the display serif; body, ledes, captions, labels and
-   numerics take the grotesque sans. The insight title applies to the page's own
-   markdown; the utility classes carry the rest for deliberate use where results are
-   framed. The page title and the section heading had rules here until #327, which
+/* §3 type system, in the one face since #456. Titles are set larger and at 600;
+   body, ledes, captions, labels and numerics at their own sizes. The insight title
+   applies to the page's own markdown; the utility classes carry the rest for
+   deliberate use where results are framed. The page title and the section heading had rules here until #327, which
    left the page with neither: the header's name is set above. */
 /* Insight title (§3, renamed from result title): a plot's title inside its card,
    no longer echoing the subject (§14). Kept as `.t-result-title` so the framing
    helpers and their tests keep one class name. */
 .prose h3, .t-result-title {{
-  font-family: {DISPLAY_STACK}; font-size: 20px; font-weight: 600; line-height: 1.25; color: var(--text);
+  font-family: {FONT_STACK}; font-size: 20px; font-weight: 600; line-height: 1.25; color: var(--text);
 }}
 /* Lede applies to a tab's intro line; the descendant selector wins over `.prose p`
    (body) by specificity, so the intro reads as a lede rather than plain body. Gradio
@@ -591,21 +591,21 @@ a[data-opens]:hover {{ text-decoration: underline; }}
 /* The parts every page shares (#329, `graph7ph.parts`): the page head with its
    tiles, the caption, and the one table.
 
-   A subject's page opens with its name in the display face, a one-line descriptor
+   A subject's page opens with its name in the title role, a one-line descriptor
    and four tiles (a pilot's are led by a wider box, below). A tile is a small card: what the figure is in the control-label
-   role (`.tile-label`, set with `.t-control-label` above), the figure in the display
-   face, and a quiet note under it. Four across, two across at 640px and under. */
+   role (`.tile-label`, set with `.t-control-label` above), the figure at a title's
+   weight, and a quiet note under it. Four across, two across at 640px and under. */
 /* The space under the tiles is padding and not a margin: the block Gradio sets the
    head in is as tall as its content box, so a bottom margin fell outside it and the
    tiles sat 1px over the first card. A step more than the gap between two cards, so
    the head reads apart from the stack under it. */
 .page-head {{ margin-top: 0.25rem; padding-bottom: 1.5rem; }}
 .page-name {{
-  font-family: {DISPLAY_STACK}; font-size: 30px; font-weight: 600; letter-spacing: -0.01em;
+  font-family: {FONT_STACK}; font-size: 30px; font-weight: 600; letter-spacing: -0.01em;
   line-height: 1.15; color: var(--text); margin: 0;
 }}
 /* An archetype's deck example beside its name (#430): set back from the name, in the
-   body face, and kept on one line. */
+   body's size and weight, and kept on one line. */
 .page-name .deck-example {{
   font-family: {FONT_STACK}; font-size: 15px; font-weight: 400; letter-spacing: 0;
   color: var(--text-dim); white-space: nowrap;
@@ -621,7 +621,7 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   border-radius: 12px; padding: 0.7rem 1rem 0.8rem;
 }}
 .tile-value {{
-  font-family: {DISPLAY_STACK}; font-size: 26px; font-weight: 600; line-height: 1.2;
+  font-family: {FONT_STACK}; font-size: 26px; font-weight: 600; line-height: 1.2;
   color: var(--text); margin-top: 0.15rem; overflow-wrap: anywhere;
 }}
 .tile-note {{ font-size: 13px; line-height: 1.4; color: var(--text-mute); }}
@@ -704,13 +704,13 @@ a[data-opens]:hover {{ text-decoration: underline; }}
 .data-table a {{ color: var(--accent-bright); text-decoration: none; white-space: nowrap; }}
 .data-table a:hover {{ text-decoration: underline; }}
 .data-table a[data-opens] {{ white-space: normal; }}
-/* A line that heads the rows under it: the group's name in the display face, a size
+/* A line that heads the rows under it: the group's name at a title's weight, a size
    up from a row, so it reads as a heading over them and not as one more row (the
-   titles on the page are in that face, and nothing else in a table is). Any figures
+   titles on the page are set so, and nothing else in a table is). Any figures
    of its own sit under the columns they belong to. Space over it is what parts one
    group from the last. */
 .data-table .group th {{
-  font-family: {DISPLAY_STACK}; font-size: 16px; font-weight: 600; letter-spacing: 0;
+  font-family: {FONT_STACK}; font-size: 16px; font-weight: 600; letter-spacing: 0;
   text-transform: none; color: var(--text);
 }}
 .data-table .group th, .data-table .group td {{ padding-top: 1.1rem; vertical-align: bottom; }}
@@ -869,7 +869,10 @@ a[data-opens]:hover {{ text-decoration: underline; }}
 /* A name breaks between its words and never inside one. The one table breaks a
    name anywhere so as never to be wider than its card; this one has the room at
    every width (measured over the four years on record at 1280, 1440 and 1920px:
-   the range's track gives up 4.5px, and at 390px the five columns left fit). */
+   the range's track gives up 4.5px, and at 390px the five columns left fit). Inter
+   (#456) sets the headings 47px wider at 1280, so the range's track may narrow to
+   7rem there, from 10rem: the table is 18px short of its card, as it was 17px in
+   the faces before. From 1440 the column's 22% is wider than either floor. */
 .field a[data-opens] {{ overflow-wrap: normal; }}
 .field .share-track {{
   display: inline-block; vertical-align: middle; position: relative;
@@ -910,7 +913,7 @@ a[data-opens]:hover {{ text-decoration: underline; }}
    ends over them, and the range over its middle (`.range-ends`, as wide as a
    track), in its own ink. */
 .field .finish-range {{
-  position: relative; display: block; height: 20px; min-width: 10rem;
+  position: relative; display: block; height: 20px; min-width: 7rem;
   background: linear-gradient(var(--text-mute), var(--text-mute)) 50% 0 / 1px 100% no-repeat;
   --ink: var(--text-mute); --dot: var(--text-dim);
 }}
@@ -927,9 +930,9 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   background: var(--dot); box-shadow: 0 0 0 1.5px var(--surface);
 }}
 .field :is(th, td).range {{ padding-left: 0.75rem; padding-right: 0.75rem; }}
-.field th.range {{ width: 22%; min-width: 11rem; }}
+.field th.range {{ width: 22%; min-width: 8rem; }}
 .field .range-ends {{
-  display: flex; justify-content: space-between; align-items: baseline; min-width: 10rem;
+  display: flex; justify-content: space-between; align-items: baseline; min-width: 7rem;
   font-weight: 400; letter-spacing: 0; text-transform: none;
 }}
 .field .range-ends, .field .range-ends span {{ color: inherit; }}
@@ -987,11 +990,11 @@ a[data-opens]:hover {{ text-decoration: underline; }}
 .key-dot {{
   flex: 0 0 auto; display: inline-block; width: 10px; height: 10px; border-radius: 50%;
 }}
-/* The facts of what is selected: its name in the display face, then label and value
+/* The facts of what is selected: its name at a title's weight, then label and value
    rows, the labels set as a table's header is, a weight lighter since they sit beside
    their values and not over a column of them. */
 .node-name {{
-  margin: 0.15rem 0 0.6rem; font-family: {DISPLAY_STACK}; font-size: 20px;
+  margin: 0.15rem 0 0.6rem; font-family: {FONT_STACK}; font-size: 20px;
   font-weight: 600; line-height: 1.2; color: var(--text); overflow-wrap: anywhere;
 }}
 .facts {{
@@ -1733,10 +1736,10 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   color: var(--accent-bright); transform: none;
 }}
 
-/* The subject stated once for a whole result set (§14), above the cards: named in the
-   display face so it reads as the heading of the answer, not another control label. */
+/* The subject stated once for a whole result set (§14), above the cards: named at a
+   title's weight so it reads as the heading of the answer, not another control label. */
 .subject-line {{
-  font-family: {DISPLAY_STACK}; font-size: 18px; font-weight: 600; color: var(--text-dim);
+  font-family: {FONT_STACK}; font-size: 18px; font-weight: 600; color: var(--text-dim);
   margin: 0.25rem 0 1rem;
 }}
 .subject-line .subject-name {{ color: var(--text); }}
@@ -1761,11 +1764,17 @@ a[data-opens]:hover {{ text-decoration: underline; }}
     align-self: stretch;
   }}
   /* The strip scrolls sideways here, and a tab cut at its edge is what says so
-     (#172). A tab keeps its own 16px a side to put a label under that edge: with
-     the pilots' two tabs second and third (#394) it falls through "Metagame",
+     (#172). A tab kept Gradio's own 16px a side to put a label under that edge:
+     with the pilots' two tabs second and third (#394) it fell through "Metagame",
      19.7px in at 390px (13px on Linux), and at 375, 412 and 430px too. Until
      then a tab took 9px a side here (#346), which in this order leaves the edge
-     at 390px in the gap after "Metagame". */
+     at 390px in the gap after "Metagame". Inter (#456) sets the labels wider, and
+     at 16px a side the edge fell 8.9px into "Metagame" at 390px and in the gap
+     before it at 375px; at 14px it is 7.9, 22.9, 44.9 and 62.9px in at 375, 390,
+     412 and 430px. */
+  .gradio-container .tabs > .tab-wrapper > .tab-container[role="tablist"] > button {{
+    padding-left: 14px; padding-right: 14px;
+  }}
 }}
 
 /* Quiet quality floor (§ quality): a visible keyboard focus ring on the accent, and
@@ -1946,7 +1955,7 @@ footer {{ display: none !important; }}
 }}
 .cm-doors a.cm-door:hover {{ border-color: var(--accent); background: var(--surface-2); }}
 .cm-door h3 {{
-  font-family: {DISPLAY_STACK}; font-size: 20px; font-weight: 600; line-height: 1.25;
+  font-family: {FONT_STACK}; font-size: 20px; font-weight: 600; line-height: 1.25;
   color: var(--text); margin: 0 0 0.35rem; padding: 0 1.5rem 0 0;
 }}
 .community .cm-door p {{
@@ -2008,9 +2017,10 @@ def dark_theme():
     """
     import gradio as gr
 
-    # The font stack is applied in CSS (`.gradio-container`), not through the theme's
-    # `font=`, which would quote the whole comma-joined stack as one family name.
-    return gr.themes.Base().set(
+    # The one stack is Gradio's own `--font` and `--font-mono` too: its defaults are
+    # IBM Plex Sans and Mono, whose files a visit fetched though no text was set in
+    # them (#456). A string is passed through as written, so the stack is not quoted.
+    return gr.themes.Base(font=FONT_STACK, font_mono=FONT_STACK).set(
         body_background_fill="var(--bg)", body_background_fill_dark="var(--bg)",
         background_fill_primary="var(--surface)", background_fill_primary_dark="var(--surface)",
         background_fill_secondary="var(--surface-2)", background_fill_secondary_dark="var(--surface-2)",
