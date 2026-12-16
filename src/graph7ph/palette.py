@@ -1,8 +1,8 @@
 """The one categorical colour vocabulary (v1 visual direction §5), as data.
 
-The one eight-hue set the Plotly charts and the pages' own figures draw their
-series and kinds from, so a Deck is the same blue wherever it is drawn (the pyvis
-graph drew its node kinds from it too, until #436 removed the last graph). Wiring
+The one eight-hue set the pages' own charts and figures draw their series and
+kinds from, so a Deck is the same blue wherever it is drawn (the Plotly charts did
+until #447 removed the last, and the pyvis graph its node kinds until #436). Wiring
 the call sites onto it was the graph and chart child issues (#111, #112, #117).
 This is presentation hue, distinct from the domain ``Colour`` (the Magic W/U/B/R/G
 of a card): entities here are chart series and the kinds of things a page names.

@@ -127,10 +127,6 @@ def score(value: float, places: int = 2, sense: bool = True, imputed: bool = Fal
 # The chart axes generate their own ticks client-side, so they carry the same
 # conventions as the functions above in d3's format language, kept here beside them
 # so an axis and a readout can never state the same quantity two ways.
-# A share axis: two decimals with trailing zeros trimmed. Not share()'s whole
-# percent: a tick is an exact round value, and a 2.5% gridline labelled "3%" would
-# misplace every point read against it.
-SHARE_TICKFORMAT = ".2~%"
 # A 0-1 score axis: two fixed decimals for a tabular tick column (unlike the
 # trimmed readout); score() carries the sense on the hover.
 SCORE_TICKFORMAT = ".2f"

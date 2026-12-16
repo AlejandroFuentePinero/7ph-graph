@@ -171,17 +171,6 @@ def test_the_default_gradio_footer_is_retired():
     assert footer and "display: none" in footer.group(1)
 
 
-def test_the_floating_component_label_over_a_plot_is_retired():
-    # AC (#118): the same default furniture the footer rule retires, one level down.
-    # Gradio floats a chip reading "Plot" over every `gr.Plot`, naming the component's
-    # type over a card the app has already titled, and it was the one text in the
-    # shipped theme that missed WCAG AA (`--text-mute` on `--surface-2` is 4.23:1). The
-    # rule is scoped to the cards, so it cannot silently hide a label elsewhere.
-    css = theme.build_css()
-    rule = re.search(r"\.insight-card label\.float\s*\{(.*?)\}", css, re.DOTALL)
-    assert rule and "display: none" in rule.group(1)
-
-
 def test_the_head_carries_a_real_favicon():
     # AC (#115): a real favicon replaces Gradio's. The head fragment carries our own
     # icon as a self-hosted data URI (no external request, matching the embedded fonts).

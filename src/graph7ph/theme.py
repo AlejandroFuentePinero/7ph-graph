@@ -1263,6 +1263,8 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   border-radius: 2px 2px 0 0;
 }}
 .share-col.zero::before {{ background: var(--text-mute); opacity: 0.6; border-radius: 0; }}
+/* The column whose value the box is saying (#447). */
+.share-col.hot::before {{ filter: brightness(1.25); }}
 .share-q.thin .share-col:not(.zero)::before {{
   background: transparent; box-shadow: inset 0 0 0 1.5px var(--hue);
 }}
@@ -1314,6 +1316,9 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   .share-of {{ flex: 1 0 100%; font-size: 11px; }}
   .share-sofar {{ font-size: 10px; }}
   .share-unit {{ display: none; }}
+  /* A pair of cards (#447): its three shares one to a line, with no decks. */
+  .share-chart.three .share-n {{ display: none; }}
+  .share-chart.three .share-side {{ flex: 1 0 100%; justify-content: center; }}
 }}
 
 /* On a narrow screen the panel goes under the chart. */
@@ -1755,26 +1760,6 @@ a[data-opens]:hover {{ text-decoration: underline; }}
 /* Retire the default-Gradio footer ("Built with Gradio / Use via API / Settings"),
    one of #132's observed default-furniture tells (#115). */
 footer {{ display: none !important; }}
-
-/* And the floating "Plot" chip Gradio draws over a `gr.Plot`, the same furniture one
-   level down: it names the component's type over a card the app has already titled in
-   its own type ("Adoption over time"), so it says nothing the reader does not have.
-   Retired rather than recoloured, which is the other way it could go: the chip sits on
-   the well surface, where `--text-mute` is 4.23:1, the one text in the shipped theme
-   that missed WCAG AA in the #118 acceptance pass. Scoped to the cards, so a label on
-   any future component outside one is untouched. */
-.insight-card label.float {{ display: none; }}
-
-/* And the chart library's own toolbar (#325): a 272 by 24px row of stock icons
-   (camera, zoom, pan, select, reset) over the top right of every chart. On a desktop
-   it fades in under the pointer; on a touch device it is always drawn, and at phone
-   width it covers the top axis label. Nothing on it is needed to read a chart: the
-   range controls and the legends are the chart's own. Retired here rather than
-   through the library's `displayModeBar` switch because `gr.Plot` sends a figure
-   without its config, so the switch would have to ride each of the nine plots by
-   hand; this covers every chart, the next one included. Not scoped to the cards,
-   since the class is the library's and names nothing else. */
-.gradio-container .modebar-container {{ display: none; }}
 
 /* Every tab reachable at phone width (#172), the same kind of override one more level
    down. Gradio renders the tab strip twice: a `visually-hidden` mirror it measures, and
@@ -2429,6 +2414,80 @@ element.addEventListener('click', (event) => {
     return (down ? -order : order) || a.dataset.at - b.dataset.at;
   }));
 });
+"""
+
+
+def tip_js(marks: str) -> str:
+    """The one box a mark says its value in (``.cm-tip``), as the start of a block's
+    own script (``js_on_load``): the Community page's (#340), shared with the share
+    charts (#447).
+
+    It defines ``say(x, y, strong, more, undo)``, which sets the box over the point
+    ``x, y`` of the window with ``strong`` over ``more`` (``undo`` takes down
+    whatever the mark lit), ``hush()``, which takes it down, ``leaving``, a
+    pointer's leave handler that a lifted finger does not fire, and ``focused``,
+    the keyboard's mark, set again on a scroll. A tap leaves the box up until the
+    next tap off the ``marks`` (a CSS selector) or a scroll.
+    """
+    return """
+const tip = document.createElement('div');
+tip.className = 'cm-tip';
+tip.setAttribute('role', 'status');
+element.appendChild(tip);
+let settle = () => {};
+const hush = () => { settle(); settle = () => {}; tip.style.display = 'none'; };
+const say = (x, y, strong, more, undo) => {
+  settle();
+  settle = undo || (() => {});
+  tip.textContent = '';
+  tip.appendChild(document.createElement('b')).textContent = strong;
+  if (more) tip.appendChild(document.createTextNode(more));
+  tip.style.display = 'block';
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.max(8, Math.min(x - w / 2, innerWidth - w - 8)) + 'px';
+  tip.style.top = (y - h - 14 < 8 ? y + 18 : y - h - 14) + 'px';
+};
+// A finger lifted leaves the box up; a pointer moved off takes it down.
+const leaving = (ev) => { if (ev.pointerType !== 'touch') hush(); };
+document.addEventListener('pointerdown', (ev) => {
+  if (!ev.target.closest || !ev.target.closest(__MARKS__)) hush();
+});
+// A scroll takes the box down, since it is set where the mark was. Not the box of
+// the part the keyboard is on: focus is what scrolled the page to it, so that one
+// is set again where the part now is.
+let focused = null;
+addEventListener('scroll', () => (focused ? focused() : hush()), {passive: true});
+""".replace("__MARKS__", json.dumps(marks))
+
+
+# A share chart's own script (`js_on_load`, issue #447): a column says its value in
+# the one box (`tip_js`) under the pointer at once, and under a finger. The whole
+# height of a quarter's lane answers, for the column nearest the pointer across it,
+# so a flat stub and a cut column answer as a tall one does, and a slot with no
+# event says so. Delegated from the block, since a pick writes the chart anew.
+SHARE_JS = tip_js(".share-q") + """
+let hot = null;
+const point = (ev) => {
+  const slot = ev.target.closest && ev.target.closest('.share-q');
+  if (!slot) { if (ev.pointerType !== 'touch') hush(); return; }
+  const columns = [...slot.querySelectorAll('.share-col')];
+  const away = (col) => {
+    const box = col.getBoundingClientRect();
+    return Math.abs(ev.clientX - (box.left + box.width / 2));
+  };
+  const mark = columns.length ? columns.reduce((best, col) => (away(col) < away(best) ? col : best))
+                              : slot;
+  if (mark === hot) return;
+  const box = mark.getBoundingClientRect();
+  say(box.left + box.width / 2, columns.length ? box.top : box.bottom - 40,
+      mark.dataset.tip, mark.dataset.tipMore,
+      () => { mark.classList.remove('hot'); hot = null; });
+  mark.classList.add('hot');
+  hot = mark;
+};
+element.addEventListener('pointermove', point);
+element.addEventListener('pointerdown', point);
+element.addEventListener('pointerleave', leaving);
 """
 
 

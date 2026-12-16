@@ -21,19 +21,6 @@ from pathlib import Path
 
 import gradio as gr
 import ladybug
-import pandas  # noqa: F401  (imported for its side effect; see below)
-import plotly.graph_objects as pgo
-
-# Imported here, unused, to warm it at import time before any request thread runs.
-# Nothing in this app imports pandas at startup, but plotly reaches for it lazily
-# while building a figure (`is_homogeneous_array` does `isinstance(v, pd.Series)`
-# via `sys.modules.get("pandas")`), and Gradio's queue imports it lazily on a
-# worker thread for its per-event analytics. On the first import, Python leaves a
-# half-initialised `pandas` in `sys.modules`, and a figure-building thread hitting
-# `pd.Series` in that window raised `partially initialized module 'pandas' has no
-# attribute 'Series'` as a red error box, gone on reload once the process was warm.
-# Importing it fully at module load closes that window before launch, so the Trends
-# charts cannot lose the race on a cold start.
 
 from graph7ph import community, numfmt, palette, parts, theme
 from graph7ph.db import open_database
@@ -86,12 +73,14 @@ from graph7ph.trends import (
     archetype_events_played,
     archetypes_with_history,
     beats_a_coin,
+    card_adoption_by_quarter,
     comparable_points,
     latest_deck_year,
     major_events,
     meta_share_by_quarter,
     majors_held,
     most_played,
+    pair_adoption_by_quarter,
     run_series,
 )
 
@@ -379,10 +368,10 @@ def _chart_heading(title: str, caption: str | None = None, caption_html: str | N
                    measured: str | None = None) -> str:
     """A chart's title as an insight-card head in the insight-title type role (§3/§12).
 
-    The trend charts' titles leave the Plotly figure (where they were font baked into
-    an image) and become a heading the app draws above the plot, so a chart reads as a
-    titled answer on the page. The title names the plot type only (§14) and takes an
-    optional caption for a filter qualifier (a cut). Title and ``caption`` are
+    A chart's title is a heading the app draws above the plot (it was once font baked
+    into a Plotly image), so a chart reads as a titled answer on the page. The title
+    names the plot type only (§14) and takes an optional caption for a filter
+    qualifier (a cut). Title and ``caption`` are
     free-text display labels, so they are escaped into the markup. ``caption_html`` is
     for a caption the app has already built as markup: one under the caption rule
     (:func:`graph7ph.parts.caption`, the Pilots and Cards charts since #329), or a
@@ -1381,17 +1370,17 @@ def _archetype_count_card(name_a: str, name_b: str | None, series: Series | None
             over=bounds))
 
 
-# The round shares Share over time's scale can top out at (issue #445): the smallest
-# at or over its tallest full quarter.
+# The round shares a share chart's scale can top out at (issues #445, #447): the
+# smallest at or over its tallest full quarter.
 _SHARE_STEPS = (0.005, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.1, 0.12, 0.15, 0.2,
                 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1)
 
 
 def _share_top(runs: list[list[QuarterCell]]) -> float:
-    """Share over time's scale: the smallest of :data:`_SHARE_STEPS` at or over the
-    tallest quarter of :data:`trends.MIN_QUARTER_DECKS` decks or more, of either
-    side for a pair. A hollow quarter sets none of it, since one deck of the seven
-    in 2023 Q1 is 14%; where no full quarter holds a deck, the hollow ones do."""
+    """A share chart's scale: the smallest of :data:`_SHARE_STEPS` at or over the
+    tallest quarter of :data:`trends.MIN_QUARTER_DECKS` decks or more, of any series
+    it draws. A hollow quarter sets none of it, since one deck of the seven in 2023
+    Q1 is 14%; where no full quarter holds a deck, the hollow ones do."""
     shares = [(cell.n / cell.total, cell.total >= MIN_QUARTER_DECKS)
               for run in runs for cell in run]
     tallest = (max((share for share, full in shares if full), default=0)
@@ -1399,127 +1388,142 @@ def _share_top(runs: list[list[QuarterCell]]) -> float:
     return next(step for step in _SHARE_STEPS if step >= tallest)
 
 
-def _share_card(sides: list[tuple[str, str]], shares: Series,
-                quarters: Mapping[str, list[QuarterCell]]) -> str:
-    """The first card of an archetype's page (issue #445): its share of the decks a
-    quarter, a column each, for every year on record, oldest first.
+@dataclass(frozen=True)
+class _ShareRun:
+    """One series a share chart draws (issue #447): an archetype, a card, or the
+    decks running both of two cards.
 
-    ``sides`` is the archetype as ``(tag, name)``, or two for a pair, which draws two
-    columns a slot in :data:`_PAIR_HUES`, the first for the page's archetype: the
-    hues the running count under it draws the same two in, named in the key. Under
-    a pair's year each side's share and decks, then the year's. ``quarters`` is each tag's
-    quarters (:func:`trends.meta_share_by_quarter`), and ``shares`` the meta-share
-    matrix, whose cells give each year's figure under its four slots: the share and
-    its decks, with "so far" on the newest year. The quarters sum to them.
+    ``years`` is each year on record as ``(year, decks, every deck)``, oldest first,
+    the yearly series' cells (the meta-share matrix's, or the adoption tool's), and
+    ``quarters`` its quarters (:class:`trends.QuarterCell`), which sum to them.
+    """
+
+    name: str
+    years: list[tuple[int, int, int]]
+    quarters: list[QuarterCell]
+
+
+def _archetype_runs(sides: list[tuple[str, str]], shares: Series,
+                    quarters: Mapping[str, list[QuarterCell]]) -> list[_ShareRun]:
+    """An archetype's page's series: each of ``sides``, as ``(tag, name)``, read off
+    the meta-share matrix ``shares`` and its quarters by tag
+    (:func:`trends.meta_share_by_quarter`)."""
+    return [_ShareRun(name, [(cell.year, cell.n, cell.year_total) for cell in sorted(
+                (cell for cell in shares.cells if cell.tag == tag), key=lambda cell: cell.year)],
+                      quarters[tag])
+            for tag, name in sides]
+
+
+def _card_runs(cards: list[tuple[str, Series, list[QuarterCell]]]) -> list[_ShareRun]:
+    """A card's page's series: each card, or the decks running both, as ``(name,
+    adoption series, quarters)``."""
+    return [_ShareRun(name, [(cell.year, cell.count, cell.year_total)
+                             for cell in sorted(adoption.cells, key=lambda cell: cell.year)],
+                      quarters)
+            for name, adoption, quarters in cards]
+
+
+def _share_card(title: str, runs: list[_ShareRun]) -> str:
+    """A share of the decks a quarter, a column each, for every year on record,
+    oldest first: an archetype's Share over time (issue #445) and a card's Adoption
+    over time (issue #447), titled ``title``.
+
+    ``runs`` is the series, the page's own first. Two or more draw a column each a
+    slot in the palette's hues in that order, named in the key: an archetype pair
+    in the two its running count draws them in, a pair of cards in three, the
+    third the decks running both. Under each year its figure from the yearly
+    series, with "so far" on the newest: one series' share and decks, or each
+    series' share and decks beside its swatch, then the year's decks. Three
+    columns a slot leave no room for a figure over each, so they carry none.
 
     A slot no event was registered in draws nothing and says so. A quarter the
-    archetype has no deck in is a real zero, a stub on the baseline. A quarter of
+    series has no deck in is a real zero, a stub on the baseline. A quarter of
     fewer than :data:`trends.MIN_QUARTER_DECKS` decks is drawn hollow, with a key
     line only where one is, and sets no part of the scale (:func:`_share_top`): one
     past the top is cut open at the top of the plot and still prints its share.
-    Each column's hover text carries the quarter's decks. The frame is the running
-    count's under it (:func:`_count_chart`): the y title, three lines of scale and a
-    dashed rule where each later year starts.
+    Each column says its share over its decks and quarter under the pointer or a
+    finger (:data:`theme.SHARE_JS`), a pair's with its series' name first, and a
+    slot with no event says so: no mark carries a ``title``, which would be a
+    second box. The frame is the running count's (:func:`_count_chart`): the y
+    title, three lines of scale and a dashed rule where each later year starts.
     """
-    years = [sorted((cell for cell in shares.cells if cell.tag == tag),
-                    key=lambda cell: cell.year) for tag, _ in sides]
-    runs = [quarters[tag] for tag, _ in sides]
-    by_quarter = [{(cell.year, cell.quarter): cell for cell in run} for run in runs]
-    top = _share_top(runs)
-    latest = latest_deck_year(shares)
-    paired = len(sides) > 1
+    by_quarter = [{(cell.year, cell.quarter): cell for cell in run.quarters} for run in runs]
+    top = _share_top([run.quarters for run in runs])
+    latest = runs[0].years[-1][0]
+    paired, figures = len(runs) > 1, len(runs) < 3
+    hues = palette.CATEGORICAL
     plotted, named, hollow = "", "", False
-    for cells in zip(*years):
-        year = cells[0].year
+
+    def tip(strong: str, more: str) -> str:
+        return (f"data-tip='{html.escape(strong, quote=True)}' "
+                f"data-tip-more='{html.escape(more, quote=True)}'")
+
+    for at, (year, _, total) in enumerate(runs[0].years):
         slots = ""
         for quarter in range(1, 5):
             if (year, quarter) not in by_quarter[0]:
-                slots += (f"<div class='share-q none' title='{year} Q{quarter}: no event'>"
+                slots += (f"<div class='share-q none' {tip('No event', f'{year} Q{quarter}')}>"
                           f"<span class='share-gone'>No event</span><span class='share-qn'>Q{quarter}"
                           "</span></div>")
                 continue
             thin = by_quarter[0][year, quarter].total < MIN_QUARTER_DECKS
             columns = ""
-            for (_, name), run, hue in zip(sides, by_quarter, _PAIR_HUES):
-                cell = run[year, quarter]
+            for run, cells, hue in zip(runs, by_quarter, hues):
+                cell = cells[year, quarter]
                 share = cell.n / cell.total
                 hollow = hollow or (thin and cell.n > 0)
-                said = html.escape(f"{year} Q{quarter}: {name} {numfmt.share(share)}, "
-                                   f"{numfmt.count_of(cell.n, cell.total, 'decks')}",
-                                   quote=True)
+                said = (f"{run.name} " if paired else "") + numfmt.share(share)
+                more = (f"{numfmt.count_of(cell.n, cell.total, 'decks')} \u00b7 "
+                        f"{year} Q{quarter}")
                 classes = ("share-col" + ("" if cell.n else " zero")
                            + (" cut" if share > top else ""))
                 columns += (f"<span class='{classes}' style='--share:{min(share, top):.5f};"
-                            f"--hue:{hue}' "
-                            f"title='{said}'><em>{numfmt.share(share) if cell.n else ''}"
+                            f"--hue:{hue}' {tip(said, more)}>"
+                            f"<em>{numfmt.share(share) if cell.n and figures else ''}"
                             "</em></span>")
             slots += (f"<div class='share-q{' thin' if thin else ''}'>{columns}"
                       f"<span class='share-qn'>Q{quarter}</span></div>")
         plotted += f"<div class='share-year'>{slots}</div>"
         sofar = "<span class='share-sofar'> so far</span>" if year == latest else ""
-        cell = cells[0]
         if paired:
             said = "".join(
-                f"<span class='share-side'>{_swatch(hue)}{numfmt.share(side.share)}"
-                f"<span class='share-n'> {side.n:,}</span></span>"
-                for side, hue in zip(cells, _PAIR_HUES))
-            said += f"<span class='share-of'>of {cell.year_total:,}"
+                f"<span class='share-side'>{_swatch(hue)}{numfmt.share(n / total)}"
+                f"<span class='share-n'> {n:,}</span></span>"
+                for (_, n, total), hue in ((run.years[at], hue) for run, hue in zip(runs, hues)))
+            said += f"<span class='share-of'>of {total:,}"
         else:
-            said = (f"<span class='share-side'>{numfmt.share(cell.share)}</span>"
-                    f"<span class='share-of'>{cell.n:,} / {cell.year_total:,}")
+            n = runs[0].years[at][1]
+            said = (f"<span class='share-side'>{numfmt.share(n / total)}</span>"
+                    f"<span class='share-of'>{n:,} / {total:,}")
         named += (f"<div class='share-yname'><b>{year}{sofar}</b>{said}"
                   "<span class='share-unit'>&nbsp;decks</span></span></div>")
-    key = "".join(f"<span class='share-who'>{_swatch(hue)}{html.escape(name)}</span>"
-                  for (_, name), hue in zip(sides, _PAIR_HUES)) if paired else ""
+    key = "".join(f"<span class='share-who'>{_swatch(hue)}{html.escape(run.name)}</span>"
+                  for run, hue in zip(runs, hues)) if paired else ""
     key += (f"<span class='share-who'><span class='key-hollow'></span>A quarter of fewer than "
             f"{MIN_QUARTER_DECKS} decks</span>" if hollow else "")
     ticks = "".join(f"<i class='share-tick' style='top:{at}'>{value * 100:g}%</i>"
                     for at, value in (("0", top), ("50%", top / 2), ("100%", 0)))
     return (
-        _chart_heading("Share over time")
+        _chart_heading(title)
         + (f"<div class='share-key'>{key}</div>" if key else "")
-        + f"<div class='share-chart{' paired' if paired else ''}' style='--top:{top:g}'>"
+        + f"<div class='share-chart{' paired' if paired else ''}"
+        f"{'' if figures else ' three'}' style='--top:{top:g}'>"
         "<div class='fin-ytitle'>Share of decks, a column a quarter</div>"
         f"<div class='share-plot'><div class='share-data'>{ticks}"
         f"<div class='share-years'>{plotted}</div></div></div>"
         f"<div class='share-ynames'>{named}</div></div>")
 
 
-def _adoption_tiles(adoption: Series, this_year: str) -> list[parts.Tile]:
-    """The two tiles an adoption series states: the share in the record's latest
-    year, labelled ``this_year`` with that year, and its change from the year before.
-
-    The series' last two cells, so the tiles are the chart's last two points. The
-    change is the difference of the two shares as written (:func:`numfmt.share_change`).
-    """
-    latest = adoption.cells[-1]
-    if len(adoption.cells) > 1:
-        before = adoption.cells[-2]
-        change = parts.Tile(
-            f"Change from {before.year}",
-            numfmt.share_change(latest.share, before.share),
-            f"from {numfmt.share(before.share)}",
-        )
-    else:
-        change = parts.Tile("Change from last year", "n/a", "No earlier year on record")
-    return [
-        parts.Tile(f"{this_year} in {latest.year}", numfmt.share(latest.share),
-                   numfmt.count_of(latest.count, latest.year_total, "decks")),
-        change,
-    ]
-
-
 def _card_tiles(
-    usage: Subgraph, adoption: Series, archetypes_on_record: int,
-    classes: Mapping[str, int],
+    usage: Subgraph, archetypes_on_record: int, classes: Mapping[str, int],
 ) -> list[parts.Tile]:
-    """A card's four tiles, read off its usage query and its adoption chart (#329).
+    """A card's two tiles, read off its usage query (#329).
 
+    The decks running it and the archetypes that do are the usage query's card node
+    and its archetype nodes, the ones the Usage card's table reads (#432). So a tile
+    cannot disagree with the table, and a board filter scopes both as it scopes it.
     The adoption in the record's latest year and its change from the year before
-    are the chart's last two points. The decks running it and the archetypes that
-    do are the usage query's card node and its archetype nodes, the ones the Usage
-    card's table reads (#432). So a tile cannot disagree with the table or the
-    chart, and a board filter scopes all four as it scopes both.
+    were two tiles more until #447: Adoption over time prints every year's share.
     Each count carries its share of the whole on record (#340): the decks of every
     deck, the archetypes of ``archetypes_on_record``.
 
@@ -1532,7 +1536,6 @@ def _card_tiles(
     card = usage.nodes[0]
     archetypes = sum(node.kind == "Archetype" for node in usage.nodes)
     return [
-        *_adoption_tiles(adoption, "Adoption"),
         parts.Tile("Decks",
                    f"{card.decks:,} ({numfmt.share(card.decks / card.total_decks)})",
                    f"of {card.total_decks:,} on record"),
@@ -1544,20 +1547,18 @@ def _card_tiles(
     ]
 
 
-# What the decks running two cards are called, on the tile and on the chart's line.
+# What the decks running two cards are called, as the chart's third series.
 _TOGETHER = "Together"
 
 
 def _pair_tiles(together: Series, cards: list[tuple[str, Series]]) -> list[parts.Tile]:
-    """Two cards' four tiles: how much they are played together, and how much of
-    each card that is (issue #329).
+    """Two cards' two tiles: how much of each card's decks run the other (issue #329).
 
-    The first two are a card's own, for the decks running both: their share of the
-    latest year's decks, and how that moved. They move when either card is played
-    more or less, whatever the two have to do with each other. The last two are the
-    co-occurrence itself, once from each side: of the decks running one card, the
-    share that also run the other. The two sides differ, since a staple's decks are
-    mostly not running any one partner while that partner's decks mostly run the
+    The co-occurrence itself, once from each side: of the decks running one card,
+    the share that also run the other. Two tiles before them stated the decks
+    running both as a share of the latest year's decks and how that moved, until
+    #447: Adoption over time prints that share for every year, as its third series.
+    The two sides differ, since a staple's decks are mostly not running any one partner while that partner's decks mostly run the
     staple, so each is stated under its own card's name. Each note then says how
     much of the rest of the record runs the other card (issue #436): the other
     card's decks outside the pair, over the decks not running this one, so the
@@ -1565,14 +1566,14 @@ def _pair_tiles(together: Series, cards: list[tuple[str, Series]]) -> list[parts
     every deck on record runs has no other decks, and no sentence.
 
     ``together`` is the pair's adoption series and ``cards`` each card's own, by
-    display name: the three lines the chart under the head draws. A deck count is
+    display name: the three series the chart under the head draws. A deck count is
     a series' counts summed over the years, and so is every deck on record, so
     every figure here is the chart's. A card no deck runs has no share to state.
     """
     both = sum(cell.count for cell in together.cells)
     total = sum(cell.year_total for cell in together.cells)
     own = [sum(cell.count for cell in adoption.cells) for _, adoption in cards]
-    tiles = _adoption_tiles(together, _TOGETHER)
+    tiles = []
     for side, (name, _) in enumerate(cards):
         decks, other = own[side], own[1 - side]
         note = f"{numfmt.count_of(both, decks)} run both"
@@ -1589,15 +1590,15 @@ def _pair_years_card(together: Series, cards: list[tuple[str, Series]]) -> str:
     """Two cards' co-occurrence year by year, as a table under their adoption chart
     (issue #351).
 
-    The head's last two tiles, once for each year on record: of the decks running
+    The head's two tiles, once for each year on record: of the decks running
     one card that year, the share that also run the other, with both counts. The
     chart over it draws the decks running both as a share of all decks, which moves
     when either card is played more or less, whatever the two have to do with each
     other. This is the share of each card's own decks: the co-occurrence itself,
     once from each side.
 
-    ``together`` and ``cards`` are what :func:`_pair_tiles` takes, the three lines
-    of the chart, so a card's counts here sum to its tile. A share of a count is a
+    ``together`` and ``cards`` are what :func:`_pair_tiles` takes, three of the
+    chart's series, so a card's counts here sum to its tile. A share of a count is a
     direct observation (ADR 0013): every year is stated, however few decks it
     rests on, with the counts beside it. Only a year the card has no deck in has no
     share to state. The caption names the columns and no direction: nothing here
@@ -2326,9 +2327,10 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "footer read that one number. The newest year is still filling, so its figures "
         "move as events are added. The timelines are the exception: they take each "
         "event on its own registration date rather than in a year, to place it (one "
-        "archetype's) or to put the events in order (a pair's). So does an "
-        "archetype's Share over time, which counts each event in the quarter of "
-        "that date, inside the year it counts in everywhere else.",
+        "archetype's) or to put the events in order (a pair's). So do an "
+        "archetype's Share over time and a card's Adoption over time, which count "
+        "each event in the quarter of that date, inside the year it counts in "
+        "everywhere else.",
     ),
     (
         "faq-meta",
@@ -2714,7 +2716,19 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "The board control changes the top of that fraction only. Picking \"Side\" "
         "counts only the decks that ran the card there, still against every "
         "deck played that year, so it narrows what counts as running the card but not "
-        "what it is a share of.",
+        "what it is a share of.\n\n"
+        "The chart draws that share a quarter at a time, a column each, with each "
+        "year's share and decks printed under its four quarters. An event counts in "
+        "the quarter its first list was registered in, and in the year it counts in "
+        "everywhere else, so a year's quarters add up to the year. A quarter of fewer "
+        f"than {MIN_QUARTER_DECKS} decks is drawn hollow, in outline: a deck or two "
+        "moves its share a long way, so a hollow column sets no part of the scale. "
+        "One taller than the scale is cut open at the top and still says its share. "
+        'A quarter with no event at all says "No event", which is not a zero: a '
+        "quarter with events and none of the card's decks is a flat stub on the "
+        "baseline. For two cards each quarter has three columns: the first card, the "
+        'second, and "Together", the decks running both, each a share of every deck '
+        "that quarter.",
     ),
     (
         "faq-usage",
@@ -2896,9 +2910,9 @@ def _board_phrase(board: str) -> str:
 def _adoption_cards(subject: str, second: str | None) -> list[str]:
     """The cards an adoption trend plots: the subject, then an optional second card.
 
-    The subject leads (its trace draws first and keeps its colour, §5), and with no
+    The subject leads (its column draws first and keeps its colour, §5), and with no
     subject nothing draws even if a second is chosen. A second card equal to the
-    subject collapses to one line. This is the only multi-card compare (#126): the
+    subject collapses to that card alone. This is the only multi-card compare (#126): the
     arbitrary overlay is gone, so the list holds at most two cards.
     """
     if not subject:
@@ -2917,14 +2931,6 @@ _LEADERBOARD_ROWS = 100
 _FIND_LIMIT = 6
 
 
-# The chart chrome, drawn once from the design tokens (§2/§6) so a hardcoded grey
-# can never assume a background the app no longer inherits: the gridline is the
-# hairline border token, the axis, ticks, and font the muted token. Concrete hexes
-# rather than `var(--token)` because Plotly draws the chart as SVG the CSS custom
-# properties never reach.
-_GRID = theme.TOKENS["border"]
-_AXIS = theme.TOKENS["text-mute"]
-_SURFACE = theme.TOKENS["surface"]
 # What the ▽ on a running count's step means, in its key (issue #442). Not
 # `numfmt.IMPUTED_MARK`: the asterisk means "a number this project worked out in place
 # of one the source did not record" (ADR 0016), and a bound is a different claim, an
@@ -2933,132 +2939,10 @@ _SURFACE = theme.TOKENS["surface"]
 _BOUND_LEGEND = "Drawn at the best it could have been"
 
 
-def _observation_marker(colour: str) -> dict:
-    """A hollow observation marker (ADR 0013) on a 2px surface ring (§6).
-
-    The points are the observations, so they read as hollow rings in the series
-    colour. The ring is a filled marker whose fill is the chart surface: on the
-    surface it reads hollow, but where two markers overlap the top one's surface
-    fill occludes the ring beneath it rather than letting the two rings cross into
-    mud. The 2px outline is the series colour; the thin dashed join stays the
-    caller's line, which only joins the points and asserts no trend between them.
-    """
-    return dict(size=12, symbol="circle", color=_SURFACE, line=dict(width=2, color=colour))
-
-
-# A figure carrying its legend below the plot is taller than Plotly's 450px default by
-# the room that legend needs. Sized against the worst case, the meta chart's fourteen
-# archetypes at phone width, where they stack one per row; the same legend packs into
-# two rows at desktop width, so the plot simply gets the difference back. One height has
-# to serve both, because a figure has one layout and the row count is a function of the
-# width it is drawn at.
-#
-# It is not optional. A figure merely *told* to put its legend below, without the height
-# for it, lays that legend out past its own bottom edge and Plotly clips the overflow --
-# measured as the last two of fourteen archetypes missing at phone width, on the meta
-# share chart Metagame drew until #334.
-_LEGEND_BELOW_HEIGHT = 640
-
-# The legend's title sits a step above its entries, which take the figure's 12px: it
-# names what the whole box is, so at the entries' own size it read as one more entry
-# rather than as their heading.
-_LEGEND_TITLE_SIZE = 14
-
 # Every finish axis says which end is winning. The score is flipped from the raw
 # placement (a 1st place is 1, not 1st), so without it the reader's guess about which way
 # the plot runs is a coin toss. Named once because three charts state it.
 _SCORE_DIRECTION = "1 = first, 0 = last"
-
-
-def _legend_below_plot(fig: pgo.Figure, title: str) -> None:
-    """Lay a figure's legend horizontally under the plot, with the height to fit it.
-
-    Plotly's default puts the legend to the right *inside the figure's width*, so it
-    takes its space from the plot: at a phone's 390px the meta chart's fourteen
-    archetype names claimed about half of it and crushed the lines into a strip. The
-    figure is one image with one layout, so there is no width-conditional fix here
-    (no media query reaches into an SVG Plotly lays out itself); the legend has to sit
-    somewhere that costs no width at any size, which means above or below.
-
-    Below, not above: on these two charts the legend is long enough to wrap, and a
-    wrapping legend above the plot pushes the plot itself down the page, away from
-    the heading that names it.
-
-    The title sits on ``top`` rather than Plotly's ``left`` default for a horizontal
-    legend: to the left of a wrapping row of entries it reads as a stray label beside
-    the strip rather than as its heading. ``y`` clears the x-axis title, which
-    the legend otherwise overlaps at the default offset.
-    """
-    fig.update_layout(legend=dict(
-        title=dict(text=title, side="top", font=dict(size=_LEGEND_TITLE_SIZE)),
-        orientation="h", yanchor="top", y=-0.22, xanchor="left", x=0,
-        # No fill and no outline: a hairline box round the strip was tried and dropped
-        # at the maintainer's call (2026-07-26), so do not add one back. The legend
-        # sits directly on the chart ground, which is already the card's own surface.
-        bgcolor="rgba(0,0,0,0)",
-    ))
-    # Only reserve the room when a legend will actually be drawn. Plotly draws one for
-    # two or more legend-carrying traces and suppresses it for one, so a single-card
-    # adoption chart would otherwise hold 190px open under the plot for a legend that
-    # never arrives. Counted over the traces that carry an entry, not every trace.
-    if sum(1 for t in fig.data if t.showlegend is not False) > 1:
-        fig.update_layout(height=_LEGEND_BELOW_HEIGHT)
-
-
-def _style_trend_chart(fig: pgo.Figure, y_title: str) -> None:
-    """The dark-theme styling both trend charts share (the meta and one card).
-
-    Transparent backgrounds so the chart sits on the app's own surface rather than
-    Plotly's white card, with the axis, ticks, and gridlines on the design tokens
-    (§6). The title no longer rides the figure: it is a page heading the caller
-    draws above the plot (§6), so the figure carries no Plotly-font title. Only the
-    y-axis label differs between the two charts (a share of the meta, or a card's
-    adoption), so it is passed in; the rest is held in one place so the two cannot
-    drift apart. The caller adds its own legend, the one thing they do not share.
-
-    The chart chrome is set in the app's own body face, not Plotly's default
-    ``"Open Sans", verdana, arial``: a figure left unstated renders its axis titles,
-    ticks, legend and hovers in a stack nothing else on the page uses, and the whole
-    point of §1 is that every surface follows one direction. ``gr.Plot`` draws into
-    the page's own DOM rather than an iframe, so the ``@font-face`` the theme injects
-    already covers the SVG, and naming the stack here is all it takes.
-
-    The box over a hovered point is stated here too (issue #325), because it follows
-    none of the above: left alone Plotly sets it in Arial whatever the figure's font
-    is, fills it with the colour of the trace under it, and outlines and letters it
-    in whichever of dark grey and white contrasts with that fill. Measured on the
-    running page over the chart Meta opens on, that was a pale pink box with grey
-    text over one line and a dark one with white text over another. It is a small
-    card, so it takes the card's surface and hairline and the page's primary ink.
-    """
-    fig.update_layout(
-        hovermode="closest",
-        hoverlabel=dict(
-            bgcolor=theme.TOKENS["surface"], bordercolor=theme.TOKENS["border"],
-            font=dict(family=theme.FONT_STACK, color=theme.TOKENS["text"]),
-        ),
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(color=_AXIS, family=theme.FONT_STACK),
-        margin=dict(t=8, r=8, b=8, l=8),
-    )
-    # Caution: this is a category x-axis. An annotation anchored with xref="x" and a
-    # numeric-looking value (a year) does NOT snap to the matching category slot; Plotly
-    # places it at the linear coordinate (2024), off the categories, and autorange chases
-    # it, crushing the real points into one edge. The pilot performance chart (retired
-    # by #411) hit exactly this with its refusal captions and moved to a linear year
-    # axis; if the meta/adoption charts ever gain an x-anchored annotation, do the same
-    # rather than debugging the blow-up from scratch.
-    fig.update_xaxes(
-        title="Year", type="category", categoryorder="category ascending",
-        gridcolor=_GRID, linecolor=_AXIS, zeroline=False,
-    )
-    # A trimmed two-decimal percent, not a rounded whole one: fringe shares sit
-    # below 1% (a card in a handful of a 2000-deck year), and rounding to integer
-    # percents would floor them to "0%" and collide adjacent ticks on one label.
-    fig.update_yaxes(
-        title=y_title, tickformat=numfmt.SHARE_TICKFORMAT, rangemode="tozero",
-        gridcolor=_GRID, linecolor=_AXIS, zerolinecolor=_AXIS,
-    )
 
 
 def _deck_example(pick: DeckExample | None, said: str = "") -> str:
@@ -3279,57 +3163,6 @@ def _field_card(
         + f"<div class='field' style='--leader:{leader:.5f};--tallest:{tallest:.5f}'>"
         f"<table class='data-table'><thead>{head}</thead><tbody>"
         f"{''.join(row(at, one) for at, one in enumerate(listed))}</tbody></table></div>")
-
-
-def _adoption_figure(cards: list[tuple[str, Series]]) -> pgo.Figure:
-    """One or more cards' adoption (share of that year's decks) over the years.
-
-    A trace per card, so the subject and its co-occurrence pair can be compared on one
-    axis, and on the two-card view a last trace for the decks running both. Each takes a direct hue from the shared eight-hue set by entity (§5), the
-    subject first, so a card keeps its colour as the compare set changes rather than
-    repainting on its position. Adoption carries no floor: every year
-    is plotted, including the zeros of years a card sat out, so a line shows the
-    card entering rather than skipping a gap (ADR 0013). Share, not raw count, is
-    the y-value, because the year bases differ (a thin early year against a fat
-    recent one) and a count line would read a bigger meta as more adoption; each
-    point's hover carries the raw count over the year total so the sample size is
-    in hand. As with the meta-share chart the points are drawn large and hollow and
-    the connecting line thin and dashed, a reminder it only joins observations and
-    asserts no trend between them. The board the count is scoped to rides in the
-    page heading the caller draws above the chart, since it changes what the line means.
-    """
-    fig = pgo.Figure()
-    # Each card takes a direct hue from the shared eight-hue set by entity (§5), the
-    # subject first, so a card keeps its colour as the compare set changes. The list is
-    # the subject plus at most one co-occurrence card (#126), and with two the line of
-    # the decks running both (#329), so the set never runs out and no line reaches
-    # `assign`'s past-eight None.
-    # Plotly cannot read a stylesheet variable, so this chart keeps the dark palette's
-    # hexes in either palette until #447 replaces it with a page of the app's own.
-    dark = dict(zip(palette.CATEGORICAL, palette.HUES["dark"].categorical))
-    colours = {name: dark[hue] for name, hue in palette.assign([n for n, _ in cards]).items()}
-    for card_name, series in cards:
-        colour = colours[card_name]
-        cells = sorted(series.cells, key=lambda c: c.year)
-        fig.add_trace(pgo.Scatter(
-            x=[str(c.year) for c in cells],
-            y=[c.share for c in cells],
-            customdata=[[numfmt.share(c.share), numfmt.count_of(c.count, c.year_total, "decks")]
-                        for c in cells],
-            name=card_name,
-            mode="lines+markers",
-            line=dict(width=1, dash="dash", color=colour),
-            marker=_observation_marker(colour),
-            hovertemplate=(
-                f"%{{x}} · {card_name} · %{{customdata[0]}} · "
-                "%{customdata[1]}<extra></extra>"
-            ),
-        ))
-    _style_trend_chart(fig, "Adoption (share of decks)")
-    _legend_below_plot(fig, "Card")
-    return fig
-
-
 
 
 @dataclass(frozen=True)
@@ -3847,7 +3680,8 @@ def build_app(artifact: Path) -> gr.Blocks:
             # The share of this page's archetypes a quarter, a pair in the palette's
             # first two hues in pick order: the ones the running count under it draws
             # the same archetypes in.
-            gr.update(value=_share_card(sides, trend_series, quarter_shares)),
+            gr.update(value=_share_card(
+                "Share over time", _archetype_runs(sides, trend_series, quarter_shares))),
             gr.update(value=count_card),
         )
 
@@ -3855,34 +3689,23 @@ def build_app(artifact: Path) -> gr.Blocks:
     # pick's query is) rather than precomputed like the whole meta matrix. It is the same
     # trend in both card views (#126): Card overview draws the subject alone scoped to
     # a board, Co-occurrence draws the subject plus the co-occurrence pair's second
-    # card, board-agnostic (board is None, no board qualifier reaches the plot).
-    def adoption_series(subject: str, second: str | None, board: str | None):
-        # Each card's adoption, by display name, the subject first. Read once per
-        # draw and handed to the chart and to the tiles (#329), so the two are one
-        # reading. `board or None` collapses the either-board reading ("") and the
-        # board-agnostic sentinel (None) to the same unfiltered count over both boards.
-        conn = ladybug.Connection(db)
+    # card, board-agnostic (board is None, no board qualifier reaches the chart).
+    def adoption_series(conn, subject: str, second: str | None, board: str | None):
+        # Each card's adoption, by display name, the subject first, with its quarters
+        # (#447): its years and quarters read once per draw and handed to the chart
+        # and the pair's head (#329), so the two are one reading. `board or None`
+        # collapses the either-board reading ("") and the board-agnostic sentinel
+        # (None) to the same unfiltered count over both boards.
         return [
-            (card_names[canon], run_series(conn, CardAdoptionOverTime(canon, board or None)))
+            (card_names[canon], run_series(conn, CardAdoptionOverTime(canon, board or None)),
+             card_adoption_by_quarter(conn, canon, board or None))
             for canon in _adoption_cards(subject, second)
         ]
 
-    def draw_adoption(series: list[tuple[str, Series]]):
-        # Returns the heading, the plot, and a refusal note. With no card picked the
-        # whole results stack is hidden by the view callback, so this simply hides its
-        # three parts; a drawn result fills the heading and plot.
-        if not series:
-            hide = gr.update(visible=False)
-            return hide, hide, hide
-        return (
-            gr.update(
-                # No caption: the board is stated once, in the page head (#425).
-                value=_chart_heading("Adoption over time"),
-                visible=True,
-            ),
-            gr.update(value=_adoption_figure(series), visible=True),
-            gr.update(visible=False),
-        )
+    def draw_adoption(cards: list[tuple[str, Series, list[QuarterCell]]]):
+        # A card's Adoption over time, a column a quarter (#447). No caption: the
+        # board is stated once, in the page head (#425).
+        return gr.update(value=_share_card("Adoption over time", _card_runs(cards)))
 
     # The race is field-wide, so it is computed once here rather than behind a
     # callback: one query at startup, and the tab below is what it produced. Exactly
@@ -4307,7 +4130,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                 archetype_head = gr.HTML(visible=False, padding=False)
                 with gr.Group(visible=False, elem_classes="results-stack") as archetype_results:
                     with gr.Group(elem_classes="insight-card"):
-                        share_card = gr.HTML(padding=False)
+                        share_card = gr.HTML(padding=False, js_on_load=theme.SHARE_JS)
                     with gr.Group(elem_classes="insight-card"):
                         archetype_count = gr.HTML(padding=False)
 
@@ -4407,9 +4230,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                     with gr.Group(elem_classes="insight-card"):
                         cov_usage_out = gr.HTML(padding=False, js_on_load=theme.STANDINGS_JS)
                     with gr.Group(elem_classes="insight-card"):
-                        cov_adopt_heading = gr.HTML(visible=False, padding=False)
-                        cov_adopt_note = gr.Markdown(visible=False)
-                        cov_adopt_plot = gr.Plot(visible=False)
+                        cov_adopt_out = gr.HTML(padding=False, js_on_load=theme.SHARE_JS)
 
             # Co-occurrence: card + second card (optional) + top-N + drop-lands, two
             # plots. Board-agnostic: no board control, so the adoption trend counts
@@ -4424,98 +4245,90 @@ def build_app(artifact: Path) -> gr.Blocks:
                     with gr.Group(elem_classes="insight-card"):
                         cooc_played_out = gr.HTML(padding=False, js_on_load=theme.STANDINGS_JS)
                     with gr.Group(elem_classes="insight-card"):
-                        cooc_adopt_heading = gr.HTML(visible=False, padding=False)
-                        cooc_adopt_note = gr.Markdown(visible=False)
-                        cooc_adopt_plot = gr.Plot(visible=False)
+                        cooc_adopt_out = gr.HTML(padding=False, js_on_load=theme.SHARE_JS)
                     # The co-occurrence itself, year by year (#351). Two cards only:
                     # one card has no pair to state, so its card is taken down.
                     with gr.Group(elem_classes="insight-card", visible=False) as cooc_years_card:
                         cooc_years_out = gr.HTML(padding=False)
 
-            def card_head(c: str, descriptor: str, usage: Subgraph, adoption: Series,
+            def card_head(c: str, descriptor: str, usage: Subgraph,
                           classes: Mapping[str, int]):
-                # The top of a card's page (#329): its name, a descriptor, and the four
-                # tiles, read off the usage query, the card's decks by broad class and
-                # the adoption chart of this draw.
+                # The top of a card's page (#329): its name, a descriptor, and the two
+                # tiles (#447), read off the usage query and the card's decks by broad
+                # class.
                 return gr.update(
                     value=parts.page_head(
                         card_names[c], descriptor,
-                        _card_tiles(usage, adoption, archetype_total, classes)),
+                        _card_tiles(usage, archetype_total, classes)),
                     visible=True,
                 )
 
             def draw_card_overview(c: str, board: str):
                 # One draw: the usage query, the card's decks by broad class and the
-                # adoption series, all scoped to the one board (#126). The tiles are
-                # read off all three, and the Usage card off the first two (#432).
-                # No compare card here, so the adoption plots the subject alone.
+                # adoption series, all scoped to the one board (#126). The tiles and
+                # the Usage card are read off the first two (#432, #447). No compare
+                # card here, so the adoption draws the subject alone.
                 # The results stack shows only when a card is picked (§14).
-                # draw_adoption returns (heading, plot, note).
                 if not c:
                     hide = gr.update(visible=False)
-                    return (hide, hide, gr.update(), *draw_adoption([]))
+                    return (hide, hide, gr.update(), gr.update())
                 conn = ladybug.Connection(db)
                 usage = run_query(conn, CardUsage(c, board or None))
                 classes = card_classes(conn, c, board or None)
-                series = adoption_series(c, None, board)
                 return (
-                    card_head(c, f"Card, counted {_board_phrase(board)}.",
-                              usage, series[0][1], classes),
+                    card_head(c, f"Card, counted {_board_phrase(board)}.", usage, classes),
                     gr.update(visible=True),
                     gr.update(value=_usage_card(
                         usage, classes, pages, deck_examples(conn, c, board or None))),
-                    *draw_adoption(series),
+                    draw_adoption(adoption_series(conn, c, None, board)),
                 )
 
             def draw_cooccurrence(c: str, c2: str, n: int, dl: bool):
                 # One draw: the co-occurrence query and the adoption series. The trend
-                # is board-agnostic (board=None, no board qualifier reaches the plot) and
-                # plots the pair: the subject alone, or both cards when a second is
+                # is board-agnostic (board=None, no board qualifier reaches the chart) and
+                # draws the pair: the subject alone, or both cards when a second is
                 # chosen (#126). With one card the head is that card's, over either
                 # board: the view has no board control, so it reads the usage query
                 # and the decks by broad class unfiltered, for the two tiles the
                 # Played with card does not hold. With two it is the pair's.
                 if not c:
                     hide = gr.update(visible=False)
-                    return (hide, hide, gr.update(), *draw_adoption([]),
-                            hide, gr.update())
+                    return (hide, hide, gr.update(), gr.update(), hide, gr.update())
                 conn = ladybug.Connection(db)
                 cooccurrence = run_query(conn, CardCooccurrence(c, c2 or None, int(n), bool(dl)))
-                series = adoption_series(c, c2, None)
+                series = adoption_series(conn, c, c2, None)
                 if len(series) == 2:
                     # Two cards: the page is about the decks running both, so its
-                    # head is too, and the chart draws them as a third line, whose
-                    # last point is the head's first tile.
+                    # head is too, and the chart draws them as a third series.
                     together = run_series(conn, PairAdoptionOverTime(c, c2))
+                    cards = [(name, adoption) for name, adoption, _ in series]
                     head = gr.update(
                         value=parts.page_head(
                             f"{card_names[c]} and {card_names[c2]}",
                             "Two cards, and what the decks running both also run.",
-                            _pair_tiles(together, series)),
+                            _pair_tiles(together, cards)),
                         visible=True,
                     )
                     years = (gr.update(visible=True),
-                             gr.update(value=_pair_years_card(together, series)))
-                    series = [*series, (_TOGETHER, together)]
+                             gr.update(value=_pair_years_card(together, cards)))
+                    series = [*series,
+                              (_TOGETHER, together, pair_adoption_by_quarter(conn, c, c2))]
                 else:
                     head = card_head(
                         c, "Card, and the cards it is most often played with.",
-                        run_query(conn, CardUsage(c)), series[0][1],
-                        card_classes(conn, c))
+                        run_query(conn, CardUsage(c)), card_classes(conn, c))
                     years = (gr.update(visible=False), gr.update())
                 return (
                     head,
                     gr.update(visible=True),
                     gr.update(value=_played_with_card(
                         cooccurrence, [card_names[key] for key in cooccurrence.cards], pages)),
-                    *draw_adoption(series),
+                    draw_adoption(series),
                     *years,
                 )
 
-            cov_outputs = [cov_head, cov_results, cov_usage_out,
-                           cov_adopt_heading, cov_adopt_plot, cov_adopt_note]
-            cooc_outputs = [cooc_head, cooc_results, cooc_played_out,
-                            cooc_adopt_heading, cooc_adopt_plot, cooc_adopt_note,
+            cov_outputs = [cov_head, cov_results, cov_usage_out, cov_adopt_out]
+            cooc_outputs = [cooc_head, cooc_results, cooc_played_out, cooc_adopt_out,
                             cooc_years_card, cooc_years_out]
 
             def cards_drawing(c):

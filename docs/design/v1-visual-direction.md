@@ -456,6 +456,10 @@ node scripts/validate_palette.js "#0568ca,#e65f0d,#00785d,#ad8308,#e8538a,#299e1
   timelines" below)._
   _Amended 2026-12-15 (#442): the archetype page draws no timeline, solo or pair, so
   neither is a case of the rule any more. The rule stands._
+  _Amended 2026-12-16 (#447): card adoption, the last line of years, is a column a
+  quarter. No chart draws a dashed join or an observation marker, so this rule and
+  the scope rule under it govern nothing now. A chart drawn as columns is
+  "A card's Adoption over time (#447)" below._
   _Amended 2026-11-16 (#336): a band is painted under that chart now, beneath 12 of
   its 37 markers. It keeps the opaque fill: 35 of the 37 overlap another, and the
   band is faint enough (the accent at 0.10) that the fill is within 22 of 255 of it
@@ -487,9 +491,13 @@ node scripts/validate_palette.js "#0568ca,#e65f0d,#00785d,#ad8308,#e8538a,#299e1
   maintainer's call (2026-07-26), so do not add one back. _Amended 2026-12-15
   (#445): no meta share chart is left. An archetype's share is drawn by the page
   itself, its key over the plot, so card adoption is the one chart under this rule._
+  _Amended 2026-12-16 (#447): card adoption is drawn by the page too, its key over the
+  plot as the archetype's is, so no chart is under this rule._
 - **Chart chrome is set in the app's body face**, never left to Plotly's default
   `"Open Sans", verdana, arial`. `gr.Plot` draws into the page's own DOM, so the
   injected `@font-face` covers the SVG and naming the stack on the figure is enough.
+  _Amended 2026-12-16 (#447): no chart is a Plotly figure, and the app has no
+  `gr.Plot`. Every chart is the page's own markup in the page's own face._
 - **Range slider** (head-to-head): moves out of the figure into a control row
   above the chart; the in-figure "◀ drag ▶" annotation is dropped. _Amended
   2026-12-14 (#422): the head-to-head has no range control. Its chart has the Older
@@ -614,7 +622,7 @@ controls (#328)"._
 | Tab | Views (one Draw per view; a view renders all its plots) |
 |---|---|
 | **Pilots** | **Pilot overview**: neighbourhood (solo) + archetype affinity + performance over time (one pilot); **Head-to-head**: neighbourhood pair + head-to-head timeline (two pilots, second required) |
-| **Cards** | **Card overview**: usage + adoption over time (one card + board); **Co-occurrence**: a "Played with" table + adoption over time, and for a pair its co-occurrence by year (card + second card + top-N + drop-lands, board-agnostic; a co-occurrence graph until #436) |
+| **Cards** | **Card overview**: usage + adoption over time, a column a quarter since #447 (one card + board); **Co-occurrence**: a "Played with" table + adoption over time, and for a pair its co-occurrence by year (card + second card + top-N + drop-lands, board-agnostic; a co-occurrence graph until #436) |
 | **Meta** | meta share over time |
 | **Archetypes** | the metagame landscape: meta share against finish for one year (entered by year) |
 | **Hidden gems** | rare cards crowding their own archetype's best decks (no controls) |
@@ -696,6 +704,9 @@ with no board qualifier text since there is no board control there. It plots bot
 cards when a second is chosen in Co-occurrence, the subject alone otherwise.
 _Amended 2026-11-16 (#329): with a second card it also plots the decks running both,
 as a third line. See "The pages (#329)"._
+_Amended 2026-12-16 (#447): it is a column a quarter, the chart an archetype's share
+is, and with a second card three columns a quarter, the third the decks running
+both. See "A card's Adoption over time (#447)"._
 
 Placement note: *hidden gems* is entered by archetype and outputs cards. It once
 sat under **Meta** (beside meta share) only to keep Meta from being a single-view
@@ -819,6 +830,8 @@ which set a plot off with a top rule alone.
     phone width, and on that chart the legend is the control, so a clipped entry is an
     archetype the reader cannot raise. The height is reserved only when a legend will
     actually be drawn, so a single-series chart keeps its natural height as before._
+    _Amended 2026-12-16 (#447): no trend is a Plotly figure. A chart is the page's
+    markup, as tall as it draws._
   The details panel stays visible inside the graph card without scrolling (§7).
   _Amended 2026-11-16 (#330): the frame is `clamp(525px, 78vh, 840px)` and the graph
   shares it with a panel. See "The graph beside its panel (#330)"._
@@ -903,7 +916,8 @@ and its on-surface methodology blocks.
   and four tiles, where it was the one-line subject line. The pilot head-to-head
   keeps the subject line, since it names a pair. See "The pages (#329)"._
   _Amended 2026-12-14 (#411): a pilot's head is the name over its descriptor, with no
-  tiles. A card's head keeps its four._
+  tiles. A card's head keeps its four._ _Amended 2026-12-16 (#447): a card's head has
+  two, and a pair's two._
   _Amended 2026-12-14 (#412): a pilot's head has tiles again: the leaderboard's box,
   and four more for a pilot with three or more events._
 - **Empty-state guidance lives in the control, not a card.** Before a Draw there
@@ -1140,7 +1154,10 @@ head's caption (§12) and "subject once" (§14).
   (#340), at the maintainer's look:_ the last two carry their share of the whole on
   record, "470 (7.12%)" of 6,597 decks and "48 (34.53%)" of 139 archetypes. The 139
   are the archetypes that are the primary tag of a deck, the rule the count running
-  the card is taken on; a few archetype nodes never are.
+  the card is taken on; a few archetype nodes never are. _Amended 2026-12-16 (#447):
+  the first two are gone. Adoption over time prints every year's share and decks, so
+  a card's head is the decks running it and the archetypes running it, two across at
+  desktop width as on a phone._
 - **Two cards get a head about the pair.** _Added 2026-11-16, after the maintainer's
   look at the running page._ With a second card chosen, Co-occurrence is about the
   decks running both, and its head described the first card alone. It names both
@@ -1156,12 +1173,17 @@ head's caption (§12) and "subject once" (§14).
   the other. A card every deck runs has no rest to read, and its tile keeps the
   count pair alone._ The first pair of tiles moves when either card is
   played more or less; the second is what the two cards have to do with each other.
-  With one card the head stays that card's.
+  With one card the head stays that card's. _Amended 2026-12-16 (#447): the first
+  pair is gone, as the chart's third series prints the share running both for every
+  year. The head is the second pair, "Of A's decks" and "Of B's decks"._
 - **And a line on the chart.** _Added the same day._ The adoption chart on that view
   draws the decks running both as a third line, "Together", after the two cards'
   own. Its last point is the head's first tile, so that figure has its picture and
   its trend. A deck runs both on either board, as the two-card graph's hub counted
   it and the Played with card counts it since #436. One query feeds the line and the tiles (`trends.pair_adoption_over_time`).
+  _Amended 2026-12-16 (#447): "Together" is the third column of each quarter, and no
+  tile states its latest year, since the chart prints every year's. Its quarters are
+  `trends.pair_adoption_by_quarter`._
 - **And the co-occurrence by year.** _Added 2026-11-18 (issue #351)._ The "Together"
   line falls when either card is played less, whatever the two have to do with each
   other, and the co-occurrence itself was stated for the whole record only. A table
@@ -1181,6 +1203,8 @@ head's caption (§12) and "subject once" (§14).
   the record, which holds a place as a number where the graph holds it as a label. A
   card's tiles are the usage graph's card and archetype nodes and the adoption
   chart's last two points, and a board filter scopes them as it scopes both pictures.
+  _Amended 2026-12-16 (#447): no tile is read off the adoption chart. The two that
+  were are gone._
   Co-occurrence draws no usage graph, so there the two usage tiles come from the same
   query run unfiltered: the figures Card overview shows on "Main or side".
   _Amended 2026-12-14 (#411): this holds for a card. A pilot's page has no tiles and
@@ -2724,3 +2748,57 @@ amendment.
 
   The share card alone, Grixis: 516px to 412px at 1440, 508px to 349px on a phone.
   Cradlehoof draws no hollow column, so its card has no key line and is 28px shorter.
+
+## A card's Adoption over time (#407, #447)
+
+Decided 2026-12-15. "Adoption over time", on both views of the Cards tab, was a Plotly
+line of one point a year, and the year hid how a card moved inside it: Thoughtseize is
+59% of 2026's decks and its quarters run 55%, 54%, 57% and 64%, and Super Shredder,
+first seen in 2026, was a single point. The owner picked #445's chart from three
+prototypes on the real record (tag `archive/prototype-407-card-adoption`, variant A),
+and this is that chart carried over, its parts shared. The reasoning is ADR 0013's
+#447 amendment.
+
+- **The chart is the archetype's** ("An archetype's Share over time" above): a column
+  a quarter, hollow under 50 decks and out of the scale, cut past the top, a stub for
+  none, "No event" for a quarter with no event, each year's share and decks under its
+  four quarters, "so far" on the newest. The y title reads "Share of decks, a column a
+  quarter" here too. The board picked narrows the count and never the base.
+- **A pair is three columns a slot**, the first card, the second and "Together", in
+  the palette's first three hues (`palette.CATEGORICAL[:3]`), with a key over the plot
+  naming the three. Three columns leave no room for a figure, so a pair's columns carry
+  none at either width; each says its value under the pointer. Under each year a pair
+  prints its three shares and decks, then "of N decks". On a phone the three sit
+  centred one under another.
+- **Every column says its value at once** (#448's rule): under the pointer and on a
+  tap, in the one box the Community page draws (`.cm-tip`), "64%" over "801 / 1,246
+  decks · 2026 Q4", a pair's naming its series. A slot answers anywhere in its lane,
+  not on the column alone, so a stub or a short column is as easy to reach as a tall
+  one, and a "No event" slot says so. No column carries a `title`. The box and its
+  placing are one part (`theme.tip_js`), shared by the Community charts and both share
+  charts; the archetype's share card takes it as well.
+- **The head**: a card's tiles are the decks running it and the archetypes running it;
+  a pair's are "Of A's decks" and "Of B's decks". "Adoption in", "Change from", and
+  the pair's "Together in" and its change are gone, since the chart prints every
+  year's.
+- **The gap between stacked cards** is the system's, held by a browser test at both
+  widths on both views (20 to 22px).
+- **No Plotly is left.** `_adoption_figure` was the last figure, and with it went the
+  chart styling helpers, `gr.Plot`, and the dependency: a pick on the Cards tab no
+  longer loads Gradio's Plot and PlotlyPlot chunks, about 1.28 MB of script as
+  transferred. The root document is unchanged in practice (251,536 B on main, 251,476
+  on the branch, as transferred).
+- **Measured over every card on the 2026-12 record** (5,610): a year's quarters sum to
+  its adoption cell under each board for every one; 560 draw a hollow column, 362 have
+  one cut, and 3 have no deck in a full quarter. Set by every quarter, a hollow column
+  would be the tallest on the chart for 399 cards.
+- **Card height**, the adoption card on the running app, main against the build:
+
+| Case | 1440px, main / built | 390px, main / built |
+|---|---|---|
+| Thoughtseize | 516 / 412 | 508 / 349 |
+| Super Shredder | 516 / 384 | 508 / 321 |
+| Thoughtseize and Orcish Bowmasters | 706 / 429 | 698 / 406 |
+
+  Super Shredder draws no hollow column, so its card has no key line and is 28px
+  shorter. Nothing scrolls sideways at 390px in any case.

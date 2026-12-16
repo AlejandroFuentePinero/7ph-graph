@@ -256,7 +256,8 @@ def page(record: dict) -> str:
 #
 # A mark says its value in one box (``.cm-tip``): under the pointer, under a
 # finger, where a tap leaves it up until the next tap or a scroll, and on
-# keyboard focus for the marks that can take it, the parts of a year's bar.
+# keyboard focus for the marks that can take it, the parts of a year's bar. The box
+# is a part the share charts use too (``theme.tip_js``, #447).
 SCRIPT = r"""
 const root = element.querySelector('.community');
 const D = JSON.parse(root.dataset.record);
@@ -281,35 +282,7 @@ const step = (max) => {
   return best;
 };
 
-// The one box a mark speaks in. `settle` undoes whatever the last mark lit.
-const tip = document.createElement('div');
-tip.className = 'cm-tip';
-tip.setAttribute('role', 'status');
-root.appendChild(tip);
-let settle = () => {};
-const hush = () => { settle(); settle = () => {}; tip.style.display = 'none'; };
-const say = (x, y, strong, more, undo) => {
-  settle();
-  settle = undo || (() => {});
-  tip.textContent = '';
-  tip.appendChild(document.createElement('b')).textContent = strong;
-  if (more) tip.appendChild(document.createTextNode(more));
-  tip.style.display = 'block';
-  const w = tip.offsetWidth, h = tip.offsetHeight;
-  tip.style.left = Math.max(8, Math.min(x - w / 2, innerWidth - w - 8)) + 'px';
-  tip.style.top = (y - h - 14 < 8 ? y + 18 : y - h - 14) + 'px';
-};
-// A finger lifted leaves the box up; a pointer moved off takes it down.
-const leaving = (ev) => { if (ev.pointerType !== 'touch') hush(); };
-document.addEventListener('pointerdown', (ev) => {
-  if (!ev.target.closest || !ev.target.closest('.cm-plot, .cm-pair, .cm-seg')) hush();
-});
-// A scroll takes the box down, since it is set where the mark was. Not the box of
-// the part the keyboard is on: focus is what scrolled the page to it, so that one
-// is set again where the part now is.
-let focused = null;
-addEventListener('scroll', () => (focused ? focused() : hush()), {passive: true});
-
+""" + theme.tip_js(".cm-plot, .cm-pair, .cm-seg") + r"""
 const yearLines = (svg, x, top, base, labelled) => {
   for (const year of [...D.years, last + 1]) {
     const at = x(dayOf(year));

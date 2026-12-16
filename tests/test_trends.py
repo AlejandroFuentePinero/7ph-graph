@@ -36,8 +36,10 @@ from graph7ph.trends import (
     comparable_points,
     archetypes_with_history,
     beats_a_coin,
+    card_adoption_by_quarter,
     card_adoption_over_time,
     head_to_head_timeline,
+    pair_adoption_by_quarter,
     latest_deck_year,
     majors_held,
     most_played,
@@ -348,6 +350,126 @@ def test_every_archetypes_quarters_sum_to_its_year_on_the_real_record(live_graph
     matrix = meta_share_over_time(live_graph).cells
 
     assert summed == {(c.tag, c.year): [c.n, c.year_total] for c in matrix}
+
+
+def _summed_quarters(quarters) -> dict[int, list[int]]:
+    """Each year's decks and every deck, summed over its quarters."""
+    summed: dict[int, list[int]] = {}
+    for cell in quarters:
+        both = summed.setdefault(cell.year, [0, 0])
+        both[0] += cell.n
+        both[1] += cell.total
+    return summed
+
+
+def test_a_cards_and_a_pairs_quarters_sum_to_their_years_on_the_real_record(live_graph):
+    # Issue #447: each year's quarters sum to that year's cell of the yearly tool, the
+    # decks running the card and every deck both, under each board, so the figure
+    # printed under a year's four columns is theirs. Through both tools for the 30
+    # most played cards and every 40th after them, and for pairs: the two most
+    # played with each other, and each of the three most played cards first seen in
+    # the newest year with the most played card. Every card follows: a deck is at
+    # one event and an event in one year, so summing a card's decks an event over a
+    # year's events is its decks that year, whatever card or board is counted.
+    conn = live_graph
+    assert list(rows(conn.execute(
+        "MATCH (d:Deck) OPTIONAL MATCH (d)-[:PLAYED_AT]->(e:Event) WITH d, count(e) AS n "
+        "WHERE n <> 1 RETURN d.deckId"))) == []
+    assert list(rows(conn.execute(
+        "MATCH (e:Event) OPTIONAL MATCH (e)-[:IN_YEAR]->(y:Year) WITH e, count(y) AS n "
+        "WHERE n <> 1 RETURN e.event"))) == []
+    by_decks = [canon for canon, _ in rows(conn.execute(
+        "MATCH (c:Card)<-[:CONTAINS]-(d:Deck) RETURN c.canon, count(DISTINCT d) AS n "
+        "ORDER BY n DESC, c.canon"))]
+    cards = by_decks[:30] + by_decks[30::40]
+    for canon in cards:
+        for board in (None, "Main", "Side"):
+            assert _summed_quarters(card_adoption_by_quarter(conn, canon, board)) == {
+                c.year: [c.count, c.year_total]
+                for c in card_adoption_over_time(conn, canon, board).cells}, (canon, board)
+
+    newest = max(year for (year,) in rows(conn.execute("MATCH (y:Year) RETURN y.year")))
+    first_seen = dict(rows(conn.execute(
+        "MATCH (c:Card)<-[:CONTAINS]-(:Deck)-[:PLAYED_AT]->(:Event)-[:IN_YEAR]->(y:Year) "
+        "RETURN c.canon, min(y.year)")))
+    entering = [canon for canon in by_decks if first_seen[canon] == newest][:3]
+    assert len(entering) == 3
+    pairs = [(by_decks[0], by_decks[1]), *((canon, by_decks[0]) for canon in entering)]
+    for a, b in pairs:
+        assert _summed_quarters(pair_adoption_by_quarter(conn, a, b)) == {
+            c.year: [c.count, c.year_total]
+            for c in pair_adoption_over_time(conn, a, b).cells}, (a, b)
+
+
+def _write_dated_cards_snapshot(
+    root: Path, decks: list[tuple[str, str, str, str, str]]
+) -> Path:
+    """Write a snapshot of ``(deck_id, event, date, main, side)`` decks over two cards,
+    Lightning Bolt (``b``) and Daze (``d``): ``main`` and ``side`` spell the cards a
+    board runs, so ``"bd"`` runs both and ``""`` neither. Each deck its own pilot, as
+    :func:`_write_adoption_snapshot` says why."""
+    snap = root / "snap"
+    snap.mkdir()
+    cards = {"b": ("card:bolt", "Lightning Bolt"), "d": ("card:daze", "Daze")}
+    (snap / "decks.json").write_text(json.dumps([
+        {
+            "deckId": deck_id,
+            "name": f"{_shared_win(_FIELD_SIZE)} Player {deck_id} - Deck - {event}",
+            "deckName": "Deck", "pilot": f"pilot-{deck_id}", "event": event,
+            "eventId": f"evt_{event}", "eventType": "Tournament", "eventSize": _FIELD_SIZE,
+            "placement": 1, "placementNorm": 0.1, "createdAt": f"{date}T00:00:00+00:00",
+            "colour": "colour:U", "macro": "macro:combo", "engineTags": ["engine:deck"],
+            "engineTagLabels": {"engine:deck": "Deck"}, "primaryTag": "engine:deck",
+            "primaryTagWeights": {"engine:deck": 100},
+        }
+        for deck_id, event, date, _, _ in decks
+    ]))
+    keys = list(cards)
+    (snap / "cards_index.json").write_text(json.dumps({
+        "v": 1,
+        "cards": [{"canon": canon, "name": name, "type": "Instant", "manaValue": 1.0,
+                   "reserved": False, "points": 0, "pointsCompanion": 0}
+                  for canon, name in cards.values()],
+        "decks": {deck_id: {"m": [keys.index(c) for c in main],
+                            "s": [keys.index(c) for c in side]}
+                  for deck_id, _, _, main, side in decks},
+    }))
+    return snap
+
+
+def test_a_cards_quarters_count_its_decks_and_every_deck_under_the_board_picked(
+    tmp_path, built_graph
+):
+    # Issue #447: a card's Adoption over time is a column a quarter, with a quarter
+    # and a year as #445's. By hand: 2024 Q3 holds one event of one deck running
+    # nothing. 2025 Q1 holds two events, five decks: on 10 February Bolt in a main
+    # board, Bolt in a side board and a deck of neither; from 30 March Bolt and Daze
+    # in a main board and, on 2 April, Daze alone, all Q1 as the event's first list
+    # was. 2025 Q4 is Bolt main with Daze side, and a deck of neither. Bolt on either
+    # board is 0 of 1, 3 of 5 and 1 of 2; on the main board 0, 2 and 1, on the side 0,
+    # 1 and 0, of the same decks: the board narrows the count and never the base.
+    decks = [("d1", "Feb25", "2025-02-10", "b", ""), ("d2", "Feb25", "2025-02-10", "", "b"),
+             ("d3", "Feb25", "2025-02-10", "", ""),
+             ("d4", "Easter25", "2025-03-30", "bd", ""),
+             ("d5", "Easter25", "2025-04-02", "d", ""),
+             ("d6", "Nov25", "2025-11-05", "b", "d"), ("d7", "Nov25", "2025-11-05", "", ""),
+             ("d8", "Jul24", "2024-07-01", "", "")]
+    conn = built_graph(tmp_path, _write_dated_cards_snapshot(tmp_path, decks))
+
+    def read(board):
+        return [(c.year, c.quarter, c.n, c.total)
+                for c in card_adoption_by_quarter(conn, "card:bolt", board)]
+
+    assert read(None) == [(2024, 3, 0, 1), (2025, 1, 3, 5), (2025, 4, 1, 2)]
+    assert read("Main") == [(2024, 3, 0, 1), (2025, 1, 2, 5), (2025, 4, 1, 2)]
+    assert read("Side") == [(2024, 3, 0, 1), (2025, 1, 1, 5), (2025, 4, 0, 2)]
+    # The decks running both on either board: Bolt and Daze in one main board in
+    # Q1, and across the two boards of one deck in Q4. Either order names them.
+    def both(a, b):
+        return [(c.year, c.quarter, c.n, c.total) for c in pair_adoption_by_quarter(conn, a, b)]
+
+    assert both("card:bolt", "card:daze") == [(2024, 3, 0, 1), (2025, 1, 1, 5), (2025, 4, 1, 2)]
+    assert both("card:daze", "card:bolt") == both("card:bolt", "card:daze")
 
 
 def test_run_series_routes_meta_share_through_its_own_seam(tmp_path, built_graph):
