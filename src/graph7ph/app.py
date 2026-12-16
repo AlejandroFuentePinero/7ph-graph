@@ -364,6 +364,17 @@ _HOW_MEASURED = {
 }
 
 
+def _tip(strong: str, more: str) -> str:
+    """What a chart's mark says in the app's one box (issue #448), as its markup's
+    attributes: ``strong`` the figure, on the box's first line, and ``more`` what it
+    is of, under it (``theme.MARKS_JS``, ``theme.SHARE_JS``). A mark carries this
+    and never a ``title``, which the browser would show as a second box, late. A
+    line break in ``more`` is a line of the box, written as a character reference so
+    the markup stays one line."""
+    more = html.escape(more, quote=True).replace("\n", "&#10;")
+    return f"data-tip='{html.escape(strong, quote=True)}' data-tip-more='{more}'"
+
+
 def _chart_heading(title: str, caption: str | None = None, caption_html: str | None = None,
                    measured: str | None = None) -> str:
     """A chart's title as an insight-card head in the insight-title type role (§3/§12).
@@ -441,7 +452,8 @@ def _leaderboard_box(
     track on its own scale: the tick is the rank and the bar the range it could sit
     in (ADR 0017). No sentence is under it, by the owner's word of 2026-12-13 ("it
     is too much and not needed"), so the range in numbers and the major events it
-    was read off are the track's name, for a screen reader, and its hover text.
+    was read off are the track's name, for a screen reader, and what it says in the
+    one box (:func:`_rank_range`, issue #448).
 
     A pilot who is not ranked reads a pip for each major event of the five, filled
     for the ones they hold, and the count beside them. With the five, what they are
@@ -449,16 +461,14 @@ def _leaderboard_box(
     """
     label = "Player leaderboard"
     if ranked is not None:
-        said = html.escape(
-            f"Could sit anywhere from {_ordinal(ranked.rank_low)} to "
-            f"{_ordinal(ranked.rank_high)}, read off {ranked.majors:,} major events",
-            quote=True)
+        strong, more = _rank_range(ranked)
+        said = html.escape(f"{strong}, {more}", quote=True)
         return parts.Lead(label, parts.Markup(
             f"<div class='lb-rank'><span class='tile-value'>{_ordinal(ranked.rank)}</span>"
             f" of {places:,} ranked players</div>"
-            f"<div class='lb-track' style='--places:{places}' title='{said}'>"
+            f"<div class='lb-track' style='--places:{places}' {_tip(strong, more)}>"
             "<span>1st</span>"
-            f"<span class='rank-track' role='img' aria-label='{said}' "
+            f"<span class='rank-track' data-tip-at role='img' aria-label='{said}' "
             f"style='--low:{ranked.rank_low};--high:{ranked.rank_high};"
             f"--rank:{ranked.rank}'><span class='rank-bar'></span>"
             f"<span class='rank-mark'></span></span><span>{_ordinal(places)}</span></div>"
@@ -467,6 +477,13 @@ def _leaderboard_box(
         f"<div class='lb-rank'>{_NOT_RANKED}</div>"
         f"<div class='lb-short'>{_short_of(held)}</div>"
     ))
+
+
+def _rank_range(ranked: RaceCell) -> tuple[str, str]:
+    """What a rank's track says (issue #412), on a pilot's page and in the standings
+    alike: the range the rank could sit in, then the major events it was read off."""
+    return (f"Could sit anywhere from {_ordinal(ranked.rank_low)} to "
+            f"{_ordinal(ranked.rank_high)}", f"read off {ranked.majors:,} major events")
 
 
 # What a pilot the leaderboard does not rank reads in place of a rank, on their own
@@ -723,7 +740,10 @@ def _finishes_chart(played: list[PilotDeck], pages: Pages, majors: frozenset[str
     for at, deck in enumerate(played):
         score = _field_beaten(deck)
         major = deck.event in majors
-        said = html.escape(f"{deck.event}, {_finish_of(deck) or 'no finish'}"
+        placed = _finish_of(deck)
+        finish = placed or "No finish"
+        more = deck.event + (" · major event" if major else "")
+        said = html.escape(f"{deck.event}, {placed or 'no finish'}"
                            + (", major event" if major else ""), quote=True)
         classes = "fin-dot" + ("" if score is not None else " unplaced") + (
             " major" if major else "") + (" picked" if at == n - 1 else "")
@@ -731,7 +751,7 @@ def _finishes_chart(played: list[PilotDeck], pages: Pages, majors: frozenset[str
         answers = f"data-arch='{row[deck.archetype]}' " if carded and deck.archetype else ""
         dots.append(
             f"<button type='button' class='{classes}' "
-            f"data-deck='{html.escape(deck.deck_id, quote=True)}' {answers}title='{said}' "
+            f"data-deck='{html.escape(deck.deck_id, quote=True)}' {answers}{_tip(finish, more)} "
             f"aria-label='{said}' "
             f"style='--at:{at};{height}--c:{hue.get(deck.archetype, neutral)}'></button>"
         )
@@ -820,7 +840,7 @@ def _class_pie(slices: Sequence[tuple[str, int, str]], n: int, counted: str,
                label: str) -> str:
     """The broad classes as a pie: each of ``slices`` a name, its count of ``n``
     and its fill, the largest first and starting at twelve o'clock. ``counted`` is
-    what the counts are of, as each slice's title says it ("events" on a pilot's
+    what the counts are of, as each slice says it in the one box ("events" on a pilot's
     page, "decks running it" on a card's), and ``label`` what the pie is called.
 
     Each slice is named beside it, with a short line to it. Down each side of the
@@ -838,9 +858,9 @@ def _class_pie(slices: Sequence[tuple[str, int, str]], n: int, counted: str,
     for name, events, fill in slices:
         start, turned = turned, turned + events / n
         (x0, y0), (x1, y1) = at(start), at(turned)
-        said = html.escape(f"{name}, {events:,} of {n:,} {counted}")
         paths += (f"<path d='M0 0 L{x0:.4f} {y0:.4f} A1 1 0 {int(2 * events > n)} 1 "
-                  f"{x1:.4f} {y1:.4f} Z' fill='{fill}'><title>{said}</title></path>")
+                  f"{x1:.4f} {y1:.4f} Z' fill='{fill}' "
+                  f"{_tip(f'{events:,} of {n:,} {counted}', name)}></path>")
         labels.append((*at((start + turned) / 2), name))
 
     reach, line = 1.16, 0.24
@@ -882,9 +902,10 @@ def _classes_drawn(ranked: Sequence[tuple[str, int]], n: int, steps: Sequence[st
     named, rest = ranked[:len(steps)], ranked[len(steps):]
     fills = [*steps, *[neutral] * len(rest)]
     bars = "".join(
+        f"<span class='spec-row' {_tip(f'{count:,} ({numfmt.share(count / n)})', klass)}>"
         f"<span>{html.escape(klass)}</span>"
-        f"<span class='spec-bar'><i style='--w:{count / n:.4f};--c:{fill}'></i></span>"
-        f"<span>{count:,} <i>({numfmt.share(count / n)})</i></span>"
+        f"<span class='spec-bar' data-tip-at><i style='--w:{count / n:.4f};--c:{fill}'></i></span>"
+        f"<span>{count:,} <i>({numfmt.share(count / n)})</i></span></span>"
         for (klass, count), fill in zip(ranked, fills))
     pie = ""
     if len(ranked) > 1:
@@ -960,8 +981,8 @@ def _specialisation_card(
             + "".join(f"<td class='num'>{cell}</td>" for cell in cells) + "</tr>")
 
     def segment(key: str, name: str, events: int, colour: str) -> str:
-        said = html.escape(f"{name}, {events:,} of {n:,} events", quote=True)
-        return (f"<span class='spec-seg' data-spec='{key}' title='{said}' "
+        return (f"<span class='spec-seg' data-spec='{key}' "
+                f"{_tip(f'{events:,} of {n:,} events', name)} "
                 f"style='--w:{events};--c:{colour};--ink:{theme.ink_on(colour)}'>"
                 f"<b></b><span>{html.escape(name)}</span></span>")
 
@@ -1050,18 +1071,18 @@ def _pair_head(meetings: list[_SharedEvent], names: tuple[str, str], labels: tup
         behind = sum(m.decks[0].placement > m.decks[1].placement for m in both)
         of = _counted(len(both), "event") + ("" if len(both) == len(meetings)
                                              else " both finished")
-        said = html.escape(
-            f"{labels[0]} finished ahead at {ahead:,}, {labels[1]} at {behind:,}"
-            + (f", level at {len(both) - ahead - behind:,}" if ahead + behind < len(both)
-               else ""), quote=True)
+        strong = f"{labels[0]} finished ahead at {ahead:,}"
+        more = f"{labels[1]} at {behind:,}" + (
+            f", level at {len(both) - ahead - behind:,}" if ahead + behind < len(both) else "")
+        said = html.escape(f"{strong}, {more}", quote=True)
         middle = (
             "<div class='tile lead'><div class='h2h-about'>Shared events</div>"
             f"<div class='tile-label'>{html.escape(labels[0])} finished ahead of "
             f"{html.escape(labels[1])}</div>"
             f"<div class='lb-rank'><span class='tile-value'>"
             f"{numfmt.share(ahead / len(both))}</span> of {of}</div>"
-            f"<div class='lb-track' title='{said}'><span>{ahead:,}</span>"
-            f"<span class='h2h-split' role='img' aria-label='{said}' "
+            f"<div class='lb-track' {_tip(strong, more)}><span>{ahead:,}</span>"
+            f"<span class='h2h-split' data-tip-at role='img' aria-label='{said}' "
             f"style='--a:{ahead};--b:{behind};--n:{len(both)}'><i></i><i></i></span>"
             f"<span>{behind:,}</span></div></div>")
     return (f"<div class='tiles h2h-head{'' if middle else ' two'}'>"
@@ -1161,15 +1182,18 @@ def _pair_chart(meetings: list[_SharedEvent], names: tuple[str, str], labels: tu
         major = meeting.event in majors
         for index, deck in enumerate(meeting.decks):
             score = scores[index]
+            placed = _finish_of(deck)
+            finish = placed or "No finish"
+            more = f"{labels[index]} at {meeting.event}" + (" · major event" if major else "")
             said = html.escape(
-                f"{labels[index]} at {meeting.event}, {_finish_of(deck) or 'no finish'}"
+                f"{labels[index]} at {meeting.event}, {placed or 'no finish'}"
                 + (", major event" if major else ""), quote=True)
             classes = ("fin-dot" + ("" if score is not None else " unplaced")
                        + (" major" if major else "") + (" picked" if at == n - 1 else "")
                        + (f" level-{'ab'[index]}" if halved else ""))
             height = f"--score:{score:.4f};" if score is not None else ""
             marks.append(
-                f"<button type='button' class='{classes}' data-at='{at}' title='{said}' "
+                f"<button type='button' class='{classes}' data-at='{at}' {_tip(finish, more)} "
                 f"aria-label='{said}' style='--at:{at};{height}--c:{_PAIR_HUES[index]}'>"
                 "</button>")
 
@@ -1212,27 +1236,45 @@ def _running_count_card(meetings: list[_SharedEvent], labels: tuple[str, str]) -
     ground between the line and level is in the first pilot's hue above it and the
     second's below, and each is named in a right corner of the plot, the first at
     the top, in a band the line never enters. Each step is one real result, so the
-    count takes no floor (ADR 0013). Nothing on it is clicked.
+    count takes no floor (ADR 0013). Nothing on it is clicked: a step says its event,
+    its day, who finished ahead and the count after it in the one box (issue #448).
     """
     n = len(meetings)
     if n < _FINISHES_CHART_FLOOR:
         return ""
     counts = _running_count(meetings)
     end = counts[-1]
+
+    def who(meeting: _SharedEvent) -> str:
+        places = [deck.placement for deck in meeting.decks]
+        if None in places:
+            return ("Neither has a finish" if places == [None, None]
+                    else f"{labels[places.index(None)]} has no finish")
+        if places[0] == places[1]:
+            return "Level finish"
+        return f"{labels[places[0] > places[1]]} finished ahead"
+
+    steps = [(f"{labels[count < 0]} {abs(count):,} ahead" if count else "Level",
+              f"{meeting.event} · {_day(meeting.date)}\n{who(meeting)}")
+             for meeting, count in zip(meetings, counts)]
     return _chart_heading("Running count at shared events") + _count_chart(
-        counts, max(1, *(abs(count) for count in counts)), "count",
+        counts, steps, max(1, *(abs(count) for count in counts)), "count",
         f"Running count over {n:,} shared events: "
         + (f"{labels[0 if end > 0 else 1]} {abs(end):,} ahead" if end else "level"),
         [(f"{label} ahead", hue) for label, hue in zip(labels, _PAIR_HUES)],
         [meeting.date.year for meeting in meetings], "Shared events, oldest to newest")
 
 
-def _count_chart(counts: list[int], top: int, clip: str, label: str,
+def _count_chart(counts: list[int], steps: list[tuple[str, str]], top: int, clip: str,
+                 label: str,
                  corners: list[tuple[str, str]], years_of: list[int], x_title: str,
                  over: str = "") -> str:
     """A running count's chart, a head-to-head's (#433) and an archetype's (#442), so
     the two cannot drift apart: ``counts`` the count after each event, oldest first,
-    on a symmetric scale reaching ``top`` from level.
+    on a symmetric scale reaching ``top`` from level, and ``steps`` what each event's
+    step says in the one box (:func:`_tip`, issue #448): the step nearest the pointer
+    answers over the whole height of the plot, as the Community page's line does, on
+    a lane its column wide, and the box is set over the step's point.
 
     Drawn on a box ``n`` wide and ``2 * top`` high, level across its middle, each
     event a step at the middle of its column, under the Finishes charts' year marks
@@ -1261,12 +1303,16 @@ def _count_chart(counts: list[int], top: int, clip: str, label: str,
     names = "".join(
         f"<div class='count-who {side}'>{_swatch(hue)}{html.escape(text)}</div>"
         for side, (text, hue) in zip(("first", "second"), corners))
+    lanes = "".join(
+        f"<span class='count-step' style='--at:{at};--y:{(top - count) / (2 * top):.4f}' "
+        f"{_tip(*step)}><b data-tip-at></b></span>"
+        for at, (count, step) in enumerate(zip(counts, steps)))
     starts, years = _year_marks(years_of)
     return (
         f"<div class='count-chart' style='--n:{n}'>"
         "<div class='fin-ytitle'>Events ahead</div>"
         f"<div class='count-plot'>{starts}<div class='count-data'>{plot}{scale}{over}</div>"
-        f"{names}</div><div class='fin-years'>{years}</div>"
+        f"{names}{lanes}</div><div class='fin-years'>{years}</div>"
         f"<div class='fin-xtitle'>{x_title}</div></div>")
 
 
@@ -1342,12 +1388,22 @@ def _archetype_count_card(name_a: str, name_b: str | None, series: Series | None
     hues = _PAIR_HUES if paired else (_ABOVE_MIDDLE, _BELOW_MIDDLE)
     end = counts[-1]
     if paired:
-        said = f"{(name_a, name_b)[end < 0]} {abs(end):,} ahead" if end else "level"
+        def ahead(count: int) -> str:
+            return f"{(name_a, name_b)[count < 0]} {abs(count):,} ahead" if count else "level"
         sides = (f"{name_a} ahead", f"{name_b} ahead")
+        moved = {1: f"{name_a} finished ahead", -1: f"{name_b} finished ahead",
+                 0: "Level finish"}
     else:
-        said = (f"{abs(end):,} {'above' if end > 0 else 'below'} the middle" if end
-                else "level")
+        def ahead(count: int) -> str:
+            return (f"{abs(count):,} {'above' if count > 0 else 'below'} the middle"
+                    if count else "level")
         sides = ("Above the middle", "Below the middle")
+        moved = {1: "Finished above the middle", -1: "Finished below the middle",
+                 0: "Finished at the middle"}
+    said = ahead(end)
+    said_steps = [(ahead(count) if count else "Level",
+                   f"{step.cell.event} · {_day(step.cell.date)}\n{moved[step.move]}")
+                  for step, count in zip(steps, counts)]
     bounds = "".join(
         f"<span class='count-bound' style='left:{(at + 0.5) / n * 100:.3f}%;"
         f"top:{(top - counts[at]) / (2 * top) * 100:.3f}%'>▽</span>"
@@ -1360,7 +1416,7 @@ def _archetype_count_card(name_a: str, name_b: str | None, series: Series | None
                        caption_html=_archetype_timeline_caption(name_a, name_b, series))
         + key
         + _count_chart(
-            counts, top, "archetype-count",
+            counts, said_steps, top, "archetype-count",
             f"Running count over {_counted(n, 'shared event' if paired else 'event')}: "
             f"{said}",
             [(f"{side} at {tally:,}", hue) for side, hue, tally in zip(
@@ -1454,15 +1510,11 @@ def _share_card(title: str, runs: list[_ShareRun]) -> str:
     hues = palette.CATEGORICAL
     plotted, named, hollow = "", "", False
 
-    def tip(strong: str, more: str) -> str:
-        return (f"data-tip='{html.escape(strong, quote=True)}' "
-                f"data-tip-more='{html.escape(more, quote=True)}'")
-
     for at, (year, _, total) in enumerate(runs[0].years):
         slots = ""
         for quarter in range(1, 5):
             if (year, quarter) not in by_quarter[0]:
-                slots += (f"<div class='share-q none' {tip('No event', f'{year} Q{quarter}')}>"
+                slots += (f"<div class='share-q none' {_tip('No event', f'{year} Q{quarter}')}>"
                           f"<span class='share-gone'>No event</span><span class='share-qn'>Q{quarter}"
                           "</span></div>")
                 continue
@@ -1478,7 +1530,7 @@ def _share_card(title: str, runs: list[_ShareRun]) -> str:
                 classes = ("share-col" + ("" if cell.n else " zero")
                            + (" cut" if share > top else ""))
                 columns += (f"<span class='{classes}' style='--share:{min(share, top):.5f};"
-                            f"--hue:{hue}' {tip(said, more)}>"
+                            f"--hue:{hue}' {_tip(said, more)}>"
                             f"<em>{numfmt.share(share) if cell.n and figures else ''}"
                             "</em></span>")
             slots += (f"<div class='share-q{' thin' if thin else ''}'>{columns}"
@@ -1776,11 +1828,13 @@ def _archetype_pair_tiles(
 _USAGE_FLOOR = 5
 
 
-def _sorted_cell(key, shown: str, classes: str = "") -> str:
+def _sorted_cell(key, shown: str, classes: str = "", tip: str = "") -> str:
     """A cell of a table a heading sorts (``theme.STANDINGS_JS``): what it shows,
-    and in ``data-v`` what it sorts by."""
+    and in ``data-v`` what it sorts by. ``tip`` is what the cell says in the one box
+    (:func:`_tip`) where it holds a mark too thin to point at."""
     return (f"<td{f' class={classes!r}' if classes else ''} "
-            f"data-v='{html.escape(str(key), quote=True)}'>{shown}</td>")
+            f"data-v='{html.escape(str(key), quote=True)}'{f' {tip}' if tip else ''}>"
+            f"{shown}</td>")
 
 
 def _sorting_heading(label: str, kind: str, classes: str = "", title: str = "",
@@ -1939,6 +1993,11 @@ def _played_with_card(
         return f"<span class='long'>Share</span><span class='short'>{short}</span>"
 
     def row(at: int, p) -> str:
+        # The two bars say the row's two shares and their decks, in one box (#448).
+        said = _tip(f"{numfmt.share(p.share_with)} with {side} · "
+                    f"{numfmt.share(p.share_without)} without",
+                    f"{numfmt.count_of(p.decks_with, p.of_with, 'decks')} with {side}\n"
+                    f"{numfmt.count_of(p.decks_without, p.of_without, 'decks')} without")
         return (
             f"<tr data-at='{at}'>"
             + cell(p.name.casefold(),
@@ -1949,7 +2008,8 @@ def _played_with_card(
             + cell(p.decks_without, f"{p.decks_without:,}", "num quiet wide-only")
             + cell(repr(p.share_without), numfmt.share(p.share_without), "num quiet")
             + cell(p.difference, p.difference_label, "num")
-            + "<td class='bar wide-only'><span class='both-bars'>"
+            + f"<td class='bar wide-only' {said}>"
+            "<span class='both-bars' data-tip-at>"
             f"<i style='--w:{p.share_with:.4f}'></i>"
             f"<i class='without' style='--w:{p.share_without:.4f}'></i></span></td></tr>")
 
@@ -3067,12 +3127,15 @@ def _field_card(
 
     def trend(tag: str) -> str:
         said = ", ".join(f"{at} {numfmt.share(history[tag, at].share)}" for at in years)
-        bars = "".join(
-            f"<span class='share-year{' now' if at == year else ''}' "
-            f"style='--share:{history[tag, at].share:.5f}' title='{at}: "
-            f"{numfmt.share(history[tag, at].share)}, "
-            f"{numfmt.count_of(history[tag, at].n, history[tag, at].year_total, 'decks')}'>"
-            "</span>" for at in years)
+        # A year's bar is a few pixels: its lane, the trend's height, answers (#448).
+        bars = ""
+        for at in years:
+            one = history[tag, at]
+            decks = numfmt.count_of(one.n, one.year_total, "decks")
+            tip = _tip(numfmt.share(one.share), f"{decks} · {at}")
+            bars += (f"<span class='share-lane' {tip}>"
+                     f"<span class='share-year{' now' if at == year else ''}' data-tip-at "
+                     f"style='--share:{one.share:.5f}'></span></span>")
         return f"<span class='share-history' role='img' aria-label='{said}'>{bars}</span>"
 
     def finish(one: LandscapeCell) -> str:
@@ -3081,19 +3144,20 @@ def _field_card(
         state, score = _finish_state(one), 1 - one.mean_norm
         states = f" {state}" if state else ""
         mean = numfmt.score(score, sense=False)
-        said, between, bar = f"Mean finish {mean}", "", ""
+        said, between, bar, more = f"Mean finish {mean}", "", "", ""
         if one.mean_low is not None:
             # Flipped, as the mean is: the raw high bound is the worse end.
             low, high = 1 - one.mean_high, 1 - one.mean_low
             between = f"{low:.2f} to {high:.2f}"
-            said += f", 90% range {between}"
+            more = f"90% range {between}"
+            said += f", {more}"
             bar = f"<i style='--lo:{low:.4f};--hi:{high:.4f}'></i>"
         return (
             cell(repr(score),
                  f"<span class='finish{states}'>{_FINISH_MARKS.get(state, '')}{mean}</span>"
                  f"<span class='sub'>{between}</span>", "num")
             + drawn(f"<span class='finish-range{states}' role='img' "
-                    f"aria-label='{said}' title='{said}'>{bar}"
+                    f"aria-label='{said}' {_tip(f'Mean finish {mean}', more)}>{bar}"
                     f"<b style='--at:{score:.4f}'></b></span>", "range wide-only"))
 
     def row(at: int, one: LandscapeCell) -> str:
@@ -3108,11 +3172,14 @@ def _field_card(
             + cell(rank, str(rank), "num quiet")
             + cell(one.archetype.casefold(),
                    pages.link("archetype", one.tag, one.archetype))
+            # The bar is too thin to point at: its cell answers (#448).
             + cell(one.n,
-                   "<span class='share-track' aria-hidden='true' "
+                   "<span class='share-track' data-tip-at aria-hidden='true' "
                    f"style='--share:{one.share:.5f}'><span class='share-bar'></span></span>"
                    f"<span class='share-now'>{numfmt.share(one.share)}</span>"
-                   f"<span class='sub'>{_counted(one.n, 'deck')}</span>", "num")
+                   f"<span class='sub'>{_counted(one.n, 'deck')}</span>", "num",
+                   _tip(numfmt.share(one.share),
+                        numfmt.count_of(one.n, one.year_total, "decks")))
             + cell(one.n, f"{one.n:,}", "num quiet wide-only")
             + change
             + drawn(trend(one.tag), "trend wide-only")
@@ -3257,9 +3324,10 @@ def _leaderboard_html(
 
     Display names are free text from the source, so they are escaped.
     """
-    def cell(key, shown: str, classes: str = "") -> str:
+    def cell(key, shown: str, classes: str = "", tip: str = "") -> str:
         return (f"<td{f' class={classes!r}' if classes else ''} "
-                f"data-v='{html.escape(str(key), quote=True)}'>{shown}</td>")
+                f"data-v='{html.escape(str(key), quote=True)}'{f' {tip}' if tip else ''}>"
+                f"{shown}</td>")
 
     def row(one: RaceCell, opening: str) -> str:
         done = did[one.pilot]
@@ -3278,12 +3346,13 @@ def _leaderboard_html(
             # The key is the score as written, so two rows that print alike are level.
             + cell(numfmt.score(one.score, sense=False),
                    numfmt.score(one.score, sense=False), "num score")
+            # The track is too thin to point at: its cell answers (#448).
             + cell(one.rank_low,
-                   "<span class='rank-track' aria-hidden='true' "
+                   "<span class='rank-track' data-tip-at aria-hidden='true' "
                    f"style='--low:{one.rank_low};--high:{one.rank_high};--rank:{one.rank}'>"
                    "<span class='rank-bar'></span><span class='rank-mark'></span></span>"
                    f"<span class='rank-numbers'>{one.rank_low}&ndash;{one.rank_high}</span>",
-                   "num quiet")
+                   "num quiet", _tip(*_rank_range(one)))
             + cell(one.majors, str(one.majors), "num")
             + cell(done.top8s, str(done.top8s), "num")
             # Best first, and of two alike the one reached more often.
@@ -3831,19 +3900,20 @@ def build_app(artifact: Path) -> gr.Blocks:
             with gr.Group(
                 visible=po_default, elem_classes="view-body", elem_id="pilot-overview",
             ) as g_pilot_overview:
-                po_head = gr.HTML(visible=False, padding=False)
+                po_head = gr.HTML(visible=False, padding=False, js_on_load=theme.MARKS_JS)
                 with gr.Group(visible=False, elem_classes="results-stack") as po_results:
                     # The card's own script answers a click on a dot or on a step
                     # (`theme.FINISHES_JS`), so a selection asks the app nothing.
                     with gr.Group(elem_classes="insight-card"):
-                        po_finishes_out = gr.HTML(padding=False, js_on_load=theme.FINISHES_JS)
+                        po_finishes_out = gr.HTML(padding=False,
+                                                  js_on_load=theme.FINISHES_JS + theme.MARKS_JS)
                     # The card's own script lights a segment, its row and its dots
                     # in the chart above (`theme.specialisation_js`). The card is
                     # shown only for a pilot who gets one.
                     with gr.Group(elem_classes="insight-card", visible=False) as po_spec_card:
                         po_spec_out = gr.HTML(
                             padding=False,
-                            js_on_load=theme.specialisation_js(_FINISHES_HUES))
+                            js_on_load=theme.specialisation_js(_FINISHES_HUES) + theme.MARKS_JS)
 
             # Head-to-head: two pilots, the second required (#422): the subject line,
             # a head of the two pilots' boxes, a card of the events both entered and,
@@ -3853,14 +3923,16 @@ def build_app(artifact: Path) -> gr.Blocks:
             ) as g_pilot_head_to_head:
                 h2h_subject = gr.HTML(visible=False, padding=True)
                 with gr.Group(visible=False, elem_classes="results-stack") as h2h_results:
-                    h2h_head = gr.HTML(visible=False, padding=False, elem_classes="pair-head")
+                    h2h_head = gr.HTML(visible=False, padding=False, elem_classes="pair-head",
+                                       js_on_load=theme.MARKS_JS)
                     # The card's own script answers a click on a dot or on a step
                     # (`theme.HEAD_TO_HEAD_JS`), so a selection asks the app nothing.
                     with gr.Group(elem_classes="insight-card"):
-                        h2h_out = gr.HTML(padding=False, js_on_load=theme.HEAD_TO_HEAD_JS)
-                    # Nothing on it is clicked, so it takes no script.
+                        h2h_out = gr.HTML(padding=False,
+                                          js_on_load=theme.HEAD_TO_HEAD_JS + theme.MARKS_JS)
+                    # Nothing on it is clicked: its script is a step's box (#448).
                     with gr.Group(elem_classes="insight-card", visible=False) as h2h_count_card:
-                        h2h_count = gr.HTML(padding=False)
+                        h2h_count = gr.HTML(padding=False, js_on_load=theme.MARKS_JS)
 
             def leaderboard_box(p: str) -> parts.Lead:
                 # A pilot's box on the player leaderboard (#412), read off the
@@ -4025,7 +4097,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                           visible=race_table is not None):
                 gr.HTML(value=race_head, padding=False)
                 standings = gr.HTML(value=race_table, padding=False,
-                                    js_on_load=theme.STANDINGS_JS)
+                                    js_on_load=theme.STANDINGS_JS + theme.MARKS_JS)
             find.change(find_players, inputs=find, outputs=standings,
                         show_progress="hidden")
             with gr.Group(elem_classes="insight-card", visible=race_note is not None):
@@ -4059,7 +4131,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                 # A heading sorts its column in the page, as the standings' do.
                 field_table = gr.HTML(
                     value=_field_table, visible=_field_table is not None, padding=False,
-                    js_on_load=theme.STANDINGS_JS,
+                    js_on_load=theme.STANDINGS_JS + theme.MARKS_JS,
                 )
                 field_note = gr.Markdown(
                     value=_field_note, visible=_field_note is not None,
@@ -4125,7 +4197,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                     with gr.Group(elem_classes="insight-card"):
                         share_card = gr.HTML(padding=False, js_on_load=theme.SHARE_JS)
                     with gr.Group(elem_classes="insight-card"):
-                        archetype_count = gr.HTML(padding=False)
+                        archetype_count = gr.HTML(padding=False, js_on_load=theme.MARKS_JS)
 
             def archetypes_drawing(a):
                 # The step ahead of every draw, as on Cards: the running line where
@@ -4221,7 +4293,8 @@ def build_app(artifact: Path) -> gr.Blocks:
                     # The Usage card (#432): a table of archetypes, which a heading
                     # sorts in the page as the standings' do, beside the broad classes.
                     with gr.Group(elem_classes="insight-card"):
-                        cov_usage_out = gr.HTML(padding=False, js_on_load=theme.STANDINGS_JS)
+                        cov_usage_out = gr.HTML(
+                            padding=False, js_on_load=theme.STANDINGS_JS + theme.MARKS_JS)
                     with gr.Group(elem_classes="insight-card"):
                         cov_adopt_out = gr.HTML(padding=False, js_on_load=theme.SHARE_JS)
 
@@ -4236,7 +4309,8 @@ def build_app(artifact: Path) -> gr.Blocks:
                     # The Played with card (#436): a table, which a heading sorts
                     # in the page as the Usage card's does.
                     with gr.Group(elem_classes="insight-card"):
-                        cooc_played_out = gr.HTML(padding=False, js_on_load=theme.STANDINGS_JS)
+                        cooc_played_out = gr.HTML(
+                            padding=False, js_on_load=theme.STANDINGS_JS + theme.MARKS_JS)
                     with gr.Group(elem_classes="insight-card"):
                         cooc_adopt_out = gr.HTML(padding=False, js_on_load=theme.SHARE_JS)
                     # The co-occurrence itself, year by year (#351). Two cards only:

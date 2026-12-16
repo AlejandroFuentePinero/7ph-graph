@@ -451,6 +451,20 @@ rules above that are about the chart library's figures do not reach it. The ones
 about what a chart looks like do: hairline gridlines, muted tabular ticks, the
 shared palette, the app's body face. See "The Community page" below._
 
+_Added 2026-12-16 (#448): **every drawn mark says its value in the app's one box**
+(`.cm-tip`, `theme.tip_js`), at once under the pointer, under a finger, where a tap
+leaves it up until the next tap off it or a scroll, and on the keyboard's focus where
+the mark is a button (a Finishes dot). The figure is the box's strong line and what it
+is of is under it: a Finishes dot "49 / 143" over its event, a class's bar its count
+and share as its row prints them, a step of a running count the count after it over
+its event, its day and who finished ahead. A mark too thin to point at answers over
+its lane or its cell: a step's column of the plot, a year of the share trend, the
+cell of a standings track or a share bar. No mark carries a `title`, the browser's own
+box, which comes a second late, takes no style and never shows under a finger; a
+mark's `aria-label` stays. A box names no pilot the page or the row does not already
+name. The Community page's charts (#340) and the share charts (#445, #447) are under
+the same rule and the same box; every other chart takes it through `theme.MARKS_JS`._
+
 ## 7. Graph
 
 - **Ground**: `--surface` `#1c1917` — retires the white vis.js slab.

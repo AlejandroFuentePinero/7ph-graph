@@ -515,7 +515,9 @@ _FIELD_TABLE = "() => { const open = " + _OPEN_TAB + """;
           decks: under(row.querySelector('.share-now').closest('td')),
           frame: box(row.querySelector('.share-history')),
           years: [...row.querySelectorAll('.share-year')].map(year => ({
-            said: year.title, exact: 100 * set(year, '--share'), box: box(year),
+            // What its lane says in the box (#448), year first: "2023: 10%".
+            said: year.parentNode.dataset.tipMore.slice(-4) + ': ' + year.parentNode.dataset.tip,
+            exact: 100 * set(year, '--share'), box: box(year),
             lit: year.classList.contains('now'),
             colour: getComputedStyle(year).backgroundColor,
           })),
@@ -2177,7 +2179,8 @@ def test_a_rank_is_drawn_on_the_leaderboards_track_with_its_range_as_a_bar(chrom
     with _head_of(chromium, head, width) as page:
         read = page.evaluate(_TRACK)
         named = page.get_by_role("img", name=said).count()
-        hover = page.locator(".lead [title]").get_attribute("title")
+        tip = page.locator(".lead [data-tip]")
+        hover = f"{tip.get_attribute('data-tip')}, {tip.get_attribute('data-tip-more')}"
 
     assert read["track"] > 100
     assert read["bar"] == pytest.approx([28 / 169, 123 / 169], abs=0.005)
@@ -2736,6 +2739,14 @@ def test_a_cards_adoption_over_time_draws_the_issues_cases_on_both_views_on_the_
                    for slot in drawn[("Thoughtseize", _BILBO)]["slots"][:12] if slot["cols"])
 
 
+def _tap_title(page, title: str) -> None:
+    """Tap the title of the card on show titled ``title``: a point on no mark."""
+    heading = _card_titled(page, title).locator(".t-result-title")
+    heading.scroll_into_view_if_needed()
+    box = heading.bounding_box()
+    page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+
+
 # What the one box says, under ``root``, or null while it is down.
 _TIP_SAYS = """(root) => {
   const tip = [...document.querySelectorAll(root + ' .cm-tip')]
@@ -2798,8 +2809,10 @@ def test_a_column_says_its_value_under_the_pointer_and_a_tap_on_the_real_record(
         point("#card-overview", 2026, 4)
         point("#card-overview", 2023, 2, None)
         if width == "phone":
-            # A tap off the chart takes the box down; so does a scroll.
-            page.touchscreen.tap(195, 60)
+            # A tap off the chart takes the box down; so does a scroll. Off on its
+            # title: since #448 every chart's marks answer a tap, so a fixed point of
+            # the window can land on another chart's.
+            _tap_title(page, "Adoption over time")
             said.append(_tip_says(page, "#card-overview"))
             point("#card-overview", 2026, 4)
             before = page.evaluate("() => scrollY")
@@ -5349,7 +5362,7 @@ _USAGE_LAID_OUT = """() => {
       bars: [...document.querySelectorAll('.usage .spec-bar i')].map(bar => [
         bar.getBoundingClientRect().width / bar.parentNode.getBoundingClientRect().width,
         getComputedStyle(bar).backgroundColor]),
-      counts: [...new Set([...document.querySelectorAll('.usage .spec-bars > span:nth-child(3n)')]
+      counts: [...new Set([...document.querySelectorAll('.usage .spec-row > span:nth-child(3)')]
         .map(count => getComputedStyle(count).color))],
       slices: pie ? [...pie.querySelectorAll('path')].map(path => getComputedStyle(path).fill)
                   : null,
@@ -5975,3 +5988,315 @@ def test_a_cards_usage_table_links_the_best_deck_of_each_archetype_running_it(
     assert opened == drawn["rows"][0][1][0][1]
     assert drawn_side["rows"] == expected(side, drawn_side["rows"])
     assert drawn["sideways"] <= 0 and drawn_side["sideways"] <= 0
+
+
+# Issue #448: every drawn mark says its value in the app's one box (`.cm-tip`), at
+# once under the pointer and under a finger, and none carries a `title`.
+
+# What the box on show says, as its strong line and the rest, or null while every
+# box is down; and the window's width, to hold it inside.
+_BOX_SAYS = """() => {
+  const tip = [...document.querySelectorAll('.cm-tip')]
+    .find(el => getComputedStyle(el).display !== 'none');
+  if (!tip) return null;
+  const box = tip.getBoundingClientRect();
+  return {strong: tip.querySelector('b').textContent,
+          more: tip.childNodes.length > 1 ? tip.lastChild.textContent : '',
+          left: box.left, right: box.right, top: box.top, bottom: box.bottom,
+          shown: [...document.querySelectorAll('.cm-tip')]
+            .filter(el => getComputedStyle(el).display !== 'none').length,
+          width: innerWidth, height: innerHeight};
+}"""
+
+
+# Resolves once the page has not scrolled for five frames running.
+_SCROLL_AT_REST = """() => new Promise(done => {
+  let last = scrollY, still = 0;
+  const look = () => { still = scrollY === last ? still + 1 : 0; last = scrollY;
+                       still >= 5 ? done() : requestAnimationFrame(look); };
+  requestAnimationFrame(look);
+})"""
+
+
+def _words(text: str) -> list[str]:
+    """What a text says, as its words in no order: two texts that say the same
+    things in another order or with other commas are equal."""
+    return sorted(re.findall(r"[^\s,·()]+", text.replace("–", " to ").casefold()))
+
+
+def _point_at(page, mark, width: str) -> dict | None:
+    """Put the pointer, or a finger at 390px, on the middle of ``mark`` (a locator)
+    and read the box straight after, with no wait: a box that comes later than
+    the event's own handler is not at once."""
+    mark.scroll_into_view_if_needed()
+    # A scroll takes the box down by design, so the page is let come to rest first.
+    page.evaluate(_SCROLL_AT_REST)
+    box = mark.bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    if width == "phone":
+        page.touchscreen.tap(x, y)
+    else:
+        page.mouse.move(x, y + 40)
+        page.mouse.move(x, y, steps=2)
+    return page.evaluate(_BOX_SAYS)
+
+
+def _assert_says(said: dict | None, *texts: str) -> None:
+    """The box is up, inside the window, alone, and says what ``texts`` say."""
+    assert said, texts
+    assert _words(f"{said['strong']} {said['more']}") == _words(" ".join(texts)), (said, texts)
+    assert said["shown"] == 1, said
+    assert 0 <= said["left"] and said["right"] <= said["width"], said
+    assert 0 <= said["top"] and said["bottom"] <= said["height"], said
+
+
+@pytest.mark.parametrize("width", ["desktop", "phone"])
+def test_every_mark_of_a_pilots_page_says_its_value_in_the_box_on_the_real_record(
+        chromium, record, width):
+    # The pilot with the longest record: ranked, with a Specialisation card. Each
+    # mark's box is read back against what the mark or its row already says.
+    pilot, events = _pilot_with()
+    page = _loaded(chromium, record, width)
+    try:
+        page.mouse.move(0, 0)
+        shots.tab(page, "Pilots")
+        shots.pick(page, "Pilot", pilot)
+        shots.drawn(page, settle=1000)
+        view = page.locator("#pilot-overview")
+        track = view.locator(".lead .lb-track")
+        _assert_says(_point_at(page, track, width),
+                     track.locator("[role=img]").get_attribute("aria-label"))
+        dot = view.locator(".fin-dot").nth(3)
+        _assert_says(_point_at(page, dot, width), dot.get_attribute("aria-label"))
+        # A part of the strip says its row's events, of the pilot's, and its name.
+        name, played = view.locator(".spec-table tr[data-spec='0'] td").all_inner_texts()[:2]
+        _assert_says(_point_at(page, view.locator(".spec-seg[data-spec='0']"), width),
+                     name, f"{played} of {events:,} events")
+        # A class's bar says what its row prints; its slice of the pie, the count.
+        row = view.locator(".spec-bars .spec-row").first
+        klass, _, count = row.locator("span").all_inner_texts()[:3]
+        _assert_says(_point_at(page, row.locator(".spec-bar"), width), klass, count)
+        _assert_says(_point_at(page, view.locator(".spec-pie path").first, width),
+                     klass, f"{count.split()[0]} of {events:,} events")
+        assert page.evaluate(_BOX_SAYS)["shown"] == 1
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("width", ["desktop", "phone"])
+def test_every_mark_of_a_head_to_head_says_its_value_in_the_box_on_the_real_record(
+        chromium, record, width):
+    # The pair who met most: each pilot's box and the box between them say their
+    # track's name, a dot says its own, and the running count's newest step says the
+    # newest event, as the card's panel names it, and the count the plot ends at.
+    first, second, _ = _most_met_pair()
+    page = _loaded(chromium, record, width)
+    try:
+        page.mouse.move(0, 0)
+        shots.tab(page, "Pilots")
+        shots.chip(page, "View", "Head-to-head")
+        shots.pick(page, "Pilot", first)
+        shots.pick(page, "Second pilot (required)", second)
+        shots.draw(page, settle=1000)
+        view = page.locator("#pilot-head-to-head")
+        # Read before a tap on a dot selects that dot's event.
+        newest = view.locator(".fin-panel .fin-facts:not([hidden])").first.inner_text()
+        tracks = view.locator(".h2h-head .lb-track")
+        assert tracks.count() == 3
+        for at in range(3):
+            track = tracks.nth(at)
+            _assert_says(_point_at(page, track, width),
+                         track.locator("[role=img]").get_attribute("aria-label"))
+        dot = view.locator(".fin-dot").nth(2)
+        _assert_says(_point_at(page, dot, width), dot.get_attribute("aria-label"))
+        count = _card_titled(page, "Running count at shared events")
+        ends = count.locator("svg[role=img]").get_attribute("aria-label").split(": ")[1]
+        said = _point_at(page, count.locator(".count-step").last, width)
+        assert said and _words(said["strong"]) == _words(ends), (said, ends)
+        # Its event and day are the newest panel's, and who finished ahead is read
+        # off the two finishes the panel prints (a level or a missing one aside).
+        event, rest = said["more"].split(" · ")
+        day, who = rest.split("\n")
+        assert event in newest and f"Registered {day}" in newest, (said, newest)
+        places = [int(place) for place in re.findall(r"FINISH\s+(\d+)", newest, re.I)]
+        if len(places) == 2 and places[0] != places[1]:
+            assert who == f"{(first, second)[places[0] > places[1]]} finished ahead", (
+                said, newest)
+        assert said["shown"] == 1 and said["right"] <= said["width"]
+    finally:
+        page.close()
+
+
+def _figures(text: str) -> list[str]:
+    """The numbers a text prints, in order, as written without their commas."""
+    return [n.replace(",", "") for n in re.findall(r"\d[\d,.]*", text)]
+
+
+@pytest.mark.parametrize("width", ["desktop", "phone"])
+def test_every_mark_of_the_tables_and_an_archetype_says_its_value_in_the_box_on_the_real_record(
+        chromium, record, width):
+    # Each mark's box read back against what its row prints for it. A mark a phone
+    # does not draw (the trend, the range, Played with's bars) is pointed at on a
+    # desktop only.
+    wide = width == "desktop"
+    page = _loaded(chromium, record, width, on="Player leaderboard")
+    try:
+        page.mouse.move(0, 0)
+        # Standings: a row's track says its range, as its row prints it, and the
+        # majors it was read off, and names no pilot.
+        row = page.locator(".standings tbody tr").nth(4)
+        cells = row.locator("td").all_inner_texts()
+        said = _point_at(page, row.locator("td").nth(3), width)
+        assert said and _figures(said["strong"] + " " + said["more"]) == (
+            _figures(cells[3]) + _figures(cells[4])), (said, cells)
+        assert cells[1] not in said["strong"] + said["more"]
+
+        # Metagame: a row's share bar says the share and the decks it prints; a
+        # year's bar of its trend says what the trend's name says of that year; the
+        # range says its name.
+        shots.tab(page, "Metagame")
+        row = page.locator(".field tbody tr").nth(2)
+        share = row.locator(".share-now").inner_text()
+        decks = row.locator("td").nth(2).locator(".sub").inner_text()
+        said = _point_at(page, row.locator("td").nth(2), width)
+        assert said and said["strong"] == share, (said, share)
+        assert _figures(said["more"])[0] == _figures(decks)[0], (said, decks)
+        if wide:
+            trend = row.locator(".share-history")
+            years = dict(part.split(" ") for part in
+                         trend.get_attribute("aria-label").split(", "))
+            said = _point_at(page, trend.locator(".share-lane").first, width)
+            year = min(years)
+            assert said and said["strong"] == years[year] and year in said["more"], said
+            ranged = row.locator(".finish-range")
+            _assert_says(_point_at(page, ranged, width), ranged.get_attribute("aria-label"))
+
+        # Cards: a class's bar and slice on Usage, and a row's two bars in Played with.
+        shots.tab(page, "Cards")
+        shots.pick(page, "Card", "Thoughtseize")
+        shots.drawn(page, settle=1000)
+        view = page.locator("#card-overview")
+        bar = view.locator(".spec-bars .spec-row").first
+        klass, _, count = bar.locator("span").all_inner_texts()[:3]
+        _assert_says(_point_at(page, bar.locator(".spec-bar"), width), klass, count)
+        said = _point_at(page, view.locator(".spec-pie path").first, width)
+        assert said and klass == said["more"], (said, klass)
+        assert _figures(said["strong"])[0] == _figures(count)[0], (said, count)
+        if wide:
+            shots.chip(page, "View", "Co-occurrence")
+            shots.pick(page, "Card", "Thoughtseize")
+            shots.drawn(page, settle=1000)
+            row = page.locator("#card-cooccurrence .played-table tbody tr").first
+            cells = row.locator("td").all_inner_texts()
+            said = _point_at(page, row.locator("td.bar"), width)
+            assert said, cells
+            printed = _figures(said["strong"] + " " + said["more"])
+            for figure in _figures(cells[0]) + _figures(cells[2]) + _figures(cells[3]) \
+                    + _figures(cells[4]):
+                assert figure in printed, (figure, said, cells)
+
+        # An archetype's running count: the newest step says the count the plot ends at.
+        shots.tab(page, "Archetypes")
+        shots.pick(page, "Archetype", "Grixis")
+        shots.drawn(page, settle=1000)
+        count = _card_titled(page, "Running count")
+        ends = count.locator("svg[role=img]").get_attribute("aria-label").split(": ")[1]
+        said = _point_at(page, count.locator(".count-step").last, width)
+        assert said and _words(said["strong"]) == _words(ends), (said, ends)
+        assert said["shown"] == 1 and said["right"] <= said["width"]
+    finally:
+        page.close()
+
+
+# Every element inside a drawn card that carries a `title`, or is an SVG `<title>`,
+# but a table's heading, which is not a mark (issue #448).
+_TITLED = """() => [...document.querySelectorAll(
+    ':is(.insight-card, .community, .tiles) :is([title], svg title)')]
+  .filter(el => !el.closest('th')
+          && el.closest('.insight-card, .community, .tiles').getBoundingClientRect().height > 0)
+  .map(el => el.outerHTML.slice(0, 120))"""
+
+
+def test_no_mark_of_any_chart_carries_a_title_on_the_real_record(chromium, record):
+    # Over every tab with a subject drawn: a pilot, a head-to-head, the standings,
+    # the field, a card and a pair of cards, an archetype and a pair of them, and the
+    # Community page.
+    first, second, _ = _most_met_pair()
+    page = _loaded(chromium, record, on=None)
+    found = {}
+    try:
+        found["Community"] = page.evaluate(_TITLED)
+        shots.tab(page, "Pilots")
+        shots.pick(page, "Pilot", _pilot_with()[0])
+        shots.drawn(page, settle=1000)
+        found["Pilot"] = page.evaluate(_TITLED)
+        shots.chip(page, "View", "Head-to-head")
+        shots.pick(page, "Pilot", first)
+        shots.pick(page, "Second pilot (required)", second)
+        shots.draw(page, settle=1000)
+        found["Head-to-head"] = page.evaluate(_TITLED)
+        shots.tab(page, "Player leaderboard")
+        found["Player leaderboard"] = page.evaluate(_TITLED)
+        shots.tab(page, "Metagame")
+        found["Metagame"] = page.evaluate(_TITLED)
+        shots.tab(page, "Cards")
+        shots.pick(page, "Card", "Thoughtseize")
+        shots.drawn(page, settle=1000)
+        found["Card"] = page.evaluate(_TITLED)
+        shots.chip(page, "View", "Co-occurrence")
+        shots.pick(page, "Card", "Thoughtseize")
+        shots.pick(page, "Second card (optional)", "Orcish Bowmasters")
+        shots.drawn(page, settle=1000)
+        found["Pair of cards"] = page.evaluate(_TITLED)
+        shots.tab(page, "Archetypes")
+        shots.pick(page, "Archetype", "Grixis")
+        shots.drawn(page, settle=1000)
+        found["Archetype"] = page.evaluate(_TITLED)
+    finally:
+        page.close()
+    assert found == {where: [] for where in found}
+
+
+def test_a_tapped_mark_keeps_its_box_until_a_tap_off_or_a_scroll_and_a_focused_one_says_it(
+        chromium, record):
+    # At 390px: a tap on a dot leaves its box up, a tap off the chart takes it down,
+    # and so does a scroll. At 1440px a dot reached by the keyboard says its value.
+    pilot, _ = _pilot_with()
+    page = _loaded(chromium, record, "phone")
+    try:
+        page.mouse.move(0, 0)
+        shots.tab(page, "Pilots")
+        shots.pick(page, "Pilot", pilot)
+        shots.drawn(page, settle=1000)
+        dot = page.locator("#pilot-overview .fin-dot").nth(3)
+        label = dot.get_attribute("aria-label")
+        tapped = _point_at(page, dot, "phone")
+        page.wait_for_timeout(400)
+        held = page.evaluate(_BOX_SAYS)
+        _tap_title(page, "Finishes")
+        off = page.evaluate(_BOX_SAYS)
+        _point_at(page, dot, "phone")
+        before = page.evaluate("() => scrollY")
+        page.evaluate("() => scrollBy(0, -40)")
+        page.wait_for_function("(before) => scrollY !== before", arg=before)
+        page.wait_for_timeout(100)
+        scrolled = page.evaluate(_BOX_SAYS)
+    finally:
+        page.close()
+    _assert_says(tapped, label)
+    assert held and (held["strong"], held["more"]) == (tapped["strong"], tapped["more"])
+    assert off is None and scrolled is None, (off, scrolled)
+
+    page = _loaded(chromium, record)
+    try:
+        shots.tab(page, "Pilots")
+        shots.pick(page, "Pilot", pilot)
+        shots.drawn(page, settle=1000)
+        dots = page.locator("#pilot-overview .fin-dot")
+        dots.nth(2).focus()
+        page.keyboard.press("Tab")
+        focused = page.evaluate(_BOX_SAYS)
+        label = dots.nth(3).get_attribute("aria-label")
+    finally:
+        page.close()
+    _assert_says(focused, label)

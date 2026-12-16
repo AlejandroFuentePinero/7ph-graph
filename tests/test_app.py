@@ -1584,8 +1584,9 @@ def test_metagame_is_its_lede_the_year_and_one_card_and_archetypes_opens_on_a_pi
     assert re.findall(r"<div class='t-result-title'>(.*?)</div>", card.value) == [
         "The field in 2025"]
     assert "data-opens='archetype'" in card.value
-    # A heading sorts in the page, by the standings' own script.
-    assert card.js_on_load == theme.STANDINGS_JS
+    # A heading sorts in the page, by the standings' own script, and a mark says
+    # its value in the one box (#448).
+    assert card.js_on_load == theme.STANDINGS_JS + theme.MARKS_JS
     assert [fn for fn in demo.fns.values() if year in fn.inputs and card in fn.outputs]
 
     page = _tab_blocks(demo, "Archetypes")

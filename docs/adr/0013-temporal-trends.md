@@ -85,6 +85,8 @@ The `else deck_count` fallback arm is a different population and is recorded her
 
 **Open, and deliberately not decided here: what noun the hover should carry.** The head-to-head hover renders a bare fraction with no unit at all, while the sibling adoption hover appends "decks", and 15,543 of 268,281 drawn markers carry a denominator that is not people (15,032 at the four teams events, 511 where the source folded several decks onto one ranking slot). The wordings were costed, from naming the event in the hover to a generic "6 of the 39 the finish was ranked against", and no single noun is true across both shapes. The number is settled on fact; the wording is a decision still to take.
 
+_Closed 2026-12-16 (#448): the head-to-head is no longer a Plotly figure (#422), and a dot of it says its value in the app's one box. The box carries no noun: its strong line is the finish as the app writes it, "49 / 143", and the line under it names the pilot and the event ("Ann at PoGTeams2024", with "major event" where it is one). Naming the event was one of the costed wordings, and it is the one that is true across both shapes, since the denominator is what that event ranked, teams or decks. The dot's `aria-label` says the same. A pilot's own Finishes dot reads the same way without the pilot's name._
+
 ## Minimum evidence: a floor where a value is an aggregate, an annotation where it is an observation
 
 Following ADR 0005 (refuse rather than report noise) and ADR 0012 (an absolute count as the trust floor, since evidence is sample size and does not scale with the meta). A chart is more dangerous than a number here: a line through thin points reads as a real trend. The rule is placed by value type:
