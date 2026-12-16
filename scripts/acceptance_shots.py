@@ -10,6 +10,10 @@ acceptance check rather than a restatement of ``theme.TOKENS``: it covers the
 Gradio chrome the app does not author, the composited translucent surfaces, and
 the SVG chart text no stylesheet rule can be read off.
 
+Every state is visited in each of the app's two palettes as well (issue #451), by
+the setting a reader's system hands the page (a context's ``color_scheme``), so a
+first visit in each is what is photographed and measured.
+
 Phone width is a real narrow viewport (Chromium device emulation), not a resized
 window: the page reflows exactly as it does on a phone, which the screenshot tool
 in the maintainer's browser cannot do (see #118).
@@ -22,6 +26,7 @@ Requires a one-off ``uv run --with playwright python -m playwright install chrom
 """
 
 import argparse
+import itertools
 import json
 import socket
 from dataclasses import dataclass
@@ -41,6 +46,9 @@ VIEWPORTS = {
     "desktop": dict(viewport={"width": 1440, "height": 900}, device_scale_factor=1),
     "wide": dict(viewport={"width": 1920, "height": 1080}, device_scale_factor=1),
 }
+
+# The two palettes, by the setting a reader's system asks the page for (#451).
+THEMES = ("dark", "light")
 
 # Entities picked off the shipped artifact for states that need one, so each shot
 # shows a real answer rather than a contrived one. Chosen for shape: a pilot with
@@ -363,7 +371,30 @@ def recipes() -> list[Shot]:
 # report can state what passed as well as what failed.
 _AUDIT_JS = r"""
 () => {
-  const rgb = s => { const m = String(s).match(/[\d.]+/g); return m ? m.map(Number) : null; };
+  // A computed colour as its numbers, channels 0 to 255. A colour mixed in the browser
+  // (`color-mix()`, #451) is reported as `color(srgb r g b / a)`, channels 0 to 1, and
+  // one caught mid-transition between two such colours as `oklab(L a b / alpha)`.
+  const fromOklab = (L, a, b) => {
+    const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+    const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+    const s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+    return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+            -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+            -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s]
+      .map(v => 255 * Math.min(1, Math.max(0, v <= 0.0031308 ? 12.92 * v
+                                              : 1.055 * Math.pow(v, 1 / 2.4) - 0.055)));
+  };
+  const rgb = s => {
+    s = String(s);
+    if (s.startsWith('url(')) return null;  // a gradient or pattern fill: not one colour
+    const m = s.match(/-?[\d.]+(?:e-?\d+)?/g);
+    if (!m) return null;
+    const c = m.map(Number);
+    if (s.startsWith('color(srgb')) for (let i = 0; i < 3; i++) c[i] *= 255;
+    if (s.startsWith('oklab(')) c.splice(0, 3, ...fromOklab(c[0], c[1], c[2]));
+    if (!/^(rgba?\(|color\(srgb |oklab\()/.test(s)) throw new Error('unread colour ' + s);
+    return c;
+  };
   const lum = c => { const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
                      return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
   const over = (fg, bg) => { const a = fg.length > 3 ? fg[3] : 1;
@@ -425,16 +456,18 @@ _AUDIT_JS = r"""
 """
 
 
-def audit(page: Page, state: str, width: str) -> list[dict]:
+def audit(page: Page, state: str, width: str, theme: str) -> list[dict]:
     """Measure every text node on the page and inside any frame it holds."""
     rows = []
     for frame in page.frames:
         try:
             found = frame.evaluate(_AUDIT_JS)
         except Exception:  # a frame that navigated mid-audit has nothing to measure
+            if frame is page.main_frame:  # the page itself does not: its failure is loud
+                raise
             continue
         for row in found:
-            rows.append({**row, "state": state, "width": width,
+            rows.append({**row, "state": state, "width": width, "theme": theme,
                          "frame": "graph" if frame.parent_frame else "page"})
     return rows
 
@@ -459,11 +492,16 @@ def report(out: Path) -> str:
         if row["ratio"] < seen["min"]["ratio"]:
             seen["min"] = row
     failures = {k: v for k, v in pairs.items() if v["min"]["ratio"] < k[2]}
-    states = {(r["state"], r["width"]) for r in rows}
+    states = {(r["state"], r["width"], r.get("theme", "dark")) for r in rows}
+    themes = sorted({r.get("theme", "dark") for r in rows})
 
     lines = [
-        f"{len(rows):,} text nodes measured over {len(states)} state/width visits, "
+        f"{len(rows):,} text nodes measured over {len(states)} state/width/theme visits, "
         f"{sum(1 for r in rows if r['ratio'] < r['floor']):,} below their WCAG AA floor.",
+        "",
+        *(f"- {theme}: {sum(1 for r in rows if r.get('theme', 'dark') == theme):,} nodes, "
+          f"{sum(1 for r in rows if r.get('theme', 'dark') == theme and r['ratio'] < r['floor']):,}"
+          " below AA" for theme in themes),
         "",
         "| ink | ground | ratio | floor | nodes | example |",
         "|---|---|---|---|---|---|",
@@ -491,11 +529,13 @@ def gallery(out: Path) -> str:
     rows = []
     for shot in recipes():
         pair = "".join(
-            f'<figure><figcaption>{width}</figcaption>'
-            f'<a href="{width}/{shot.name}.png"><img src="{width}/{shot.name}.png"></a>'
+            f'<figure><figcaption>{theme} {width}</figcaption>'
+            f'<a href="{theme}/{width}/{shot.name}.png">'
+            f'<img src="{theme}/{width}/{shot.name}.png"></a>'
             "</figure>"
+            for theme in THEMES
             for width in VIEWPORTS
-            if (out / width / f"{shot.name}.png").exists()
+            if (out / theme / width / f"{shot.name}.png").exists()
         )
         if pair:
             rows.append(f"<section><h2>{shot.name}</h2><p>{shot.caption}</p>"
@@ -517,7 +557,7 @@ def gallery(out: Path) -> str:
 </style>
 <h1>v1 acceptance matrix (#118)</h1>
 <p>Every tab and state at phone (390), desktop (1440) and wide desktop (1920) width,
-in the shipped dark theme. Click a shot for the full-size image.</p>
+in each of the two palettes. Click a shot for the full-size image.</p>
 {"".join(rows)}
 """
 
@@ -573,10 +613,10 @@ def main() -> None:
     measurements: list[dict] = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
-        for width, options in VIEWPORTS.items():
-            directory = args.out / width
+        for theme, (width, options) in itertools.product(THEMES, VIEWPORTS.items()):
+            directory = args.out / theme / width
             directory.mkdir(parents=True, exist_ok=True)
-            context = browser.new_context(**options)
+            context = browser.new_context(color_scheme=theme, **options)
             page = context.new_page()
             for shot in shots:
                 throttle(page, 0)  # release any latency the state before emulated
@@ -587,8 +627,8 @@ def main() -> None:
                 image = directory / f"{shot.name}.png"
                 page.screenshot(path=image, full_page=True)
                 shrink(image)
-                measurements += audit(page, shot.name, width)
-                print(f"  {width}/{shot.name}", flush=True)
+                measurements += audit(page, shot.name, width, theme)
+                print(f"  {theme}/{width}/{shot.name}", flush=True)
             context.close()
         browser.close()
 
@@ -596,8 +636,10 @@ def main() -> None:
     (args.out / "contrast.json").write_text(json.dumps(measurements, indent=1) + "\n")
     (args.out / "contrast.md").write_text(report(args.out))
     (args.out / "gallery.html").write_text(gallery(args.out))
-    failures = [r for r in measurements if r["ratio"] < r["floor"]]
-    print(f"{len(measurements)} text nodes measured, {len(failures)} below AA")
+    for theme in THEMES:
+        rows = [r for r in measurements if r["theme"] == theme]
+        failures = [r for r in rows if r["ratio"] < r["floor"]]
+        print(f"{theme}: {len(rows)} text nodes measured, {len(failures)} below AA")
 
 
 if __name__ == "__main__":

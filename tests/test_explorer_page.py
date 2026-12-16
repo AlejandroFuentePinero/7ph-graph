@@ -30,7 +30,7 @@ from pathlib import Path
 import gradio as gr
 import pytest
 
-from graph7ph import community, numfmt, palette, parts
+from graph7ph import community, numfmt, palette, parts, theme
 from graph7ph.app import (
     _FAQ_ENTRIES,
     Pages,
@@ -106,9 +106,42 @@ PILOT_B = "Tom S"
 
 
 def _rgb(hex_: str) -> str:
-    """A ``#rrggbb`` token as the browser reports a computed colour."""
+    """A ``#rrggbb`` token as the browser reports a computed colour, or a variable
+    the server writes (``var(--hue-1)``) as the dark page draws it (#451)."""
+    if hex_.startswith("var(--"):
+        hex_ = theme.variables("dark")[hex_[6:-1]]
     value = hex_.lstrip("#")
     return "rgb({}, {}, {})".format(*(int(value[i:i + 2], 16) for i in (0, 2, 4)))
+
+
+class _DarkByDefault:
+    """A Chromium whose pages and contexts open with the system asking for dark,
+    unless a test asks for another setting.
+
+    The app follows the reader's system (issue #451) and Playwright's pages ask for
+    light by default, so without this every test written for the dark page would
+    grade Paper. The dark page is the one most of these tests pin, as main draws it.
+    """
+
+    def __init__(self, engine):
+        self._engine = engine
+
+    def new_page(self, **options):
+        return self._engine.new_page(**({"color_scheme": "dark"} | options))
+
+    def new_context(self, **options):
+        return self._engine.new_context(**({"color_scheme": "dark"} | options))
+
+
+def _solid(computed: str) -> tuple[int, int, int] | None:
+    """An opaque computed colour as the 8-bit channels it paints, or None for one with
+    an alpha. A colour mixed in the browser (``color-mix()``, #451) is reported in
+    ``color(srgb ...)`` form, with channels from 0 to 1, where a hex is ``rgb()``."""
+    if found := re.fullmatch(r"rgb\((\d+), (\d+), (\d+)\)", computed):
+        return tuple(int(channel) for channel in found.groups())
+    if found := re.fullmatch(r"color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)\)", computed):
+        return tuple(round(float(channel) * 255) for channel in found.groups())
+    return None
 
 
 @pytest.fixture(scope="module")
@@ -119,7 +152,7 @@ def chromium():
             engine = play.chromium.launch()
         except Exception as missing:  # noqa: BLE001 - any launch failure is the same skip
             pytest.skip(f"no Chromium to load the explorer in: {missing}")
-        yield engine
+        yield _DarkByDefault(engine)
         engine.close()
 
 
@@ -1095,13 +1128,32 @@ def test_typing_an_archetype_and_pressing_enter_picks_it_on_the_real_record(
     assert re.fullmatch(rf"{name} \(\d+ events\)", timeline)
 
 
+# What the page's palette is, read off the running page: the ground the body is
+# painted, whether Gradio's own dark rules are in force (its `dark` class), which of
+# the switch's two icons is drawn, the palette the reader pressed for and kept, and
+# the address.
+_PALETTE_ON = """() => {
+  const shown = icon => {
+    const drawn = document.querySelector('.theme-switch .' + icon);
+    return drawn !== null && getComputedStyle(drawn).display !== 'none';
+  };
+  return {ground: getComputedStyle(document.body).backgroundColor,
+          dark: document.body.classList.contains('dark'),
+          sun: shown('sun'), moon: shown('moon'),
+          kept: localStorage.getItem('theme'), address: location.href};
+}"""
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_a_first_visit_fetches_the_page_once_and_ends_dark(chromium, explorer, scheme):
+def test_a_first_visit_fetches_the_page_once_and_ends_in_the_palette_its_system_asks_for(
+        chromium, explorer, scheme):
     # Issue #327: every visit downloaded the page twice. It arrived, found no dark
     # marker in its address, and sent itself to the same address with one, with a
     # blank flash between: about 1.5s more from the live site. The page is counted
     # as the browser fetches it, under each setting an operating system can hand it,
-    # at an address that carries a query of the visitor's own.
+    # at an address that carries a query of the visitor's own. Since #451 a first
+    # visit ends in the palette the system asks for, with Gradio's own dark rules in
+    # force on the dark page only, and the switch showing the other palette's icon.
     context = chromium.new_context(color_scheme=scheme)
     page = context.new_page()
     documents = []
@@ -1112,27 +1164,28 @@ def test_a_first_visit_fetches_the_page_once_and_ends_dark(chromium, explorer, s
         page.get_by_role("tab", name="Metagame", exact=True).wait_for()
         # Long enough for a page that means to send itself elsewhere to have done so.
         page.wait_for_timeout(1000)
-        dark, ground, query = page.evaluate(
-            "() => [document.body.classList.contains('dark'),"
-            " getComputedStyle(document.body).backgroundColor, location.search]"
-        )
+        on = page.evaluate(_PALETTE_ON)
     finally:
         context.close()
 
     assert len(documents) == 1
-    # Gradio's own dark rules are the ones in force, on the app's ground.
-    assert dark
-    assert ground == _rgb(TOKENS["bg"])
-    # And the address is the one the visitor arrived at.
-    assert query == "?from=a-link&year=2025"
+    assert on["ground"] == _rgb(theme.PALETTES[scheme]["bg"])
+    assert on["dark"] == (scheme == "dark")
+    assert (on["sun"], on["moon"]) == ((True, False) if scheme == "dark" else (False, True))
+    # Nothing pressed, so nothing kept; and the address is the one the visitor came in on.
+    assert on["kept"] is None
+    assert on["address"].endswith("/?from=a-link&year=2025")
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_the_page_as_served_is_dark_before_any_script_runs(chromium, explorer, scheme):
+def test_the_page_as_served_paints_its_systems_ground_before_any_script_runs(
+        chromium, explorer, scheme):
     # Issue #327: the stylesheet arrives with the page's script, so until that runs
     # the page is whatever the document itself paints, which was nothing: a white
     # screen ahead of a dark app. Loaded with scripts off, so what is measured is
-    # the document as served and nothing a script did to it.
+    # the document as served and nothing a script did to it. Since #451 the document
+    # paints the ground of the palette the system asks for, so neither palette's
+    # first frame is the other's.
     context = chromium.new_context(color_scheme=scheme, java_script_enabled=False)
     page = context.new_page()
     try:
@@ -1146,7 +1199,67 @@ def test_the_page_as_served_is_dark_before_any_script_runs(chromium, explorer, s
     finally:
         context.close()
 
-    assert painted == _rgb(TOKENS["bg"])
+    assert painted == _rgb(theme.PALETTES[scheme]["bg"])
+
+
+def test_the_switch_flips_the_palette_at_once_and_a_reload_keeps_it(chromium, explorer):
+    # Issue #451: a reader whose system is light gets Paper; a press of the switch
+    # gives them the dark page at once, with no second download, and the page stays
+    # dark on their next visit. The press is kept in their browser, never in the
+    # address. A second press goes back to Paper, and that is kept too.
+    context = chromium.new_context(color_scheme="light")
+    page = context.new_page()
+    documents = []
+    page.on("request", lambda request: request.resource_type == "document"
+            and documents.append(request.url))
+    try:
+        page.goto(explorer, wait_until="networkidle")
+        page.get_by_role("tab", name="Metagame", exact=True).wait_for()
+        switch = page.get_by_role("button", name="Switch between the light and dark theme")
+        first = page.evaluate(_PALETTE_ON)
+        switch.click()
+        pressed = page.evaluate(_PALETTE_ON)
+        fetched = list(documents)
+        page.reload(wait_until="networkidle")
+        page.get_by_role("tab", name="Metagame", exact=True).wait_for()
+        page.wait_for_timeout(500)  # past Gradio's mount, which sets its own class
+        kept = page.evaluate(_PALETTE_ON)
+        switch.click()
+        back = page.evaluate(_PALETTE_ON)
+    finally:
+        context.close()
+
+    paper, dark = (_rgb(theme.PALETTES[name]["bg"]) for name in ("light", "dark"))
+    assert (first["ground"], first["dark"], first["moon"]) == (paper, False, True)
+    assert (pressed["ground"], pressed["dark"], pressed["sun"]) == (dark, True, True)
+    assert pressed["kept"] == "dark" and fetched == [explorer]
+    assert (kept["ground"], kept["dark"], kept["sun"], kept["kept"]) == (dark, True, True, "dark")
+    assert (back["ground"], back["dark"], back["moon"], back["kept"]) == (
+        paper, False, True, "light")
+    assert {on["address"] for on in (first, pressed, kept, back)} == {explorer}
+
+
+def test_a_kept_palette_wins_over_the_system_from_the_first_frame(chromium, explorer):
+    # Issue #451: a press is kept and wins from then on. A reader whose system is
+    # dark and who pressed for Paper gets Paper's ground on the first frame of their
+    # next visit, before Gradio has mounted to set its own class from the system.
+    context = chromium.new_context(color_scheme="dark")
+    context.add_init_script("localStorage.setItem('theme', 'light')")
+    page = context.new_page()
+    try:
+        page.goto(explorer, wait_until="commit")
+        page.wait_for_function("() => document.body !== null")
+        early = page.evaluate("() => getComputedStyle(document.body).backgroundColor")
+        page.wait_for_load_state("networkidle")
+        page.get_by_role("tab", name="Metagame", exact=True).wait_for()
+        page.wait_for_timeout(500)
+        late = page.evaluate(_PALETTE_ON)
+    finally:
+        context.close()
+
+    paper = _rgb(theme.PALETTES["light"]["bg"])
+    assert early == paper
+    assert (late["ground"], late["dark"], late["moon"]) == (paper, False, True)
 
 
 def test_the_page_is_one_capped_column_centred_on_a_wide_screen(chromium, explorer):
@@ -1172,7 +1285,8 @@ def _header_parts(page) -> dict[str, dict]:
     return page.evaluate(
         """() => Object.fromEntries(Object.entries({
              mark: '.brand-mark svg', name: '.brand-name',
-             tabs: '[role=tablist]', freshness: '.freshness',
+             tabs: '[role=tablist]', freshness: '.freshness span',
+             switch: '.theme-switch',
            }).map(([part, selector]) => {
              const box = document.querySelector(selector).getBoundingClientRect();
              return [part, {left: box.left, right: box.right, top: box.top,
@@ -1181,13 +1295,14 @@ def _header_parts(page) -> dict[str, dict]:
     )
 
 
-def test_one_slim_row_carries_the_mark_the_name_the_tabs_and_the_freshness(page):
+def test_one_slim_row_carries_the_mark_the_name_the_tabs_the_freshness_and_the_switch(page):
     # Issue #327: the title, the tab strip and a heading repeating the open tab took
     # three rows, and the first result on Meta started 454px down a 900px window.
     # Where each part lands is the browser's answer to Gradio's markup and the
-    # stylesheet together, so it is read off the running page.
+    # stylesheet together, so it is read off the running page. The switch between the
+    # palettes ends the row (#451), a round button 36px across.
     parts = _header_parts(page)
-    order = [parts[part] for part in ("mark", "name", "tabs", "freshness")]
+    order = [parts[part] for part in ("mark", "name", "tabs", "freshness", "switch")]
 
     # One row: there is a line across the page that passes through all four.
     assert max(box["top"] for box in order) < min(box["bottom"] for box in order)
@@ -1196,6 +1311,11 @@ def test_one_slim_row_carries_the_mark_the_name_the_tabs_and_the_freshness(page)
         assert before["right"] <= after["left"]
     # And slim: from the top of the tallest part to the foot of the lowest.
     assert max(b["bottom"] for b in order) - min(b["top"] for b in order) <= 48
+
+    switch = parts["switch"]
+    assert (switch["right"] - switch["left"], switch["bottom"] - switch["top"]) == (36, 36)
+    assert page.locator(".theme-switch").evaluate(
+        "button => getComputedStyle(button).borderRadius") == "999px"
 
     assert page.locator(".brand-name").inner_text() == "7PH Graph"
     assert re.fullmatch(r"\d+ events(, updated \d{1,2} [A-Z][a-z]{2} \d{4})?",
@@ -1226,9 +1346,33 @@ def test_the_narrowest_one_row_header_holds_every_tab(chromium, record):
     finally:
         page.close()
 
-    order = [parts[part] for part in ("mark", "name", "tabs", "freshness")]
+    order = [parts[part] for part in ("mark", "name", "tabs", "freshness", "switch")]
     assert max(box["top"] for box in order) < min(box["bottom"] for box in order)
     assert strip[0] <= strip[1]
+
+
+def test_on_a_phone_the_freshness_line_wraps_to_two_lines_beside_the_switch(chromium, record):
+    # Issue #451: at 390px the name, the freshness line and the switch do not fit one
+    # row, and on #410 the line ran 24px under the name. It takes two lines instead,
+    # beside the switch, all three on the one row. On the real record, whose line is
+    # the length it has to fit.
+    page = chromium.new_page(**shots.VIEWPORTS["phone"])
+    try:
+        page.goto(record, wait_until="networkidle")
+        page.get_by_role("tab", name="Metagame", exact=True).wait_for()
+        parts = _header_parts(page)
+        height, line = page.locator(".freshness span").evaluate(
+            "line => [line.getBoundingClientRect().height,"
+            " parseFloat(getComputedStyle(line).lineHeight)]")
+    finally:
+        page.close()
+
+    order = [parts[part] for part in ("name", "freshness", "switch")]
+    assert max(box["top"] for box in order) < min(box["bottom"] for box in order)
+    for before, after in zip(order, order[1:]):
+        assert before["right"] <= after["left"]
+    assert parts["switch"]["right"] <= 390
+    assert height == pytest.approx(2 * line, abs=1)
 
 
 def test_the_first_result_on_meta_starts_high_on_a_desktop(page):
@@ -1989,8 +2133,13 @@ def test_a_pick_says_it_is_drawing_while_its_query_runs(page):
 
 
 def _channels(colour: str) -> list[float]:
-    """A computed ``rgb()`` or ``rgba()`` colour as its numbers."""
-    return [float(n) for n in re.findall(r"[\d.]+", colour)]
+    """A computed ``rgb()`` or ``rgba()`` colour as its numbers, channels 0 to 255.
+    A colour mixed in the browser (``color-mix()``, #451) is reported as
+    ``color(srgb r g b / a)`` with channels from 0 to 1, so those are scaled."""
+    found = [float(n) for n in re.findall(r"[\d.]+(?:e-?\d+)?", colour)]
+    if colour.startswith("color(srgb"):
+        found[:3] = [channel * 255 for channel in found[:3]]
+    return found
 
 
 def _over(colour: str, ground: str) -> str:
@@ -3023,7 +3172,7 @@ def test_a_player_found_is_a_row_over_the_board_and_lit_where_listed_on_the_real
             "() => [...document.querySelectorAll('.standings tr.found, .standings tr.lit')]"
             ".map(row => [...new Set([...row.cells].map("
             "cell => getComputedStyle(cell).backgroundColor))])")
-        assert tints == [["rgb(58, 37, 26)"]] * 2
+        assert [[_solid(tint) for tint in row] for row in tints] == [[(58, 37, 26)]] * 2
 
         read = find(labels[past.pilot], 2)
         added = read["found"][2]

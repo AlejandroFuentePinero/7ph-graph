@@ -912,8 +912,8 @@ def test_adoption_colours_each_card_by_entity_from_the_shared_palette():
     fig = _adoption_figure([("Sol Ring", one(30)), ("Mana Crypt", one(20))])
     by_name = {t.name: t for t in fig.data}
 
-    assert by_name["Sol Ring"].marker.line.color == palette.CATEGORICAL[0]
-    assert by_name["Mana Crypt"].marker.line.color == palette.CATEGORICAL[1]
+    assert by_name["Sol Ring"].marker.line.color == palette.HUES["dark"].categorical[0]
+    assert by_name["Mana Crypt"].marker.line.color == palette.HUES["dark"].categorical[1]
 
 
 def test_a_chart_title_is_a_page_heading_not_plotly_font_inside_the_image():
@@ -1044,7 +1044,7 @@ def test_observation_markers_carry_a_surface_ring_over_a_thin_dashed_join():
     assert trace.marker.symbol == "circle"
     assert trace.marker.color == theme.TOKENS["surface"]  # the surface ring
     assert trace.marker.line.width == 2  # a 2px outline in the series colour
-    assert trace.marker.line.color == palette.CATEGORICAL[0]
+    assert trace.marker.line.color == palette.HUES["dark"].categorical[0]
 
 
 def test_the_app_builds_end_to_end_over_a_real_artifact(tmp_path, snapshot_dir):
@@ -1933,7 +1933,7 @@ def _tiles_of(markup: str) -> list[tuple[str, str]]:
 def _share_key(card: str) -> list[tuple[str, str]]:
     """What a Share over time card names in its key, with each name's hue."""
     return [(name, hue) for hue, name in re.findall(
-        r"<span class='share-who'><span class='key-dot' style='background:(#\w+)'></span>"
+        r"<span class='share-who'><span class='key-dot' style='background:(var\(--[\w-]+\))'></span>"
         r"([^<]*)</span>", card)]
 
 
@@ -2043,7 +2043,7 @@ def test_a_second_archetype_makes_the_page_the_comparison(tmp_path, snapshot_dir
     # An archetype is one colour down the page, and the two are told apart: each
     # corner of the running count takes its archetype's colour in the share's key.
     corners = dict(re.findall(
-        r"<div class='count-who \w+'><span class='key-dot' style='background:(#\w+)'>"
+        r"<div class='count-who \w+'><span class='key-dot' style='background:(var\(--[\w-]+\))'>"
         r"</span>(\w+) ahead", count["value"]))
     assert {name: hue for hue, name in corners.items()} == shares
     assert shares["Grixis"] != shares["Jund"]

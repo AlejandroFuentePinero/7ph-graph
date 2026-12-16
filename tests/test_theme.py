@@ -1,62 +1,104 @@
 import base64
 import re
 
-from graph7ph import theme
+import pytest
+
+from graph7ph import palette, theme
 
 
 def test_every_shell_text_role_clears_wcag_aa_on_the_ground():
-    # The dark theme commits to a known ground (#131110), so every text role the
-    # shell sets must be legible on it: WCAG AA body text is a 4.5:1 contrast ratio.
-    # A token edited to an illegible value fails here rather than in someone's eyes.
-    ground = theme.TOKENS["bg"]
-    for role in ("text", "text-dim", "text-mute"):
-        assert theme.contrast_ratio(theme.TOKENS[role], ground) >= 4.5, role
+    # Each palette commits to a known ground, so every text role the shell sets must
+    # be legible on it: WCAG AA body text is a 4.5:1 contrast ratio. A token edited to
+    # an illegible value fails here rather than in someone's eyes.
+    for name, tokens in theme.PALETTES.items():
+        for role in ("text", "text-dim", "text-mute"):
+            assert theme.contrast_ratio(tokens[role], tokens["bg"]) >= 4.5, (name, role)
 
 
 def test_every_shell_text_role_clears_wcag_aa_on_the_card_surface():
     # Most of the app's text is not on the ground: an insight card, a chart, and the
     # graph all paint `--surface` underneath, so a role legible on the ground and not
     # on the card would pass the test above and fail the reader. The #118 acceptance
-    # pass measures the rendered page and finds the muted role at its tightest here
-    # (4.57:1), so this is the pair with no headroom to spare.
-    surface = theme.TOKENS["surface"]
-    for role in ("text", "text-dim", "text-mute"):
-        assert theme.contrast_ratio(theme.TOKENS[role], surface) >= 4.5, role
+    # pass measures the rendered page and finds the dark muted role at its tightest
+    # here (4.57:1), so this is the pair with no headroom to spare.
+    for name, tokens in theme.PALETTES.items():
+        for role in ("text", "text-dim", "text-mute"):
+            assert theme.contrast_ratio(tokens[role], tokens["surface"]) >= 4.5, (name, role)
+
+
+def test_papers_muted_ink_clears_aa_on_the_well_where_the_dark_ones_does_not():
+    # Issue #451: Paper's muted ink was solved to hold 4.6 on all three of its grounds
+    # (4.65 on the well, measured on #410). The dark one is 4.23 on its well, which is
+    # why that pairing is banned (§2); the stylesheet is shared, so the ban stands.
+    paper = theme.PALETTES["light"]
+    for ground in ("bg", "surface", "surface-2"):
+        assert theme.contrast_ratio(paper["text-mute"], paper[ground]) >= 4.6, ground
+    assert round(theme.contrast_ratio(theme.TOKENS["text-mute"],
+                                      theme.TOKENS["surface-2"]), 2) == 4.23
 
 
 def test_the_accents_clear_the_ui_contrast_floor_on_the_ground():
     # The accent carries action and active state, the bright accent carries links and
     # on-surface emphasis; both must clear the 3:1 floor WCAG sets for UI and large
     # text on the ground they sit on.
-    ground = theme.TOKENS["bg"]
-    for role in ("accent", "accent-bright"):
-        assert theme.contrast_ratio(theme.TOKENS[role], ground) >= 3.0, role
+    for name, tokens in theme.PALETTES.items():
+        for role in ("accent", "accent-bright"):
+            assert theme.contrast_ratio(tokens[role], tokens["bg"]) >= 3.0, (name, role)
 
 
-def test_the_highlighted_figure_is_readable_on_both_grounds():
-    # A caption's figure is body-sized text carrying the reading, so it is
-    # held to AA body contrast (4.5:1), not the 3:1 UI floor: it is set in a hue chosen
-    # for chart marks, and a slot re-ordered in the palette must not quietly dim it.
-    for ground in (theme.TOKENS["bg"], theme.TOKENS["surface"]):
-        assert theme.contrast_ratio(theme.FIGURE_BLUE, ground) >= 4.5, ground
+def test_papers_primary_button_and_checkbox_tick_read_on_the_accent():
+    # Issue #451: the primary button sets the ground on the accent, and Gradio draws
+    # the checkbox tick in white on it. On Paper both are body-sized: 4.89 and 5.47
+    # as measured on #410.
+    paper = theme.PALETTES["light"]
+    assert round(theme.contrast_ratio(paper["bg"], paper["accent"]), 2) == 4.89
+    assert round(theme.contrast_ratio(theme.WHITE, paper["accent"]), 2) == 5.47
+
+
+def test_the_hues_set_as_text_are_readable_on_every_ground():
+    # A caption's figure (the blue), a finish above the middle (the aqua) and one
+    # below it (the red) are body-sized text set in hues chosen for chart marks, so
+    # they are held to AA body contrast (4.5:1), not the 3:1 UI floor, on the ground
+    # and the card of each palette: a slot re-ordered must not quietly dim them.
+    assert theme.FIGURE_BLUE == palette.CATEGORICAL[0]
+    for name, tokens in theme.PALETTES.items():
+        hues = palette.HUES[name].categorical
+        for hue in (hues[0], hues[2], hues[7]):
+            for ground in ("bg", "surface"):
+                assert theme.contrast_ratio(hue, tokens[ground]) >= 4.5, (name, hue, ground)
 
 
 def test_a_name_on_a_strip_segment_is_set_in_the_ink_that_reads_on_its_fill():
     # Issue #419: a segment of the Specialisation strip carries its archetype's
     # name on its fill, one of the chart's five hues or the grey every other
     # archetype shares. The name is body-sized text, so AA's 4.5:1, in whichever of
-    # the page's dark ground or white reads better there: the dark on all six, the
-    # tightest on the magenta at 4.77:1.
-    from graph7ph import palette
+    # two inks reads better there. In the dark palette the two are the page's dark
+    # ground and white, and the ground wins on all six, the tightest on the magenta at
+    # 4.77:1. On Paper the ground is light, so the two are the ink and white (#451).
+    fills = [*palette.CATEGORICAL[:5], "var(--text-mute)"]
+    assert [theme.ink_on(fill) for fill in fills] == [
+        f"var(--ink-on-hue-{n})" for n in range(1, 6)] + ["var(--ink-on-text-mute)"]
 
-    fills = [*palette.CATEGORICAL[:5], theme.TOKENS["text-mute"]]
-    inks = {fill: theme.ink_on(fill) for fill in fills}
+    dark = theme.variables("dark")
+    fill_values = [dark[fill[6:-1]] for fill in fills]
+    inks = [dark[theme.ink_on(fill)[6:-1]] for fill in fills]
+    assert set(inks) == {theme.TOKENS["bg"]}
+    ratios = [theme.contrast_ratio(ink, fill) for ink, fill in zip(inks, fill_values)]
+    assert round(min(ratios), 2) == 4.77
 
-    assert set(inks.values()) == {theme.TOKENS["bg"]}
-    ratios = {fill: theme.contrast_ratio(ink, fill) for fill, ink in inks.items()}
-    assert min(ratios.values()) >= 4.5 and round(min(ratios.values()), 2) == 4.77
-    # And white where a fill is dark: the page's own surface.
-    assert theme.ink_on(theme.TOKENS["surface"]) == "#ffffff"
+    paper = theme.variables("light")
+    for fill in fills:
+        ink = paper[theme.ink_on(fill)[6:-1]]
+        assert ink in (paper["text"], theme.WHITE)
+        assert theme.contrast_ratio(ink, paper[fill[6:-1]]) >= 4.5, fill
+
+
+def test_a_fill_with_no_ink_of_its_own_is_refused():
+    # The ink on a fill is a variable a palette defines; a fill it was never defined
+    # for (a hex, or a variable of another kind) would draw a name in no ink at all.
+    for fill in ("#123456", "var(--border)"):
+        with pytest.raises(ValueError, match="no ink is defined"):
+            theme.ink_on(fill)
 
 
 def test_the_two_faces_are_embedded_as_woff2_data_uris():
@@ -175,17 +217,59 @@ def test_the_preview_card_names_the_tool_and_not_gradio():
     assert "gradio" not in card.lower()
 
 
-def test_every_token_is_declared_exactly_once_in_root():
-    # "Defined once and referenced by role" (AC): the stylesheet's :root block declares
-    # each token a single time, so no surface can quietly redefine --accent to its own
+def test_every_token_is_declared_exactly_once_in_each_palettes_block():
+    # "Defined once and referenced by role" (AC): each palette's block declares each
+    # token a single time, so no surface can quietly redefine --accent to its own
     # value and split the source of truth. Counts declarations, not formatting, so it
     # guards the property without pinning the exact CSS text.
+    blocks = _palette_blocks(theme.build_css())
+    for name, tokens in theme.PALETTES.items():
+        for block in blocks[name]:
+            for token, value in tokens.items():
+                declared = re.findall(rf"(?m)^\s*--{re.escape(token)}\s*:\s*([^;]+);", block)
+                assert declared == [value], f"{name}: --{token} declared as {declared}"
+
+
+def _palette_blocks(css: str) -> dict[str, list[str]]:
+    """Each palette's declarations, as the stylesheet writes them: the dark palette on
+    a plain ``:root``, and Paper twice, once for a reader who pressed the switch and
+    once for a first visit whose system asks for light."""
+    dark = re.search(r"(?m)^:root \{(.*?)^\}", css, re.DOTALL)
+    pressed = re.search(r'(?m)^:root:root\[data-theme="light"\] \{(.*?)^\}', css, re.DOTALL)
+    system = re.search(
+        r'(?m)^:root:root:not\(\[data-theme="dark"\]\) \{\s*'
+        r"@media \(prefers-color-scheme: light\) \{(.*?)^  \}", css, re.DOTALL)
+    assert dark and pressed and system, "the stylesheet defines both palettes"
+    return {"dark": [dark.group(1)], "light": [pressed.group(1), system.group(1)]}
+
+
+def test_every_variable_the_server_writes_takes_a_value_in_each_palette():
+    # Issue #451: a card drawn on the server writes a hue, a class step, a step of the
+    # first-played ramp or the ink on one of them as a variable, so each palette's
+    # block must give every one of them a value, its own.
+    blocks = _palette_blocks(theme.build_css())
+    for name in theme.PALETTES:
+        for block in blocks[name]:
+            declared = dict(re.findall(r"--([\w-]+):\s*([^;]+);", block))
+            assert declared == theme.variables(name), name
+    assert theme.variables("light")["hue-1"] == "#0568ca"
+    assert theme.variables("dark")["ink-on-first-played-4-1"] == theme.TOKENS["text"]
+
+
+def test_no_colour_is_written_outside_the_palettes():
+    # Issue #451: the stylesheet is the same for both palettes, so a colour written
+    # into it as a literal is one palette's colour on the other's page. Outside the
+    # palette blocks every colour is a variable, or a mix of variables in the browser.
     css = theme.build_css()
-    root = re.search(r":root\s*\{(.*?)\}", css, re.DOTALL)
-    assert root, "the stylesheet defines a :root token block"
-    for token in theme.TOKENS:
-        declared = re.findall(rf"(?m)^\s*--{re.escape(token)}\s*:", root.group(1))
-        assert len(declared) == 1, f"--{token} declared {len(declared)} times, want 1"
+    for blocks in _palette_blocks(css).values():
+        for block in blocks:
+            css = css.replace(block, "")
+    css = re.sub(r"url\(data:[^)]*\)", "", css)  # the embedded faces
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)  # comments name issues: #327
+    literals = re.findall(
+        r"#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b(?![\w-])|\brgba?\(|\bhsla?\(|"
+        r"\b(?:white|black)\b(?![-\w])", css)
+    assert not literals
 
 
 def test_the_gradio_chrome_the_app_paints_never_falls_back_to_gradios_palette():

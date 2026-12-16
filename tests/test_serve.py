@@ -13,6 +13,7 @@ import gradio as gr
 import pytest
 from starlette.testclient import TestClient
 
+from graph7ph import theme
 from graph7ph.app import build_app, launch_kwargs
 from graph7ph.build import build_graph
 from graph7ph.models import load_snapshot
@@ -119,6 +120,23 @@ def test_the_page_as_served_carries_one_title_and_it_is_the_tabs(tmp_path, snaps
         assert page.index("<title>") < page.index("window.gradio_config")
     finally:
         demo.close()
+
+
+def test_the_page_as_served_paints_the_ground_its_readers_system_asks_for(client):
+    """Issue #451: a first visit gets the palette the reader's system asks for, and
+    the page has no way to ask the server which that is. So the page goes out with
+    both grounds, picked by the browser from the system's setting before any script
+    runs, and Gradio's element is no longer told to draw dark. A press of the switch
+    is kept in the browser, and the head reads it back before the page draws
+    (the browser test grades each of these on a running page)."""
+    page = client.get("/").text
+    head = page[: page.index("window.gradio_config")]
+
+    element = re.search(r"<gradio-app\b[^>]*>", page).group(0)
+    assert "theme_mode" not in element
+    assert "prefers-color-scheme: light" in head
+    for tokens in theme.PALETTES.values():
+        assert f"--bg: {tokens['bg']};" in head
 
 
 @pytest.mark.parametrize("path", ["/", "/config"])

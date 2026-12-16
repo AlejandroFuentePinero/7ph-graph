@@ -582,7 +582,7 @@ def test_a_dot_takes_its_archetypes_hue_for_the_five_most_played_and_the_key_cou
     card = _finishes_card(record)
 
     hue = dict(zip(["Grixis", "Lands", "Storm", "Jund", "Oracle"], palette.CATEGORICAL))
-    neutral = theme.TOKENS["text-mute"]
+    neutral = "var(--text-mute)"
     assert [dot["--c"] for dot in _dots(card)] == [hue.get(name, neutral) for name in played]
     key = re.findall(
         r"<span class='key-chip'><span class='key-dot' style='background:([^']*)'></span>"
@@ -1555,7 +1555,7 @@ def test_the_archetypes_tile_counts_every_archetype_and_the_table_lists_some():
 
 # The four steps of violet a card's broad classes take, the class holding most of
 # its decks the fullest, and the grey every class past the fourth shares.
-_FOUR_VIOLETS = ["#9085e9", "#8379d1", "#766cba", "#6960a2"]
+_FOUR_VIOLETS = [f"var(--card-class-{n})" for n in range(1, 5)]
 
 
 def test_the_archetypes_tile_counts_the_broad_classes_the_box_draws():
@@ -2072,7 +2072,7 @@ def test_the_strip_is_the_record_cut_by_archetype_in_the_finishes_charts_own_hue
     # segment as wide as their two events.
     record = _playing(_SEVEN_ARCHETYPES)
     hue = dict(zip(["Storm", "Grixis", "Lands", "Jund", "Oracle"], palette.CATEGORICAL))
-    neutral = theme.TOKENS["text-mute"]
+    neutral = "var(--text-mute)"
 
     card = _specialisation_card(record, _classed(record))
 
@@ -2116,7 +2116,7 @@ def test_where_the_specialisation_card_is_on_the_page_the_finishes_chart_answers
         r"(.*?)</span>", chart)
     assert key == [(colour[name], name) for name in ["Storm", "Grixis", "Lands", "Jund",
                                                      "Oracle"]] + [
-        (theme.TOKENS["text-mute"], "2 other archetypes")]
+        ("var(--text-mute)", "2 other archetypes")]
     assert re.findall(r"<span class='key-dot major'></span>(.*?)</span>", chart) == [
         "Major event (2)"]
     # A deck with no archetype answers to no row.
@@ -2149,8 +2149,8 @@ def _class_box(card: str) -> dict:
 
 # The three steps of violet the broad classes take, the largest class the fullest
 # (the #395 pick), and the grey every class past the third shares.
-_VIOLETS = ["#9085e9", "#7c73c5", "#6960a2"]
-_GREY = "#8a8178"
+_VIOLETS = [f"var(--class-{n})" for n in range(1, 4)]
+_GREY = "var(--text-mute)"
 
 
 def test_the_broad_classes_have_a_box_with_a_bar_for_each_and_a_pie_of_the_largest():
@@ -2625,10 +2625,10 @@ def test_a_pair_draws_two_columns_a_quarter_in_the_running_counts_hues():
         ("2023 Q1", ("zero", ""), ("hollow cut", "20%")), ("2023 Q2", "none", "No event"),
         ("2023 Q3", ("zero", ""), ("hollow cut", "20%"))]
     assert drawn["slots"][6] == ("2024 Q3", ("hollow", "10%"), ("zero", ""))
-    hues = re.findall(r"<span class='share-col[^']*' style='[^']*--hue:(#\w+)", card)
+    hues = re.findall(r"<span class='share-col[^']*' style='[^']*--hue:(var\(--[\w-]+\))", card)
     assert hues == list(palette.CATEGORICAL[:2]) * 6
     # The key and each year's line carry the same two hues, in the same order.
-    swatches = re.findall(r"class='key-dot' style='background:(#\w+)'", card)
+    swatches = re.findall(r"class='key-dot' style='background:(var\(--[\w-]+\))'", card)
     assert swatches == list(palette.CATEGORICAL[:2]) * 3
 
 
@@ -2656,7 +2656,7 @@ def test_every_class_an_archetypes_share_card_emits_is_one_the_stylesheet_draws(
 
 def _corners(card: str) -> list[tuple[str, str, str]]:
     """Each corner of a running count: its side, its text, and its swatch's hue."""
-    return [(side, _text(body), re.search(r"background:(#\w+)", body)[1])
+    return [(side, _text(body), re.search(r"background:(var\(--[\w-]+\))", body)[1])
             for side, body in re.findall(r"<div class='count-who (\w+)'>(.*?)</div>", card)]
 
 
