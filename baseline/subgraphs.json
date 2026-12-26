@@ -1,24 +1,24 @@
 {
   "code_digest": "708f655cdf4e5167202f8589127d945c32b3af1e2aa278d7708f2f6ade999953",
   "counts": {
-    "pilots": 1431,
-    "decks": 6805,
-    "cards": 5610,
-    "events": 170,
+    "pilots": 1432,
+    "decks": 6837,
+    "cards": 5613,
+    "events": 172,
     "archetypes": 100,
     "macros": 7,
     "colours": 5,
     "card_types": 8,
     "years": 4,
-    "piloted_by": 6805,
-    "contains": 501293,
-    "played_at": 6805,
-    "has_archetype": 10223,
-    "has_macro": 6805,
-    "deck_colour": 19664,
-    "card_colour": 5422,
-    "has_type": 5610,
-    "in_year": 170
+    "piloted_by": 6837,
+    "contains": 503669,
+    "played_at": 6837,
+    "has_archetype": 10265,
+    "has_macro": 6837,
+    "deck_colour": 19758,
+    "card_colour": 5427,
+    "has_type": 5613,
+    "in_year": 172
   },
   "catalogues": {
     "pilots": [
@@ -4057,6 +4057,10 @@
       [
         "Noelle T",
         "FrostyIndigoStag"
+      ],
+      [
+        "Nomimis R",
+        "RapidVioletManta58F"
       ],
       [
         "OD1KeNoBii",
@@ -8463,6 +8467,10 @@
       [
         "Captain James T. Kirk",
         "captain james t. kirk"
+      ],
+      [
+        "Captain Jean-Luc Picard",
+        "captain jean-luc picard"
       ],
       [
         "Captain Kathryn Janeway",
@@ -13427,6 +13435,10 @@
       [
         "Genesis Chamber",
         "genesis chamber"
+      ],
+      [
+        "Genesis Device",
+        "genesis device"
       ],
       [
         "Genesis Hydra",
@@ -27225,6 +27237,10 @@
         "vraska, relic seeker"
       ],
       [
+        "Vraska, Soul of Stone",
+        "vraska, soul of stone"
+      ],
+      [
         "Vren, the Relentless",
         "vren, the relentless"
       ],
@@ -28665,6 +28681,21 @@
           "kind": "Placement"
         },
         {
+          "id": "event:Super Series 27-10",
+          "label": "Super Series 27-10",
+          "kind": "Event"
+        },
+        {
+          "id": "deck:2ysXMw7E1EWzQ5hpaj4oSA",
+          "label": "Lurrus Breach",
+          "kind": "Deck"
+        },
+        {
+          "id": "placement:2ysXMw7E1EWzQ5hpaj4oSA",
+          "label": "3rd",
+          "kind": "Placement"
+        },
+        {
           "id": "event:RadClaus",
           "label": "RadClaus",
           "kind": "Event"
@@ -28875,21 +28906,6 @@
           "kind": "Placement"
         },
         {
-          "id": "event:Masters26",
-          "label": "Masters26",
-          "kind": "Event"
-        },
-        {
-          "id": "deck:6kGSVzJ_IEycKqyGA_2KHg",
-          "label": "Storm",
-          "kind": "Deck"
-        },
-        {
-          "id": "placement:6kGSVzJ_IEycKqyGA_2KHg",
-          "label": "5th",
-          "kind": "Placement"
-        },
-        {
           "id": "event:S&CWADJune",
           "label": "S&CWADJune",
           "kind": "Event"
@@ -28980,6 +28996,21 @@
           "kind": "Placement"
         },
         {
+          "id": "event:BCB",
+          "label": "BCB",
+          "kind": "Event"
+        },
+        {
+          "id": "deck:7ZyQFtZxtkuskANH15Kp4w",
+          "label": "Storm",
+          "kind": "Deck"
+        },
+        {
+          "id": "placement:7ZyQFtZxtkuskANH15Kp4w",
+          "label": "16th",
+          "kind": "Placement"
+        },
+        {
           "id": "event:PogOct26",
           "label": "PogOct26",
           "kind": "Event"
@@ -29010,6 +29041,21 @@
           "kind": "Placement"
         },
         {
+          "id": "event:RadNausIQ",
+          "label": "RadNausIQ",
+          "kind": "Event"
+        },
+        {
+          "id": "deck:a1lVMfqCeEmV8PfJf81_tA",
+          "label": "Storm",
+          "kind": "Deck"
+        },
+        {
+          "id": "placement:a1lVMfqCeEmV8PfJf81_tA",
+          "label": "17th",
+          "kind": "Placement"
+        },
+        {
           "id": "event:ANZSS13",
           "label": "ANZSS13",
           "kind": "Event"
@@ -29022,6 +29068,21 @@
         {
           "id": "placement:01g1XeiK5kamFrA1j59e6g",
           "label": "3rd",
+          "kind": "Placement"
+        },
+        {
+          "id": "event:E2EAE",
+          "label": "E2EAE",
+          "kind": "Event"
+        },
+        {
+          "id": "deck:h5BGu31kfkSaqc82kUnLGA",
+          "label": "Storm",
+          "kind": "Deck"
+        },
+        {
+          "id": "placement:h5BGu31kfkSaqc82kUnLGA",
+          "label": "45th",
           "kind": "Placement"
         },
         {
@@ -29055,63 +29116,33 @@
           "kind": "Placement"
         },
         {
-          "id": "event:Super Series 27-10",
-          "label": "Super Series 27-10",
+          "id": "event:POGDec26",
+          "label": "POGDec26",
           "kind": "Event"
         },
         {
-          "id": "deck:2ysXMw7E1EWzQ5hpaj4oSA",
-          "label": "Lurrus Breach",
-          "kind": "Deck"
-        },
-        {
-          "id": "placement:2ysXMw7E1EWzQ5hpaj4oSA",
-          "label": "3rd",
-          "kind": "Placement"
-        },
-        {
-          "id": "event:BCB",
-          "label": "BCB",
-          "kind": "Event"
-        },
-        {
-          "id": "deck:7ZyQFtZxtkuskANH15Kp4w",
+          "id": "deck:3tE6XSM5N0iL-zl-xoG8eg",
           "label": "Storm",
           "kind": "Deck"
         },
         {
-          "id": "placement:7ZyQFtZxtkuskANH15Kp4w",
-          "label": "16th",
+          "id": "placement:3tE6XSM5N0iL-zl-xoG8eg",
+          "label": "11th",
           "kind": "Placement"
         },
         {
-          "id": "event:RadNausIQ",
-          "label": "RadNausIQ",
+          "id": "event:Masters26",
+          "label": "Masters26",
           "kind": "Event"
         },
         {
-          "id": "deck:a1lVMfqCeEmV8PfJf81_tA",
+          "id": "deck:6kGSVzJ_IEycKqyGA_2KHg",
           "label": "Storm",
           "kind": "Deck"
         },
         {
-          "id": "placement:a1lVMfqCeEmV8PfJf81_tA",
-          "label": "17th",
-          "kind": "Placement"
-        },
-        {
-          "id": "event:E2EAE",
-          "label": "E2EAE",
-          "kind": "Event"
-        },
-        {
-          "id": "deck:h5BGu31kfkSaqc82kUnLGA",
-          "label": "Storm",
-          "kind": "Deck"
-        },
-        {
-          "id": "placement:h5BGu31kfkSaqc82kUnLGA",
-          "label": "45th",
+          "id": "placement:6kGSVzJ_IEycKqyGA_2KHg",
+          "label": "5th",
           "kind": "Placement"
         }
       ],
@@ -29676,6 +29707,24 @@
         },
         {
           "source": "pilot:LuckyTealLynx",
+          "target": "event:Super Series 27-10",
+          "label": "PLAYED_AT",
+          "visible": false
+        },
+        {
+          "source": "event:Super Series 27-10",
+          "target": "deck:2ysXMw7E1EWzQ5hpaj4oSA",
+          "label": "ENTERED",
+          "visible": false
+        },
+        {
+          "source": "deck:2ysXMw7E1EWzQ5hpaj4oSA",
+          "target": "placement:2ysXMw7E1EWzQ5hpaj4oSA",
+          "label": "PLACED",
+          "visible": false
+        },
+        {
+          "source": "pilot:LuckyTealLynx",
           "target": "event:RadClaus",
           "label": "PLAYED_AT",
           "visible": false
@@ -29928,24 +29977,6 @@
         },
         {
           "source": "pilot:LuckyTealLynx",
-          "target": "event:Masters26",
-          "label": "PLAYED_AT",
-          "visible": false
-        },
-        {
-          "source": "event:Masters26",
-          "target": "deck:6kGSVzJ_IEycKqyGA_2KHg",
-          "label": "ENTERED",
-          "visible": false
-        },
-        {
-          "source": "deck:6kGSVzJ_IEycKqyGA_2KHg",
-          "target": "placement:6kGSVzJ_IEycKqyGA_2KHg",
-          "label": "PLACED",
-          "visible": false
-        },
-        {
-          "source": "pilot:LuckyTealLynx",
           "target": "event:S&CWADJune",
           "label": "PLAYED_AT",
           "visible": false
@@ -30054,6 +30085,24 @@
         },
         {
           "source": "pilot:LuckyTealLynx",
+          "target": "event:BCB",
+          "label": "PLAYED_AT",
+          "visible": false
+        },
+        {
+          "source": "event:BCB",
+          "target": "deck:7ZyQFtZxtkuskANH15Kp4w",
+          "label": "ENTERED",
+          "visible": false
+        },
+        {
+          "source": "deck:7ZyQFtZxtkuskANH15Kp4w",
+          "target": "placement:7ZyQFtZxtkuskANH15Kp4w",
+          "label": "PLACED",
+          "visible": false
+        },
+        {
+          "source": "pilot:LuckyTealLynx",
           "target": "event:PogOct26",
           "label": "PLAYED_AT",
           "visible": false
@@ -30090,6 +30139,24 @@
         },
         {
           "source": "pilot:LuckyTealLynx",
+          "target": "event:RadNausIQ",
+          "label": "PLAYED_AT",
+          "visible": false
+        },
+        {
+          "source": "event:RadNausIQ",
+          "target": "deck:a1lVMfqCeEmV8PfJf81_tA",
+          "label": "ENTERED",
+          "visible": false
+        },
+        {
+          "source": "deck:a1lVMfqCeEmV8PfJf81_tA",
+          "target": "placement:a1lVMfqCeEmV8PfJf81_tA",
+          "label": "PLACED",
+          "visible": false
+        },
+        {
+          "source": "pilot:LuckyTealLynx",
           "target": "event:ANZSS13",
           "label": "PLAYED_AT",
           "visible": false
@@ -30103,6 +30170,24 @@
         {
           "source": "deck:01g1XeiK5kamFrA1j59e6g",
           "target": "placement:01g1XeiK5kamFrA1j59e6g",
+          "label": "PLACED",
+          "visible": false
+        },
+        {
+          "source": "pilot:LuckyTealLynx",
+          "target": "event:E2EAE",
+          "label": "PLAYED_AT",
+          "visible": false
+        },
+        {
+          "source": "event:E2EAE",
+          "target": "deck:h5BGu31kfkSaqc82kUnLGA",
+          "label": "ENTERED",
+          "visible": false
+        },
+        {
+          "source": "deck:h5BGu31kfkSaqc82kUnLGA",
+          "target": "placement:h5BGu31kfkSaqc82kUnLGA",
           "label": "PLACED",
           "visible": false
         },
@@ -30144,73 +30229,37 @@
         },
         {
           "source": "pilot:LuckyTealLynx",
-          "target": "event:Super Series 27-10",
+          "target": "event:POGDec26",
           "label": "PLAYED_AT",
           "visible": false
         },
         {
-          "source": "event:Super Series 27-10",
-          "target": "deck:2ysXMw7E1EWzQ5hpaj4oSA",
+          "source": "event:POGDec26",
+          "target": "deck:3tE6XSM5N0iL-zl-xoG8eg",
           "label": "ENTERED",
           "visible": false
         },
         {
-          "source": "deck:2ysXMw7E1EWzQ5hpaj4oSA",
-          "target": "placement:2ysXMw7E1EWzQ5hpaj4oSA",
+          "source": "deck:3tE6XSM5N0iL-zl-xoG8eg",
+          "target": "placement:3tE6XSM5N0iL-zl-xoG8eg",
           "label": "PLACED",
           "visible": false
         },
         {
           "source": "pilot:LuckyTealLynx",
-          "target": "event:BCB",
+          "target": "event:Masters26",
           "label": "PLAYED_AT",
           "visible": false
         },
         {
-          "source": "event:BCB",
-          "target": "deck:7ZyQFtZxtkuskANH15Kp4w",
+          "source": "event:Masters26",
+          "target": "deck:6kGSVzJ_IEycKqyGA_2KHg",
           "label": "ENTERED",
           "visible": false
         },
         {
-          "source": "deck:7ZyQFtZxtkuskANH15Kp4w",
-          "target": "placement:7ZyQFtZxtkuskANH15Kp4w",
-          "label": "PLACED",
-          "visible": false
-        },
-        {
-          "source": "pilot:LuckyTealLynx",
-          "target": "event:RadNausIQ",
-          "label": "PLAYED_AT",
-          "visible": false
-        },
-        {
-          "source": "event:RadNausIQ",
-          "target": "deck:a1lVMfqCeEmV8PfJf81_tA",
-          "label": "ENTERED",
-          "visible": false
-        },
-        {
-          "source": "deck:a1lVMfqCeEmV8PfJf81_tA",
-          "target": "placement:a1lVMfqCeEmV8PfJf81_tA",
-          "label": "PLACED",
-          "visible": false
-        },
-        {
-          "source": "pilot:LuckyTealLynx",
-          "target": "event:E2EAE",
-          "label": "PLAYED_AT",
-          "visible": false
-        },
-        {
-          "source": "event:E2EAE",
-          "target": "deck:h5BGu31kfkSaqc82kUnLGA",
-          "label": "ENTERED",
-          "visible": false
-        },
-        {
-          "source": "deck:h5BGu31kfkSaqc82kUnLGA",
-          "target": "placement:h5BGu31kfkSaqc82kUnLGA",
+          "source": "deck:6kGSVzJ_IEycKqyGA_2KHg",
+          "target": "placement:6kGSVzJ_IEycKqyGA_2KHg",
           "label": "PLACED",
           "visible": false
         }
@@ -30991,18 +31040,6 @@
           "kind": "Event"
         },
         {
-          "id": "deck:4fVob0NHskyzeaQ-D_Dm2g",
-          "label": "Storm",
-          "kind": "Deck",
-          "group": "pilot:LuckyTealLynx"
-        },
-        {
-          "id": "placement:4fVob0NHskyzeaQ-D_Dm2g",
-          "label": "5th",
-          "kind": "Placement",
-          "group": "pilot:LuckyTealLynx"
-        },
-        {
           "id": "deck:rZRk0WffjkGB2aqn8y7cQg",
           "label": "Blue Moon",
           "kind": "Deck",
@@ -31049,18 +31086,6 @@
           "kind": "Event"
         },
         {
-          "id": "deck:WAOeSdA_tEyZj5zpJsp5NA",
-          "label": "Storm",
-          "kind": "Deck",
-          "group": "pilot:LuckyTealLynx"
-        },
-        {
-          "id": "placement:WAOeSdA_tEyZj5zpJsp5NA",
-          "label": "1st",
-          "kind": "Placement",
-          "group": "pilot:LuckyTealLynx"
-        },
-        {
           "id": "deck:tzyrWN0BBE2j2fFWGdTj7g",
           "label": "Blue Moon",
           "kind": "Deck",
@@ -31078,18 +31103,6 @@
           "kind": "Event"
         },
         {
-          "id": "deck:lWqgZprhj0-qwbAxa-HlSg",
-          "label": "Storm",
-          "kind": "Deck",
-          "group": "pilot:LuckyTealLynx"
-        },
-        {
-          "id": "placement:lWqgZprhj0-qwbAxa-HlSg",
-          "label": "5th",
-          "kind": "Placement",
-          "group": "pilot:LuckyTealLynx"
-        },
-        {
           "id": "deck:pVLb9HNvckG6xj6jMPhdvw",
           "label": "Walks",
           "kind": "Deck",
@@ -31100,35 +31113,6 @@
           "label": "17th",
           "kind": "Placement",
           "group": "pilot:Michael B"
-        },
-        {
-          "id": "event:PogMar26",
-          "label": "PogMar26",
-          "kind": "Event"
-        },
-        {
-          "id": "deck:zH39EWcAoE2LH1Fkd6DBTw",
-          "label": "4C Walks",
-          "kind": "Deck",
-          "group": "pilot:Michael B"
-        },
-        {
-          "id": "placement:zH39EWcAoE2LH1Fkd6DBTw",
-          "label": "2nd",
-          "kind": "Placement",
-          "group": "pilot:Michael B"
-        },
-        {
-          "id": "deck:Vg3Uy6YGFE2ynfpF-DXjIA",
-          "label": "Bots",
-          "kind": "Deck",
-          "group": "pilot:LuckyTealLynx"
-        },
-        {
-          "id": "placement:Vg3Uy6YGFE2ynfpF-DXjIA",
-          "label": "28th",
-          "kind": "Placement",
-          "group": "pilot:LuckyTealLynx"
         },
         {
           "id": "event:PogApr26",
@@ -31148,33 +31132,9 @@
           "group": "pilot:Michael B"
         },
         {
-          "id": "deck:cm1WQZW2ake35ZN2M_Ckmg",
-          "label": "4C Breach",
-          "kind": "Deck",
-          "group": "pilot:LuckyTealLynx"
-        },
-        {
-          "id": "placement:cm1WQZW2ake35ZN2M_Ckmg",
-          "label": "37th",
-          "kind": "Placement",
-          "group": "pilot:LuckyTealLynx"
-        },
-        {
           "id": "event:HighlanderWorlds26",
           "label": "HighlanderWorlds26",
           "kind": "Event"
-        },
-        {
-          "id": "deck:5x3LVIEraUmik4rH5sFSgA",
-          "label": "4C Walks",
-          "kind": "Deck",
-          "group": "pilot:Michael B"
-        },
-        {
-          "id": "placement:5x3LVIEraUmik4rH5sFSgA",
-          "label": "37th",
-          "kind": "Placement",
-          "group": "pilot:Michael B"
         },
         {
           "id": "deck:_lixuRM_jUmrZP9s_qSgKw",
@@ -31252,18 +31212,6 @@
           "kind": "Event"
         },
         {
-          "id": "deck:qnoOWZpKo0u7y8q9LeRdfg",
-          "label": "Storm",
-          "kind": "Deck",
-          "group": "pilot:LuckyTealLynx"
-        },
-        {
-          "id": "placement:qnoOWZpKo0u7y8q9LeRdfg",
-          "label": "2nd",
-          "kind": "Placement",
-          "group": "pilot:LuckyTealLynx"
-        },
-        {
           "id": "deck:rX00BKpovEWRUUvSDyuzEA",
           "label": "4C Breach",
           "kind": "Deck",
@@ -31279,18 +31227,6 @@
           "id": "event:MazeIQ26",
           "label": "MazeIQ26",
           "kind": "Event"
-        },
-        {
-          "id": "deck:tjmba3WaxkqugdQdVIH6Pw",
-          "label": "4C Breach",
-          "kind": "Deck",
-          "group": "pilot:Michael B"
-        },
-        {
-          "id": "placement:tjmba3WaxkqugdQdVIH6Pw",
-          "label": "18th",
-          "kind": "Placement",
-          "group": "pilot:Michael B"
         },
         {
           "id": "deck:ECUGXSyM-EWahW3z_iTbGA",
@@ -31310,16 +31246,16 @@
           "kind": "Event"
         },
         {
-          "id": "deck:QAHlFoAFL0CJU8RLXBjGvA",
-          "label": "Bug Noracle",
+          "id": "deck:2FGHu1AW0Um8cVFVOWo9kQ",
+          "label": "Storm",
           "kind": "Deck",
-          "group": "pilot:Michael B"
+          "group": "pilot:LuckyTealLynx"
         },
         {
-          "id": "placement:QAHlFoAFL0CJU8RLXBjGvA",
-          "label": "9th",
+          "id": "placement:2FGHu1AW0Um8cVFVOWo9kQ",
+          "label": "1st",
           "kind": "Placement",
-          "group": "pilot:Michael B"
+          "group": "pilot:LuckyTealLynx"
         },
         {
           "id": "event:ANZSS13",
@@ -31335,6 +31271,148 @@
         {
           "id": "placement:XlnGOubgeE6aOE88MksZMA",
           "label": "48th",
+          "kind": "Placement",
+          "group": "pilot:Michael B"
+        },
+        {
+          "id": "event:AIDWALotus",
+          "label": "AIDWALotus",
+          "kind": "Event"
+        },
+        {
+          "id": "deck:2_wZsRICsUymhSD37RxeHA",
+          "label": "Storm",
+          "kind": "Deck",
+          "group": "pilot:LuckyTealLynx"
+        },
+        {
+          "id": "placement:2_wZsRICsUymhSD37RxeHA",
+          "label": "39th",
+          "kind": "Placement",
+          "group": "pilot:LuckyTealLynx"
+        },
+        {
+          "id": "deck:4fVob0NHskyzeaQ-D_Dm2g",
+          "label": "Storm",
+          "kind": "Deck",
+          "group": "pilot:LuckyTealLynx"
+        },
+        {
+          "id": "placement:4fVob0NHskyzeaQ-D_Dm2g",
+          "label": "5th",
+          "kind": "Placement",
+          "group": "pilot:LuckyTealLynx"
+        },
+        {
+          "id": "deck:WAOeSdA_tEyZj5zpJsp5NA",
+          "label": "Storm",
+          "kind": "Deck",
+          "group": "pilot:LuckyTealLynx"
+        },
+        {
+          "id": "placement:WAOeSdA_tEyZj5zpJsp5NA",
+          "label": "1st",
+          "kind": "Placement",
+          "group": "pilot:LuckyTealLynx"
+        },
+        {
+          "id": "deck:lWqgZprhj0-qwbAxa-HlSg",
+          "label": "Storm",
+          "kind": "Deck",
+          "group": "pilot:LuckyTealLynx"
+        },
+        {
+          "id": "placement:lWqgZprhj0-qwbAxa-HlSg",
+          "label": "5th",
+          "kind": "Placement",
+          "group": "pilot:LuckyTealLynx"
+        },
+        {
+          "id": "event:PogMar26",
+          "label": "PogMar26",
+          "kind": "Event"
+        },
+        {
+          "id": "deck:zH39EWcAoE2LH1Fkd6DBTw",
+          "label": "4C Walks",
+          "kind": "Deck",
+          "group": "pilot:Michael B"
+        },
+        {
+          "id": "placement:zH39EWcAoE2LH1Fkd6DBTw",
+          "label": "2nd",
+          "kind": "Placement",
+          "group": "pilot:Michael B"
+        },
+        {
+          "id": "deck:Vg3Uy6YGFE2ynfpF-DXjIA",
+          "label": "Bots",
+          "kind": "Deck",
+          "group": "pilot:LuckyTealLynx"
+        },
+        {
+          "id": "placement:Vg3Uy6YGFE2ynfpF-DXjIA",
+          "label": "28th",
+          "kind": "Placement",
+          "group": "pilot:LuckyTealLynx"
+        },
+        {
+          "id": "deck:cm1WQZW2ake35ZN2M_Ckmg",
+          "label": "4C Breach",
+          "kind": "Deck",
+          "group": "pilot:LuckyTealLynx"
+        },
+        {
+          "id": "placement:cm1WQZW2ake35ZN2M_Ckmg",
+          "label": "37th",
+          "kind": "Placement",
+          "group": "pilot:LuckyTealLynx"
+        },
+        {
+          "id": "deck:5x3LVIEraUmik4rH5sFSgA",
+          "label": "4C Walks",
+          "kind": "Deck",
+          "group": "pilot:Michael B"
+        },
+        {
+          "id": "placement:5x3LVIEraUmik4rH5sFSgA",
+          "label": "37th",
+          "kind": "Placement",
+          "group": "pilot:Michael B"
+        },
+        {
+          "id": "deck:qnoOWZpKo0u7y8q9LeRdfg",
+          "label": "Storm",
+          "kind": "Deck",
+          "group": "pilot:LuckyTealLynx"
+        },
+        {
+          "id": "placement:qnoOWZpKo0u7y8q9LeRdfg",
+          "label": "2nd",
+          "kind": "Placement",
+          "group": "pilot:LuckyTealLynx"
+        },
+        {
+          "id": "deck:tjmba3WaxkqugdQdVIH6Pw",
+          "label": "4C Breach",
+          "kind": "Deck",
+          "group": "pilot:Michael B"
+        },
+        {
+          "id": "placement:tjmba3WaxkqugdQdVIH6Pw",
+          "label": "18th",
+          "kind": "Placement",
+          "group": "pilot:Michael B"
+        },
+        {
+          "id": "deck:QAHlFoAFL0CJU8RLXBjGvA",
+          "label": "Bug Noracle",
+          "kind": "Deck",
+          "group": "pilot:Michael B"
+        },
+        {
+          "id": "placement:QAHlFoAFL0CJU8RLXBjGvA",
+          "label": "9th",
           "kind": "Placement",
           "group": "pilot:Michael B"
         },
@@ -31380,23 +31458,6 @@
           "group": "pilot:Michael B"
         },
         {
-          "id": "event:AIDWALotus",
-          "label": "AIDWALotus",
-          "kind": "Event"
-        },
-        {
-          "id": "deck:2_wZsRICsUymhSD37RxeHA",
-          "label": "Storm",
-          "kind": "Deck",
-          "group": "pilot:LuckyTealLynx"
-        },
-        {
-          "id": "placement:2_wZsRICsUymhSD37RxeHA",
-          "label": "39th",
-          "kind": "Placement",
-          "group": "pilot:LuckyTealLynx"
-        },
-        {
           "id": "deck:e4b6hiNf0ECstzeJfVGN1g",
           "label": "BEMB Jund",
           "kind": "Deck",
@@ -31409,16 +31470,33 @@
           "group": "pilot:Michael B"
         },
         {
-          "id": "deck:2FGHu1AW0Um8cVFVOWo9kQ",
+          "id": "event:POGDec26",
+          "label": "POGDec26",
+          "kind": "Event"
+        },
+        {
+          "id": "deck:3tE6XSM5N0iL-zl-xoG8eg",
           "label": "Storm",
           "kind": "Deck",
           "group": "pilot:LuckyTealLynx"
         },
         {
-          "id": "placement:2FGHu1AW0Um8cVFVOWo9kQ",
-          "label": "1st",
+          "id": "placement:3tE6XSM5N0iL-zl-xoG8eg",
+          "label": "11th",
           "kind": "Placement",
           "group": "pilot:LuckyTealLynx"
+        },
+        {
+          "id": "deck:ervxoWsewE6Ex7EcGRu_IQ",
+          "label": "4c Breach",
+          "kind": "Deck",
+          "group": "pilot:Michael B"
+        },
+        {
+          "id": "placement:ervxoWsewE6Ex7EcGRu_IQ",
+          "label": "5th",
+          "kind": "Placement",
+          "group": "pilot:Michael B"
         }
       ],
       "edges": [
@@ -32359,24 +32437,6 @@
           "visible": false
         },
         {
-          "source": "pilot:LuckyTealLynx",
-          "target": "event:TABGHC2025",
-          "label": "PLAYED_AT",
-          "visible": false
-        },
-        {
-          "source": "event:TABGHC2025",
-          "target": "deck:4fVob0NHskyzeaQ-D_Dm2g",
-          "label": "ENTERED",
-          "visible": false
-        },
-        {
-          "source": "deck:4fVob0NHskyzeaQ-D_Dm2g",
-          "target": "placement:4fVob0NHskyzeaQ-D_Dm2g",
-          "label": "PLACED",
-          "visible": false
-        },
-        {
           "source": "pilot:Michael B",
           "target": "event:TABGHC2025",
           "label": "PLAYED_AT",
@@ -32431,24 +32491,6 @@
           "visible": false
         },
         {
-          "source": "pilot:LuckyTealLynx",
-          "target": "event:POGTeams26",
-          "label": "PLAYED_AT",
-          "visible": false
-        },
-        {
-          "source": "event:POGTeams26",
-          "target": "deck:WAOeSdA_tEyZj5zpJsp5NA",
-          "label": "ENTERED",
-          "visible": false
-        },
-        {
-          "source": "deck:WAOeSdA_tEyZj5zpJsp5NA",
-          "target": "placement:WAOeSdA_tEyZj5zpJsp5NA",
-          "label": "PLACED",
-          "visible": false
-        },
-        {
           "source": "pilot:Michael B",
           "target": "event:POGTeams26",
           "label": "PLAYED_AT",
@@ -32463,24 +32505,6 @@
         {
           "source": "deck:tzyrWN0BBE2j2fFWGdTj7g",
           "target": "placement:tzyrWN0BBE2j2fFWGdTj7g",
-          "label": "PLACED",
-          "visible": false
-        },
-        {
-          "source": "pilot:LuckyTealLynx",
-          "target": "event:PogFeb26",
-          "label": "PLAYED_AT",
-          "visible": false
-        },
-        {
-          "source": "event:PogFeb26",
-          "target": "deck:lWqgZprhj0-qwbAxa-HlSg",
-          "label": "ENTERED",
-          "visible": false
-        },
-        {
-          "source": "deck:lWqgZprhj0-qwbAxa-HlSg",
-          "target": "placement:lWqgZprhj0-qwbAxa-HlSg",
           "label": "PLACED",
           "visible": false
         },
@@ -32504,42 +32528,6 @@
         },
         {
           "source": "pilot:Michael B",
-          "target": "event:PogMar26",
-          "label": "PLAYED_AT",
-          "visible": false
-        },
-        {
-          "source": "event:PogMar26",
-          "target": "deck:zH39EWcAoE2LH1Fkd6DBTw",
-          "label": "ENTERED",
-          "visible": false
-        },
-        {
-          "source": "deck:zH39EWcAoE2LH1Fkd6DBTw",
-          "target": "placement:zH39EWcAoE2LH1Fkd6DBTw",
-          "label": "PLACED",
-          "visible": false
-        },
-        {
-          "source": "pilot:LuckyTealLynx",
-          "target": "event:PogMar26",
-          "label": "PLAYED_AT",
-          "visible": false
-        },
-        {
-          "source": "event:PogMar26",
-          "target": "deck:Vg3Uy6YGFE2ynfpF-DXjIA",
-          "label": "ENTERED",
-          "visible": false
-        },
-        {
-          "source": "deck:Vg3Uy6YGFE2ynfpF-DXjIA",
-          "target": "placement:Vg3Uy6YGFE2ynfpF-DXjIA",
-          "label": "PLACED",
-          "visible": false
-        },
-        {
-          "source": "pilot:Michael B",
           "target": "event:PogApr26",
           "label": "PLAYED_AT",
           "visible": false
@@ -32553,42 +32541,6 @@
         {
           "source": "deck:C-pIiqKWwE-p8douvEsBJA",
           "target": "placement:C-pIiqKWwE-p8douvEsBJA",
-          "label": "PLACED",
-          "visible": false
-        },
-        {
-          "source": "pilot:LuckyTealLynx",
-          "target": "event:PogApr26",
-          "label": "PLAYED_AT",
-          "visible": false
-        },
-        {
-          "source": "event:PogApr26",
-          "target": "deck:cm1WQZW2ake35ZN2M_Ckmg",
-          "label": "ENTERED",
-          "visible": false
-        },
-        {
-          "source": "deck:cm1WQZW2ake35ZN2M_Ckmg",
-          "target": "placement:cm1WQZW2ake35ZN2M_Ckmg",
-          "label": "PLACED",
-          "visible": false
-        },
-        {
-          "source": "pilot:Michael B",
-          "target": "event:HighlanderWorlds26",
-          "label": "PLAYED_AT",
-          "visible": false
-        },
-        {
-          "source": "event:HighlanderWorlds26",
-          "target": "deck:5x3LVIEraUmik4rH5sFSgA",
-          "label": "ENTERED",
-          "visible": false
-        },
-        {
-          "source": "deck:5x3LVIEraUmik4rH5sFSgA",
-          "target": "placement:5x3LVIEraUmik4rH5sFSgA",
           "label": "PLACED",
           "visible": false
         },
@@ -32683,24 +32635,6 @@
           "visible": false
         },
         {
-          "source": "pilot:LuckyTealLynx",
-          "target": "event:PogAug26",
-          "label": "PLAYED_AT",
-          "visible": false
-        },
-        {
-          "source": "event:PogAug26",
-          "target": "deck:qnoOWZpKo0u7y8q9LeRdfg",
-          "label": "ENTERED",
-          "visible": false
-        },
-        {
-          "source": "deck:qnoOWZpKo0u7y8q9LeRdfg",
-          "target": "placement:qnoOWZpKo0u7y8q9LeRdfg",
-          "label": "PLACED",
-          "visible": false
-        },
-        {
           "source": "pilot:Michael B",
           "target": "event:PogAug26",
           "label": "PLAYED_AT",
@@ -32715,24 +32649,6 @@
         {
           "source": "deck:rX00BKpovEWRUUvSDyuzEA",
           "target": "placement:rX00BKpovEWRUUvSDyuzEA",
-          "label": "PLACED",
-          "visible": false
-        },
-        {
-          "source": "pilot:Michael B",
-          "target": "event:MazeIQ26",
-          "label": "PLAYED_AT",
-          "visible": false
-        },
-        {
-          "source": "event:MazeIQ26",
-          "target": "deck:tjmba3WaxkqugdQdVIH6Pw",
-          "label": "ENTERED",
-          "visible": false
-        },
-        {
-          "source": "deck:tjmba3WaxkqugdQdVIH6Pw",
-          "target": "placement:tjmba3WaxkqugdQdVIH6Pw",
           "label": "PLACED",
           "visible": false
         },
@@ -32755,20 +32671,20 @@
           "visible": false
         },
         {
-          "source": "pilot:Michael B",
+          "source": "pilot:LuckyTealLynx",
           "target": "event:PogOct26",
           "label": "PLAYED_AT",
           "visible": false
         },
         {
           "source": "event:PogOct26",
-          "target": "deck:QAHlFoAFL0CJU8RLXBjGvA",
+          "target": "deck:2FGHu1AW0Um8cVFVOWo9kQ",
           "label": "ENTERED",
           "visible": false
         },
         {
-          "source": "deck:QAHlFoAFL0CJU8RLXBjGvA",
-          "target": "placement:QAHlFoAFL0CJU8RLXBjGvA",
+          "source": "deck:2FGHu1AW0Um8cVFVOWo9kQ",
+          "target": "placement:2FGHu1AW0Um8cVFVOWo9kQ",
           "label": "PLACED",
           "visible": false
         },
@@ -32787,6 +32703,204 @@
         {
           "source": "deck:XlnGOubgeE6aOE88MksZMA",
           "target": "placement:XlnGOubgeE6aOE88MksZMA",
+          "label": "PLACED",
+          "visible": false
+        },
+        {
+          "source": "pilot:LuckyTealLynx",
+          "target": "event:AIDWALotus",
+          "label": "PLAYED_AT",
+          "visible": false
+        },
+        {
+          "source": "event:AIDWALotus",
+          "target": "deck:2_wZsRICsUymhSD37RxeHA",
+          "label": "ENTERED",
+          "visible": false
+        },
+        {
+          "source": "deck:2_wZsRICsUymhSD37RxeHA",
+          "target": "placement:2_wZsRICsUymhSD37RxeHA",
+          "label": "PLACED",
+          "visible": false
+        },
+        {
+          "source": "pilot:LuckyTealLynx",
+          "target": "event:TABGHC2025",
+          "label": "PLAYED_AT",
+          "visible": false
+        },
+        {
+          "source": "event:TABGHC2025",
+          "target": "deck:4fVob0NHskyzeaQ-D_Dm2g",
+          "label": "ENTERED",
+          "visible": false
+        },
+        {
+          "source": "deck:4fVob0NHskyzeaQ-D_Dm2g",
+          "target": "placement:4fVob0NHskyzeaQ-D_Dm2g",
+          "label": "PLACED",
+          "visible": false
+        },
+        {
+          "source": "pilot:LuckyTealLynx",
+          "target": "event:POGTeams26",
+          "label": "PLAYED_AT",
+          "visible": false
+        },
+        {
+          "source": "event:POGTeams26",
+          "target": "deck:WAOeSdA_tEyZj5zpJsp5NA",
+          "label": "ENTERED",
+          "visible": false
+        },
+        {
+          "source": "deck:WAOeSdA_tEyZj5zpJsp5NA",
+          "target": "placement:WAOeSdA_tEyZj5zpJsp5NA",
+          "label": "PLACED",
+          "visible": false
+        },
+        {
+          "source": "pilot:LuckyTealLynx",
+          "target": "event:PogFeb26",
+          "label": "PLAYED_AT",
+          "visible": false
+        },
+        {
+          "source": "event:PogFeb26",
+          "target": "deck:lWqgZprhj0-qwbAxa-HlSg",
+          "label": "ENTERED",
+          "visible": false
+        },
+        {
+          "source": "deck:lWqgZprhj0-qwbAxa-HlSg",
+          "target": "placement:lWqgZprhj0-qwbAxa-HlSg",
+          "label": "PLACED",
+          "visible": false
+        },
+        {
+          "source": "pilot:Michael B",
+          "target": "event:PogMar26",
+          "label": "PLAYED_AT",
+          "visible": false
+        },
+        {
+          "source": "event:PogMar26",
+          "target": "deck:zH39EWcAoE2LH1Fkd6DBTw",
+          "label": "ENTERED",
+          "visible": false
+        },
+        {
+          "source": "deck:zH39EWcAoE2LH1Fkd6DBTw",
+          "target": "placement:zH39EWcAoE2LH1Fkd6DBTw",
+          "label": "PLACED",
+          "visible": false
+        },
+        {
+          "source": "pilot:LuckyTealLynx",
+          "target": "event:PogMar26",
+          "label": "PLAYED_AT",
+          "visible": false
+        },
+        {
+          "source": "event:PogMar26",
+          "target": "deck:Vg3Uy6YGFE2ynfpF-DXjIA",
+          "label": "ENTERED",
+          "visible": false
+        },
+        {
+          "source": "deck:Vg3Uy6YGFE2ynfpF-DXjIA",
+          "target": "placement:Vg3Uy6YGFE2ynfpF-DXjIA",
+          "label": "PLACED",
+          "visible": false
+        },
+        {
+          "source": "pilot:LuckyTealLynx",
+          "target": "event:PogApr26",
+          "label": "PLAYED_AT",
+          "visible": false
+        },
+        {
+          "source": "event:PogApr26",
+          "target": "deck:cm1WQZW2ake35ZN2M_Ckmg",
+          "label": "ENTERED",
+          "visible": false
+        },
+        {
+          "source": "deck:cm1WQZW2ake35ZN2M_Ckmg",
+          "target": "placement:cm1WQZW2ake35ZN2M_Ckmg",
+          "label": "PLACED",
+          "visible": false
+        },
+        {
+          "source": "pilot:Michael B",
+          "target": "event:HighlanderWorlds26",
+          "label": "PLAYED_AT",
+          "visible": false
+        },
+        {
+          "source": "event:HighlanderWorlds26",
+          "target": "deck:5x3LVIEraUmik4rH5sFSgA",
+          "label": "ENTERED",
+          "visible": false
+        },
+        {
+          "source": "deck:5x3LVIEraUmik4rH5sFSgA",
+          "target": "placement:5x3LVIEraUmik4rH5sFSgA",
+          "label": "PLACED",
+          "visible": false
+        },
+        {
+          "source": "pilot:LuckyTealLynx",
+          "target": "event:PogAug26",
+          "label": "PLAYED_AT",
+          "visible": false
+        },
+        {
+          "source": "event:PogAug26",
+          "target": "deck:qnoOWZpKo0u7y8q9LeRdfg",
+          "label": "ENTERED",
+          "visible": false
+        },
+        {
+          "source": "deck:qnoOWZpKo0u7y8q9LeRdfg",
+          "target": "placement:qnoOWZpKo0u7y8q9LeRdfg",
+          "label": "PLACED",
+          "visible": false
+        },
+        {
+          "source": "pilot:Michael B",
+          "target": "event:MazeIQ26",
+          "label": "PLAYED_AT",
+          "visible": false
+        },
+        {
+          "source": "event:MazeIQ26",
+          "target": "deck:tjmba3WaxkqugdQdVIH6Pw",
+          "label": "ENTERED",
+          "visible": false
+        },
+        {
+          "source": "deck:tjmba3WaxkqugdQdVIH6Pw",
+          "target": "placement:tjmba3WaxkqugdQdVIH6Pw",
+          "label": "PLACED",
+          "visible": false
+        },
+        {
+          "source": "pilot:Michael B",
+          "target": "event:PogOct26",
+          "label": "PLAYED_AT",
+          "visible": false
+        },
+        {
+          "source": "event:PogOct26",
+          "target": "deck:QAHlFoAFL0CJU8RLXBjGvA",
+          "label": "ENTERED",
+          "visible": false
+        },
+        {
+          "source": "deck:QAHlFoAFL0CJU8RLXBjGvA",
+          "target": "placement:QAHlFoAFL0CJU8RLXBjGvA",
           "label": "PLACED",
           "visible": false
         },
@@ -32845,24 +32959,6 @@
           "visible": false
         },
         {
-          "source": "pilot:LuckyTealLynx",
-          "target": "event:AIDWALotus",
-          "label": "PLAYED_AT",
-          "visible": false
-        },
-        {
-          "source": "event:AIDWALotus",
-          "target": "deck:2_wZsRICsUymhSD37RxeHA",
-          "label": "ENTERED",
-          "visible": false
-        },
-        {
-          "source": "deck:2_wZsRICsUymhSD37RxeHA",
-          "target": "placement:2_wZsRICsUymhSD37RxeHA",
-          "label": "PLACED",
-          "visible": false
-        },
-        {
           "source": "pilot:Michael B",
           "target": "event:AIDWALotus",
           "label": "PLAYED_AT",
@@ -32882,19 +32978,37 @@
         },
         {
           "source": "pilot:LuckyTealLynx",
-          "target": "event:PogOct26",
+          "target": "event:POGDec26",
           "label": "PLAYED_AT",
           "visible": false
         },
         {
-          "source": "event:PogOct26",
-          "target": "deck:2FGHu1AW0Um8cVFVOWo9kQ",
+          "source": "event:POGDec26",
+          "target": "deck:3tE6XSM5N0iL-zl-xoG8eg",
           "label": "ENTERED",
           "visible": false
         },
         {
-          "source": "deck:2FGHu1AW0Um8cVFVOWo9kQ",
-          "target": "placement:2FGHu1AW0Um8cVFVOWo9kQ",
+          "source": "deck:3tE6XSM5N0iL-zl-xoG8eg",
+          "target": "placement:3tE6XSM5N0iL-zl-xoG8eg",
+          "label": "PLACED",
+          "visible": false
+        },
+        {
+          "source": "pilot:Michael B",
+          "target": "event:POGDec26",
+          "label": "PLAYED_AT",
+          "visible": false
+        },
+        {
+          "source": "event:POGDec26",
+          "target": "deck:ervxoWsewE6Ex7EcGRu_IQ",
+          "label": "ENTERED",
+          "visible": false
+        },
+        {
+          "source": "deck:ervxoWsewE6Ex7EcGRu_IQ",
+          "target": "placement:ervxoWsewE6Ex7EcGRu_IQ",
           "label": "PLACED",
           "visible": false
         }
@@ -33012,7 +33126,7 @@
           "id": "macro:combo",
           "label": "combo",
           "kind": "Macro",
-          "weight": 38
+          "weight": 39
         },
         {
           "id": "macro:tempo",
@@ -33042,7 +33156,7 @@
           "id": "arch:storm",
           "label": "Storm",
           "kind": "Archetype",
-          "weight": 37
+          "weight": 38
         },
         {
           "id": "arch:breach",
@@ -33091,9 +33205,9 @@
         {
           "source": "pilot:LuckyTealLynx",
           "target": "macro:combo",
-          "label": "PLAYS:38",
+          "label": "PLAYS:39",
           "visible": false,
-          "events": 38
+          "events": 39
         },
         {
           "source": "pilot:LuckyTealLynx",
@@ -33126,9 +33240,9 @@
         {
           "source": "macro:combo",
           "target": "arch:storm",
-          "label": "PLAYS:37",
+          "label": "PLAYS:38",
           "visible": false,
-          "events": 37
+          "events": 38
         },
         {
           "source": "macro:combo",
@@ -33225,7 +33339,7 @@
           "id": "macro:combo",
           "label": "combo",
           "kind": "Macro",
-          "weight": 4
+          "weight": 5
         },
         {
           "id": "arch:walks",
@@ -33249,7 +33363,7 @@
           "id": "arch:breach",
           "label": "Breach",
           "kind": "Archetype",
-          "weight": 4
+          "weight": 5
         },
         {
           "id": "arch:grixis",
@@ -33301,16 +33415,16 @@
         {
           "source": "pilot:Michael B",
           "target": "macro:combo",
-          "label": "PLAYS:4",
+          "label": "PLAYS:5",
           "visible": false,
-          "events": 4
+          "events": 5
         },
         {
           "source": "macro:combo",
           "target": "arch:breach",
-          "label": "PLAYS:4",
+          "label": "PLAYS:5",
           "visible": false,
-          "events": 4
+          "events": 5
         },
         {
           "source": "macro:control",
@@ -33377,8 +33491,8 @@
           "id": "card:pyroblast",
           "label": "Pyroblast (57% of meta)",
           "kind": "Card",
-          "decks": 3888,
-          "total_decks": 6805
+          "decks": 3906,
+          "total_decks": 6837
         },
         {
           "id": "macro:tempo",
@@ -33426,6 +33540,11 @@
           "kind": "Archetype"
         },
         {
+          "id": "arch:ascendancy",
+          "label": "Ascendancy",
+          "kind": "Archetype"
+        },
+        {
           "id": "arch:delirium",
           "label": "Delirium",
           "kind": "Archetype"
@@ -33433,11 +33552,6 @@
         {
           "id": "arch:zoo",
           "label": "Zoo",
-          "kind": "Archetype"
-        },
-        {
-          "id": "arch:ascendancy",
-          "label": "Ascendancy",
           "kind": "Archetype"
         },
         {
@@ -33466,11 +33580,6 @@
           "kind": "Archetype"
         },
         {
-          "id": "arch:jund",
-          "label": "Jund",
-          "kind": "Archetype"
-        },
-        {
           "id": "arch:breach",
           "label": "Breach",
           "kind": "Archetype"
@@ -33483,6 +33592,11 @@
         {
           "id": "arch:mardu",
           "label": "Mardu",
+          "kind": "Archetype"
+        },
+        {
+          "id": "arch:jund",
+          "label": "Jund",
           "kind": "Archetype"
         },
         {
@@ -33611,6 +33725,11 @@
           "kind": "Archetype"
         },
         {
+          "id": "arch:rogue",
+          "label": "Rogue",
+          "kind": "Archetype"
+        },
+        {
           "id": "arch:time_vault",
           "label": "Time Vault",
           "kind": "Archetype"
@@ -33618,11 +33737,6 @@
         {
           "id": "arch:miracles",
           "label": "Miracles",
-          "kind": "Archetype"
-        },
-        {
-          "id": "arch:rogue",
-          "label": "Rogue",
           "kind": "Archetype"
         },
         {
@@ -33721,13 +33835,13 @@
           "kind": "Archetype"
         },
         {
-          "id": "arch:merfolk",
-          "label": "Merfolk",
+          "id": "arch:death",
+          "label": "Death",
           "kind": "Archetype"
         },
         {
-          "id": "arch:death",
-          "label": "Death",
+          "id": "arch:merfolk",
+          "label": "Merfolk",
           "kind": "Archetype"
         },
         {
@@ -33771,13 +33885,13 @@
           "kind": "Archetype"
         },
         {
-          "id": "arch:humans",
-          "label": "Humans",
+          "id": "arch:mono_black",
+          "label": "Mono Black",
           "kind": "Archetype"
         },
         {
-          "id": "arch:mono_black",
-          "label": "Mono Black",
+          "id": "arch:humans",
+          "label": "Humans",
           "kind": "Archetype"
         },
         {
@@ -33822,48 +33936,48 @@
           "target": "macro:tempo",
           "label": "74%",
           "visible": true,
-          "decks": 993,
-          "total_decks": 1340
+          "decks": 984,
+          "total_decks": 1328
         },
         {
           "source": "card:pyroblast",
           "target": "macro:aggro",
           "label": "69%",
           "visible": true,
-          "decks": 877,
-          "total_decks": 1276
+          "decks": 880,
+          "total_decks": 1279
         },
         {
           "source": "card:pyroblast",
           "target": "macro:midrange",
-          "label": "61%",
+          "label": "60%",
           "visible": true,
-          "decks": 949,
-          "total_decks": 1568
+          "decks": 954,
+          "total_decks": 1579
         },
         {
           "source": "card:pyroblast",
           "target": "macro:ramp",
           "label": "56%",
           "visible": true,
-          "decks": 175,
-          "total_decks": 313
+          "decks": 176,
+          "total_decks": 316
         },
         {
           "source": "card:pyroblast",
           "target": "macro:combo",
           "label": "55%",
           "visible": true,
-          "decks": 465,
-          "total_decks": 844
+          "decks": 468,
+          "total_decks": 846
         },
         {
           "source": "card:pyroblast",
           "target": "macro:control",
-          "label": "49%",
+          "label": "50%",
           "visible": true,
-          "decks": 402,
-          "total_decks": 815
+          "decks": 417,
+          "total_decks": 837
         },
         {
           "source": "card:pyroblast",
@@ -33871,7 +33985,7 @@
           "label": "4%",
           "visible": true,
           "decks": 27,
-          "total_decks": 649
+          "total_decks": 652
         },
         {
           "source": "macro:aggro",
@@ -33884,6 +33998,14 @@
         {
           "source": "macro:midrange",
           "target": "arch:5c_midrange",
+          "label": "100%",
+          "visible": true,
+          "decks": 12,
+          "total_decks": 12
+        },
+        {
+          "source": "macro:tempo",
+          "target": "arch:ascendancy",
           "label": "100%",
           "visible": true,
           "decks": 12,
@@ -33904,14 +34026,6 @@
           "visible": true,
           "decks": 12,
           "total_decks": 12
-        },
-        {
-          "source": "macro:tempo",
-          "target": "arch:ascendancy",
-          "label": "100%",
-          "visible": true,
-          "decks": 11,
-          "total_decks": 11
         },
         {
           "source": "macro:control",
@@ -33954,20 +34068,12 @@
           "total_decks": 617
         },
         {
-          "source": "macro:midrange",
-          "target": "arch:jund",
-          "label": "97%",
-          "visible": true,
-          "decks": 349,
-          "total_decks": 361
-        },
-        {
           "source": "macro:combo",
           "target": "arch:breach",
           "label": "97%",
           "visible": true,
-          "decks": 261,
-          "total_decks": 268
+          "decks": 263,
+          "total_decks": 270
         },
         {
           "source": "macro:aggro",
@@ -33986,12 +34092,20 @@
           "total_decks": 178
         },
         {
+          "source": "macro:midrange",
+          "target": "arch:jund",
+          "label": "96%",
+          "visible": true,
+          "decks": 351,
+          "total_decks": 364
+        },
+        {
           "source": "macro:control",
           "target": "arch:blue_moon",
           "label": "96%",
           "visible": true,
-          "decks": 199,
-          "total_decks": 208
+          "decks": 200,
+          "total_decks": 209
         },
         {
           "source": "macro:aggro",
@@ -34014,16 +34128,16 @@
           "target": "arch:4c_control",
           "label": "95%",
           "visible": true,
-          "decks": 38,
-          "total_decks": 40
+          "decks": 39,
+          "total_decks": 41
         },
         {
           "source": "macro:control",
           "target": "arch:jeskai",
           "label": "94%",
           "visible": true,
-          "decks": 139,
-          "total_decks": 148
+          "decks": 140,
+          "total_decks": 149
         },
         {
           "source": "macro:tempo",
@@ -34070,16 +34184,16 @@
           "target": "arch:pkg_6b8434dfa3ad",
           "label": "88%",
           "visible": true,
-          "decks": 21,
-          "total_decks": 24
+          "decks": 22,
+          "total_decks": 25
         },
         {
-          "source": "macro:ramp",
+          "source": "macro:aggro",
           "target": "arch:stompy",
-          "label": "85%",
+          "label": "86%",
           "visible": true,
-          "decks": 23,
-          "total_decks": 27
+          "decks": 24,
+          "total_decks": 28
         },
         {
           "source": "macro:midrange",
@@ -34118,8 +34232,8 @@
           "target": "arch:tokens",
           "label": "76%",
           "visible": true,
-          "decks": 44,
-          "total_decks": 58
+          "decks": 45,
+          "total_decks": 59
         },
         {
           "source": "macro:aggro",
@@ -34150,8 +34264,8 @@
           "target": "arch:storm",
           "label": "73%",
           "visible": true,
-          "decks": 153,
-          "total_decks": 209
+          "decks": 156,
+          "total_decks": 213
         },
         {
           "source": "macro:combo",
@@ -34183,7 +34297,15 @@
           "label": "59%",
           "visible": true,
           "decks": 99,
-          "total_decks": 167
+          "total_decks": 168
+        },
+        {
+          "source": "macro:tempo",
+          "target": "arch:rogue",
+          "label": "57%",
+          "visible": true,
+          "decks": 56,
+          "total_decks": 99
         },
         {
           "source": "macro:combo",
@@ -34200,14 +34322,6 @@
           "visible": true,
           "decks": 8,
           "total_decks": 14
-        },
-        {
-          "source": "macro:tempo",
-          "target": "arch:rogue",
-          "label": "55%",
-          "visible": true,
-          "decks": 56,
-          "total_decks": 101
         },
         {
           "source": "macro:combo",
@@ -34311,7 +34425,7 @@
           "label": "33%",
           "visible": true,
           "decks": 88,
-          "total_decks": 266
+          "total_decks": 267
         },
         {
           "source": "macro:tempo",
@@ -34334,8 +34448,8 @@
           "target": "arch:oracle",
           "label": "30%",
           "visible": true,
-          "decks": 80,
-          "total_decks": 270
+          "decks": 81,
+          "total_decks": 274
         },
         {
           "source": "macro:control",
@@ -34348,10 +34462,10 @@
         {
           "source": "macro:tempo",
           "target": "arch:azorius",
-          "label": "28%",
+          "label": "27%",
           "visible": true,
           "decks": 11,
-          "total_decks": 40
+          "total_decks": 41
         },
         {
           "source": "macro:combo",
@@ -34363,19 +34477,19 @@
         },
         {
           "source": "macro:aggro",
+          "target": "arch:death",
+          "label": "21%",
+          "visible": true,
+          "decks": 15,
+          "total_decks": 71
+        },
+        {
+          "source": "macro:aggro",
           "target": "arch:merfolk",
           "label": "21%",
           "visible": true,
           "decks": 3,
           "total_decks": 14
-        },
-        {
-          "source": "macro:aggro",
-          "target": "arch:death",
-          "label": "20%",
-          "visible": true,
-          "decks": 14,
-          "total_decks": 70
         },
         {
           "source": "macro:prison",
@@ -34391,15 +34505,15 @@
           "label": "13%",
           "visible": true,
           "decks": 43,
-          "total_decks": 340
+          "total_decks": 341
         },
         {
           "source": "macro:midrange",
           "target": "arch:esper",
-          "label": "12%",
+          "label": "13%",
           "visible": true,
-          "decks": 20,
-          "total_decks": 161
+          "decks": 22,
+          "total_decks": 163
         },
         {
           "source": "macro:control",
@@ -34443,19 +34557,19 @@
         },
         {
           "source": "macro:aggro",
-          "target": "arch:humans",
-          "label": "9%",
-          "visible": true,
-          "decks": 1,
-          "total_decks": 11
-        },
-        {
-          "source": "macro:aggro",
           "target": "arch:mono_black",
           "label": "8%",
           "visible": true,
           "decks": 4,
           "total_decks": 53
+        },
+        {
+          "source": "macro:aggro",
+          "target": "arch:humans",
+          "label": "8%",
+          "visible": true,
+          "decks": 1,
+          "total_decks": 12
         },
         {
           "source": "macro:midrange",
@@ -34487,7 +34601,7 @@
           "label": "2%",
           "visible": true,
           "decks": 3,
-          "total_decks": 189
+          "total_decks": 191
         },
         {
           "source": "macro:midrange",
@@ -34500,10 +34614,10 @@
         {
           "source": "macro:prison",
           "target": "arch:bots",
-          "label": "1%",
+          "label": "0.98%",
           "visible": true,
           "decks": 1,
-          "total_decks": 100
+          "total_decks": 102
         },
         {
           "source": "macro:prison",
@@ -34523,7 +34637,7 @@
           "label": "Pyroblast (0.28% of meta)",
           "kind": "Card",
           "decks": 19,
-          "total_decks": 6805
+          "total_decks": 6837
         },
         {
           "id": "macro:control",
@@ -34582,8 +34696,8 @@
           "target": "macro:control",
           "label": "1%",
           "visible": true,
-          "decks": 10,
-          "total_decks": 815
+          "decks": 11,
+          "total_decks": 837
         },
         {
           "source": "card:pyroblast",
@@ -34591,15 +34705,15 @@
           "label": "0.47%",
           "visible": true,
           "decks": 4,
-          "total_decks": 844
+          "total_decks": 846
         },
         {
           "source": "card:pyroblast",
           "target": "macro:tempo",
-          "label": "0.3%",
+          "label": "0.23%",
           "visible": true,
-          "decks": 4,
-          "total_decks": 1340
+          "decks": 3,
+          "total_decks": 1328
         },
         {
           "source": "card:pyroblast",
@@ -34607,7 +34721,7 @@
           "label": "0.08%",
           "visible": true,
           "decks": 1,
-          "total_decks": 1276
+          "total_decks": 1279
         },
         {
           "source": "macro:combo",
@@ -34623,7 +34737,7 @@
           "label": "5%",
           "visible": true,
           "decks": 11,
-          "total_decks": 208
+          "total_decks": 209
         },
         {
           "source": "macro:combo",
@@ -34631,7 +34745,7 @@
           "label": "1%",
           "visible": true,
           "decks": 3,
-          "total_decks": 268
+          "total_decks": 270
         },
         {
           "source": "macro:control",
@@ -34639,7 +34753,7 @@
           "label": "1%",
           "visible": true,
           "decks": 2,
-          "total_decks": 148
+          "total_decks": 149
         },
         {
           "source": "macro:aggro",
@@ -34666,8 +34780,8 @@
           "id": "card:pyroblast",
           "label": "Pyroblast (57% of meta)",
           "kind": "Card",
-          "decks": 3869,
-          "total_decks": 6805
+          "decks": 3887,
+          "total_decks": 6837
         },
         {
           "id": "macro:tempo",
@@ -34715,6 +34829,11 @@
           "kind": "Archetype"
         },
         {
+          "id": "arch:ascendancy",
+          "label": "Ascendancy",
+          "kind": "Archetype"
+        },
+        {
           "id": "arch:delirium",
           "label": "Delirium",
           "kind": "Archetype"
@@ -34722,11 +34841,6 @@
         {
           "id": "arch:zoo",
           "label": "Zoo",
-          "kind": "Archetype"
-        },
-        {
-          "id": "arch:ascendancy",
-          "label": "Ascendancy",
           "kind": "Archetype"
         },
         {
@@ -34755,11 +34869,6 @@
           "kind": "Archetype"
         },
         {
-          "id": "arch:jund",
-          "label": "Jund",
-          "kind": "Archetype"
-        },
-        {
           "id": "arch:rakdos",
           "label": "Rakdos",
           "kind": "Archetype"
@@ -34767,6 +34876,11 @@
         {
           "id": "arch:mardu",
           "label": "Mardu",
+          "kind": "Archetype"
+        },
+        {
+          "id": "arch:jund",
+          "label": "Jund",
           "kind": "Archetype"
         },
         {
@@ -34900,6 +35014,11 @@
           "kind": "Archetype"
         },
         {
+          "id": "arch:rogue",
+          "label": "Rogue",
+          "kind": "Archetype"
+        },
+        {
           "id": "arch:time_vault",
           "label": "Time Vault",
           "kind": "Archetype"
@@ -34907,11 +35026,6 @@
         {
           "id": "arch:miracles",
           "label": "Miracles",
-          "kind": "Archetype"
-        },
-        {
-          "id": "arch:rogue",
-          "label": "Rogue",
           "kind": "Archetype"
         },
         {
@@ -35010,13 +35124,13 @@
           "kind": "Archetype"
         },
         {
-          "id": "arch:merfolk",
-          "label": "Merfolk",
+          "id": "arch:death",
+          "label": "Death",
           "kind": "Archetype"
         },
         {
-          "id": "arch:death",
-          "label": "Death",
+          "id": "arch:merfolk",
+          "label": "Merfolk",
           "kind": "Archetype"
         },
         {
@@ -35060,13 +35174,13 @@
           "kind": "Archetype"
         },
         {
-          "id": "arch:humans",
-          "label": "Humans",
+          "id": "arch:mono_black",
+          "label": "Mono Black",
           "kind": "Archetype"
         },
         {
-          "id": "arch:mono_black",
-          "label": "Mono Black",
+          "id": "arch:humans",
+          "label": "Humans",
           "kind": "Archetype"
         },
         {
@@ -35111,48 +35225,48 @@
           "target": "macro:tempo",
           "label": "74%",
           "visible": true,
-          "decks": 989,
-          "total_decks": 1340
+          "decks": 981,
+          "total_decks": 1328
         },
         {
           "source": "card:pyroblast",
           "target": "macro:aggro",
           "label": "69%",
           "visible": true,
-          "decks": 876,
-          "total_decks": 1276
+          "decks": 879,
+          "total_decks": 1279
         },
         {
           "source": "card:pyroblast",
           "target": "macro:midrange",
-          "label": "61%",
+          "label": "60%",
           "visible": true,
-          "decks": 949,
-          "total_decks": 1568
+          "decks": 954,
+          "total_decks": 1579
         },
         {
           "source": "card:pyroblast",
           "target": "macro:ramp",
           "label": "56%",
           "visible": true,
-          "decks": 175,
-          "total_decks": 313
+          "decks": 176,
+          "total_decks": 316
         },
         {
           "source": "card:pyroblast",
           "target": "macro:combo",
           "label": "55%",
           "visible": true,
-          "decks": 461,
-          "total_decks": 844
+          "decks": 464,
+          "total_decks": 846
         },
         {
           "source": "card:pyroblast",
           "target": "macro:control",
-          "label": "48%",
+          "label": "49%",
           "visible": true,
-          "decks": 392,
-          "total_decks": 815
+          "decks": 406,
+          "total_decks": 837
         },
         {
           "source": "card:pyroblast",
@@ -35160,7 +35274,7 @@
           "label": "4%",
           "visible": true,
           "decks": 27,
-          "total_decks": 649
+          "total_decks": 652
         },
         {
           "source": "macro:aggro",
@@ -35173,6 +35287,14 @@
         {
           "source": "macro:midrange",
           "target": "arch:5c_midrange",
+          "label": "100%",
+          "visible": true,
+          "decks": 12,
+          "total_decks": 12
+        },
+        {
+          "source": "macro:tempo",
+          "target": "arch:ascendancy",
           "label": "100%",
           "visible": true,
           "decks": 12,
@@ -35193,14 +35315,6 @@
           "visible": true,
           "decks": 12,
           "total_decks": 12
-        },
-        {
-          "source": "macro:tempo",
-          "target": "arch:ascendancy",
-          "label": "100%",
-          "visible": true,
-          "decks": 11,
-          "total_decks": 11
         },
         {
           "source": "macro:control",
@@ -35243,14 +35357,6 @@
           "total_decks": 617
         },
         {
-          "source": "macro:midrange",
-          "target": "arch:jund",
-          "label": "97%",
-          "visible": true,
-          "decks": 349,
-          "total_decks": 361
-        },
-        {
           "source": "macro:aggro",
           "target": "arch:rakdos",
           "label": "97%",
@@ -35267,12 +35373,20 @@
           "total_decks": 178
         },
         {
+          "source": "macro:midrange",
+          "target": "arch:jund",
+          "label": "96%",
+          "visible": true,
+          "decks": 351,
+          "total_decks": 364
+        },
+        {
           "source": "macro:combo",
           "target": "arch:breach",
           "label": "96%",
           "visible": true,
-          "decks": 258,
-          "total_decks": 268
+          "decks": 260,
+          "total_decks": 270
         },
         {
           "source": "macro:aggro",
@@ -35295,8 +35409,8 @@
           "target": "arch:4c_control",
           "label": "95%",
           "visible": true,
-          "decks": 38,
-          "total_decks": 40
+          "decks": 39,
+          "total_decks": 41
         },
         {
           "source": "macro:tempo",
@@ -35311,8 +35425,8 @@
           "target": "arch:jeskai",
           "label": "93%",
           "visible": true,
-          "decks": 137,
-          "total_decks": 148
+          "decks": 138,
+          "total_decks": 149
         },
         {
           "source": "macro:tempo",
@@ -35335,8 +35449,8 @@
           "target": "arch:blue_moon",
           "label": "90%",
           "visible": true,
-          "decks": 188,
-          "total_decks": 208
+          "decks": 189,
+          "total_decks": 209
         },
         {
           "source": "macro:aggro",
@@ -35359,16 +35473,16 @@
           "target": "arch:pkg_6b8434dfa3ad",
           "label": "88%",
           "visible": true,
-          "decks": 21,
-          "total_decks": 24
+          "decks": 22,
+          "total_decks": 25
         },
         {
-          "source": "macro:ramp",
+          "source": "macro:aggro",
           "target": "arch:stompy",
-          "label": "85%",
+          "label": "86%",
           "visible": true,
-          "decks": 23,
-          "total_decks": 27
+          "decks": 24,
+          "total_decks": 28
         },
         {
           "source": "macro:midrange",
@@ -35407,8 +35521,8 @@
           "target": "arch:tokens",
           "label": "76%",
           "visible": true,
-          "decks": 44,
-          "total_decks": 58
+          "decks": 45,
+          "total_decks": 59
         },
         {
           "source": "macro:aggro",
@@ -35439,8 +35553,8 @@
           "target": "arch:storm",
           "label": "73%",
           "visible": true,
-          "decks": 153,
-          "total_decks": 209
+          "decks": 156,
+          "total_decks": 213
         },
         {
           "source": "macro:combo",
@@ -35472,7 +35586,15 @@
           "label": "59%",
           "visible": true,
           "decks": 99,
-          "total_decks": 167
+          "total_decks": 168
+        },
+        {
+          "source": "macro:tempo",
+          "target": "arch:rogue",
+          "label": "57%",
+          "visible": true,
+          "decks": 56,
+          "total_decks": 99
         },
         {
           "source": "macro:combo",
@@ -35489,14 +35611,6 @@
           "visible": true,
           "decks": 8,
           "total_decks": 14
-        },
-        {
-          "source": "macro:tempo",
-          "target": "arch:rogue",
-          "label": "55%",
-          "visible": true,
-          "decks": 56,
-          "total_decks": 101
         },
         {
           "source": "macro:combo",
@@ -35600,7 +35714,7 @@
           "label": "33%",
           "visible": true,
           "decks": 88,
-          "total_decks": 266
+          "total_decks": 267
         },
         {
           "source": "macro:tempo",
@@ -35623,8 +35737,8 @@
           "target": "arch:oracle",
           "label": "30%",
           "visible": true,
-          "decks": 80,
-          "total_decks": 270
+          "decks": 81,
+          "total_decks": 274
         },
         {
           "source": "macro:control",
@@ -35637,10 +35751,10 @@
         {
           "source": "macro:tempo",
           "target": "arch:azorius",
-          "label": "28%",
+          "label": "27%",
           "visible": true,
           "decks": 11,
-          "total_decks": 40
+          "total_decks": 41
         },
         {
           "source": "macro:combo",
@@ -35652,19 +35766,19 @@
         },
         {
           "source": "macro:aggro",
+          "target": "arch:death",
+          "label": "21%",
+          "visible": true,
+          "decks": 15,
+          "total_decks": 71
+        },
+        {
+          "source": "macro:aggro",
           "target": "arch:merfolk",
           "label": "21%",
           "visible": true,
           "decks": 3,
           "total_decks": 14
-        },
-        {
-          "source": "macro:aggro",
-          "target": "arch:death",
-          "label": "20%",
-          "visible": true,
-          "decks": 14,
-          "total_decks": 70
         },
         {
           "source": "macro:prison",
@@ -35680,15 +35794,15 @@
           "label": "13%",
           "visible": true,
           "decks": 43,
-          "total_decks": 340
+          "total_decks": 341
         },
         {
           "source": "macro:midrange",
           "target": "arch:esper",
-          "label": "12%",
+          "label": "13%",
           "visible": true,
-          "decks": 20,
-          "total_decks": 161
+          "decks": 22,
+          "total_decks": 163
         },
         {
           "source": "macro:control",
@@ -35732,19 +35846,19 @@
         },
         {
           "source": "macro:aggro",
-          "target": "arch:humans",
-          "label": "9%",
-          "visible": true,
-          "decks": 1,
-          "total_decks": 11
-        },
-        {
-          "source": "macro:aggro",
           "target": "arch:mono_black",
           "label": "8%",
           "visible": true,
           "decks": 4,
           "total_decks": 53
+        },
+        {
+          "source": "macro:aggro",
+          "target": "arch:humans",
+          "label": "8%",
+          "visible": true,
+          "decks": 1,
+          "total_decks": 12
         },
         {
           "source": "macro:midrange",
@@ -35776,7 +35890,7 @@
           "label": "2%",
           "visible": true,
           "decks": 3,
-          "total_decks": 189
+          "total_decks": 191
         },
         {
           "source": "macro:midrange",
@@ -35789,10 +35903,10 @@
         {
           "source": "macro:prison",
           "target": "arch:bots",
-          "label": "1%",
+          "label": "0.98%",
           "visible": true,
           "decks": 1,
-          "total_decks": 100
+          "total_decks": 102
         },
         {
           "source": "macro:prison",
@@ -35812,7 +35926,7 @@
           "label": "Abbot of Keral Keep (0.12% of meta)",
           "kind": "Card",
           "decks": 8,
-          "total_decks": 6805
+          "total_decks": 6837
         },
         {
           "id": "macro:aggro",
@@ -35862,15 +35976,15 @@
           "label": "0.55%",
           "visible": true,
           "decks": 7,
-          "total_decks": 1276
+          "total_decks": 1279
         },
         {
           "source": "card:abbot of keral keep",
           "target": "macro:tempo",
-          "label": "0.07%",
+          "label": "0.08%",
           "visible": true,
           "decks": 1,
-          "total_decks": 1340
+          "total_decks": 1328
         },
         {
           "source": "macro:aggro",
@@ -35927,143 +36041,143 @@
       "cards": [
         "pyroblast"
       ],
-      "decks_with": 3888,
-      "decks_without": 2917,
+      "decks_with": 3906,
+      "decks_without": 2931,
       "partners": [
         {
           "canon": "red elemental blast",
           "name": "Red Elemental Blast",
           "type": "Instants",
-          "decks_with": 3595,
-          "of_with": 3888,
-          "decks_without": 113,
-          "of_without": 2917
+          "decks_with": 3612,
+          "of_with": 3906,
+          "decks_without": 114,
+          "of_without": 2931
         },
         {
           "canon": "lightning bolt",
           "name": "Lightning Bolt",
           "type": "Instants",
-          "decks_with": 3297,
-          "of_with": 3888,
-          "decks_without": 178,
-          "of_without": 2917
+          "decks_with": 3312,
+          "of_with": 3906,
+          "decks_without": 179,
+          "of_without": 2931
         },
         {
           "canon": "arid mesa",
           "name": "Arid Mesa",
           "type": "Lands",
-          "decks_with": 2849,
-          "of_with": 3888,
-          "decks_without": 795,
-          "of_without": 2917
+          "decks_with": 2860,
+          "of_with": 3906,
+          "decks_without": 798,
+          "of_without": 2931
         },
         {
           "canon": "badlands",
           "name": "Badlands",
           "type": "Lands",
-          "decks_with": 1976,
-          "of_with": 3888,
-          "decks_without": 136,
-          "of_without": 2917
+          "decks_with": 1987,
+          "of_with": 3906,
+          "decks_without": 138,
+          "of_without": 2931
         },
         {
           "canon": "expressive iteration",
           "name": "Expressive Iteration",
           "type": "Sorceries",
-          "decks_with": 1864,
-          "of_with": 3888,
-          "decks_without": 99,
-          "of_without": 2917
+          "decks_with": 1874,
+          "of_with": 3906,
+          "decks_without": 100,
+          "of_without": 2931
         },
         {
           "canon": "unholy heat",
           "name": "Unholy Heat",
           "type": "Instants",
-          "decks_with": 1837,
-          "of_with": 3888,
+          "decks_with": 1844,
+          "of_with": 3906,
           "decks_without": 59,
-          "of_without": 2917
+          "of_without": 2931
         },
         {
           "canon": "pyrogoyf",
           "name": "Pyrogoyf",
           "type": "Creatures",
-          "decks_with": 1714,
-          "of_with": 3888,
-          "decks_without": 66,
-          "of_without": 2917
+          "decks_with": 1721,
+          "of_with": 3906,
+          "decks_without": 68,
+          "of_without": 2931
         },
         {
           "canon": "volcanic island",
           "name": "Volcanic Island",
           "type": "Lands",
-          "decks_with": 1845,
-          "of_with": 3888,
-          "decks_without": 161,
-          "of_without": 2917
+          "decks_with": 1855,
+          "of_with": 3906,
+          "decks_without": 162,
+          "of_without": 2931
         },
         {
           "canon": "fury",
           "name": "Fury",
           "type": "Creatures",
-          "decks_with": 1753,
-          "of_with": 3888,
-          "decks_without": 147,
-          "of_without": 2917
+          "decks_with": 1759,
+          "of_with": 3906,
+          "decks_without": 148,
+          "of_without": 2931
         },
         {
           "canon": "dragon's rage channeler",
           "name": "Dragon's Rage Channeler",
           "type": "Creatures",
-          "decks_with": 1626,
-          "of_with": 3888,
+          "decks_with": 1630,
+          "of_with": 3906,
           "decks_without": 58,
-          "of_without": 2917
+          "of_without": 2931
         },
         {
           "canon": "wooded foothills",
           "name": "Wooded Foothills",
           "type": "Lands",
-          "decks_with": 3100,
-          "of_with": 3888,
-          "decks_without": 1234,
-          "of_without": 2917
+          "decks_with": 3115,
+          "of_with": 3906,
+          "decks_without": 1241,
+          "of_without": 2931
         },
         {
           "canon": "molten collapse",
           "name": "Molten Collapse",
           "type": "Sorceries",
-          "decks_with": 1514,
-          "of_with": 3888,
+          "decks_with": 1519,
+          "of_with": 3906,
           "decks_without": 69,
-          "of_without": 2917
+          "of_without": 2931
         },
         {
           "canon": "bloodstained mire",
           "name": "Bloodstained Mire",
           "type": "Lands",
-          "decks_with": 3338,
-          "of_with": 3888,
-          "decks_without": 1461,
-          "of_without": 2917
+          "decks_with": 3354,
+          "of_with": 3906,
+          "decks_without": 1469,
+          "of_without": 2931
         },
         {
           "canon": "scalding tarn",
           "name": "Scalding Tarn",
           "type": "Lands",
-          "decks_with": 3361,
-          "of_with": 3888,
-          "decks_without": 1481,
-          "of_without": 2917
+          "decks_with": 3376,
+          "of_with": 3906,
+          "decks_without": 1487,
+          "of_without": 2931
         },
         {
           "canon": "price of progress",
           "name": "Price of Progress",
           "type": "Instants",
-          "decks_with": 1448,
-          "of_with": 3888,
+          "decks_with": 1456,
+          "of_with": 3906,
           "decks_without": 58,
-          "of_without": 2917
+          "of_without": 2931
         }
       ]
     },
@@ -36073,7 +36187,7 @@
         "abbot of keral keep"
       ],
       "decks_with": 8,
-      "decks_without": 6797,
+      "decks_without": 6829,
       "partners": [
         {
           "canon": "grim lavamancer",
@@ -36081,8 +36195,8 @@
           "type": "Creatures",
           "decks_with": 7,
           "of_with": 8,
-          "decks_without": 240,
-          "of_without": 6797
+          "decks_without": 241,
+          "of_without": 6829
         },
         {
           "canon": "monastery swiftspear",
@@ -36091,7 +36205,7 @@
           "decks_with": 7,
           "of_with": 8,
           "decks_without": 271,
-          "of_without": 6797
+          "of_without": 6829
         },
         {
           "canon": "chain lightning",
@@ -36100,7 +36214,7 @@
           "decks_with": 7,
           "of_with": 8,
           "decks_without": 701,
-          "of_without": 6797
+          "of_without": 6829
         },
         {
           "canon": "soul-scar mage",
@@ -36109,7 +36223,7 @@
           "decks_with": 6,
           "of_with": 8,
           "decks_without": 124,
-          "of_without": 6797
+          "of_without": 6829
         },
         {
           "canon": "mountain",
@@ -36117,8 +36231,8 @@
           "type": "Lands",
           "decks_with": 7,
           "of_with": 8,
-          "decks_without": 1493,
-          "of_without": 6797
+          "decks_without": 1501,
+          "of_without": 6829
         },
         {
           "canon": "incinerate",
@@ -36127,7 +36241,7 @@
           "decks_with": 5,
           "of_with": 8,
           "decks_without": 52,
-          "of_without": 6797
+          "of_without": 6829
         },
         {
           "canon": "sulfuric vortex",
@@ -36136,7 +36250,7 @@
           "decks_with": 5,
           "of_with": 8,
           "decks_without": 73,
-          "of_without": 6797
+          "of_without": 6829
         },
         {
           "canon": "barbarian ring",
@@ -36145,7 +36259,7 @@
           "decks_with": 5,
           "of_with": 8,
           "decks_without": 138,
-          "of_without": 6797
+          "of_without": 6829
         },
         {
           "canon": "goblin guide",
@@ -36154,7 +36268,7 @@
           "decks_with": 5,
           "of_with": 8,
           "decks_without": 131,
-          "of_without": 6797
+          "of_without": 6829
         },
         {
           "canon": "ragavan, nimble pilferer",
@@ -36162,8 +36276,8 @@
           "type": "Creatures",
           "decks_with": 6,
           "of_with": 8,
-          "decks_without": 1119,
-          "of_without": 6797
+          "decks_without": 1120,
+          "of_without": 6829
         },
         {
           "canon": "bonecrusher giant // stomp",
@@ -36172,7 +36286,7 @@
           "decks_with": 5,
           "of_with": 8,
           "decks_without": 305,
-          "of_without": 6797
+          "of_without": 6829
         },
         {
           "canon": "sunbaked canyon",
@@ -36180,8 +36294,8 @@
           "type": "Lands",
           "decks_with": 5,
           "of_with": 8,
-          "decks_without": 268,
-          "of_without": 6797
+          "decks_without": 270,
+          "of_without": 6829
         },
         {
           "canon": "searing blood",
@@ -36190,7 +36304,7 @@
           "decks_with": 4,
           "of_with": 8,
           "decks_without": 30,
-          "of_without": 6797
+          "of_without": 6829
         },
         {
           "canon": "rift bolt",
@@ -36199,7 +36313,7 @@
           "decks_with": 4,
           "of_with": 8,
           "decks_without": 54,
-          "of_without": 6797
+          "of_without": 6829
         },
         {
           "canon": "skewer the critics",
@@ -36208,7 +36322,7 @@
           "decks_with": 4,
           "of_with": 8,
           "decks_without": 56,
-          "of_without": 6797
+          "of_without": 6829
         }
       ]
     },
@@ -36218,7 +36332,7 @@
         "abbot of keral keep"
       ],
       "decks_with": 8,
-      "decks_without": 6797,
+      "decks_without": 6829,
       "partners": [
         {
           "canon": "grim lavamancer",
@@ -36226,8 +36340,8 @@
           "type": "Creatures",
           "decks_with": 7,
           "of_with": 8,
-          "decks_without": 240,
-          "of_without": 6797
+          "decks_without": 241,
+          "of_without": 6829
         },
         {
           "canon": "monastery swiftspear",
@@ -36236,7 +36350,7 @@
           "decks_with": 7,
           "of_with": 8,
           "decks_without": 271,
-          "of_without": 6797
+          "of_without": 6829
         },
         {
           "canon": "chain lightning",
@@ -36245,7 +36359,7 @@
           "decks_with": 7,
           "of_with": 8,
           "decks_without": 701,
-          "of_without": 6797
+          "of_without": 6829
         },
         {
           "canon": "soul-scar mage",
@@ -36254,7 +36368,7 @@
           "decks_with": 6,
           "of_with": 8,
           "decks_without": 124,
-          "of_without": 6797
+          "of_without": 6829
         },
         {
           "canon": "incinerate",
@@ -36263,7 +36377,7 @@
           "decks_with": 5,
           "of_with": 8,
           "decks_without": 52,
-          "of_without": 6797
+          "of_without": 6829
         },
         {
           "canon": "sulfuric vortex",
@@ -36272,7 +36386,7 @@
           "decks_with": 5,
           "of_with": 8,
           "decks_without": 73,
-          "of_without": 6797
+          "of_without": 6829
         },
         {
           "canon": "goblin guide",
@@ -36281,7 +36395,7 @@
           "decks_with": 5,
           "of_with": 8,
           "decks_without": 131,
-          "of_without": 6797
+          "of_without": 6829
         },
         {
           "canon": "ragavan, nimble pilferer",
@@ -36289,8 +36403,8 @@
           "type": "Creatures",
           "decks_with": 6,
           "of_with": 8,
-          "decks_without": 1119,
-          "of_without": 6797
+          "decks_without": 1120,
+          "of_without": 6829
         },
         {
           "canon": "bonecrusher giant // stomp",
@@ -36299,7 +36413,7 @@
           "decks_with": 5,
           "of_with": 8,
           "decks_without": 305,
-          "of_without": 6797
+          "of_without": 6829
         },
         {
           "canon": "searing blood",
@@ -36308,7 +36422,7 @@
           "decks_with": 4,
           "of_with": 8,
           "decks_without": 30,
-          "of_without": 6797
+          "of_without": 6829
         },
         {
           "canon": "rift bolt",
@@ -36317,7 +36431,7 @@
           "decks_with": 4,
           "of_with": 8,
           "decks_without": 54,
-          "of_without": 6797
+          "of_without": 6829
         },
         {
           "canon": "skewer the critics",
@@ -36326,7 +36440,7 @@
           "decks_with": 4,
           "of_with": 8,
           "decks_without": 56,
-          "of_without": 6797
+          "of_without": 6829
         },
         {
           "canon": "rampaging ferocidon",
@@ -36335,7 +36449,7 @@
           "decks_with": 4,
           "of_with": 8,
           "decks_without": 60,
-          "of_without": 6797
+          "of_without": 6829
         },
         {
           "canon": "lightning bolt",
@@ -36343,8 +36457,8 @@
           "type": "Instants",
           "decks_with": 8,
           "of_with": 8,
-          "decks_without": 3467,
-          "of_without": 6797
+          "decks_without": 3483,
+          "of_without": 6829
         },
         {
           "canon": "robber of the rich",
@@ -36353,7 +36467,7 @@
           "decks_with": 4,
           "of_with": 8,
           "decks_without": 88,
-          "of_without": 6797
+          "of_without": 6829
         }
       ]
     },
@@ -36363,143 +36477,143 @@
         "pyroblast",
         "brainstorm"
       ],
-      "decks_with": 2237,
-      "decks_without": 4568,
+      "decks_with": 2249,
+      "decks_without": 4588,
       "partners": [
         {
           "canon": "expressive iteration",
           "name": "Expressive Iteration",
           "type": "Sorceries",
-          "decks_with": 1853,
-          "of_with": 2237,
-          "decks_without": 110,
-          "of_without": 4568
+          "decks_with": 1863,
+          "of_with": 2249,
+          "decks_without": 111,
+          "of_without": 4588
         },
         {
           "canon": "volcanic island",
           "name": "Volcanic Island",
           "type": "Lands",
-          "decks_with": 1803,
-          "of_with": 2237,
-          "decks_without": 203,
-          "of_without": 4568
+          "decks_with": 1813,
+          "of_with": 2249,
+          "decks_without": 204,
+          "of_without": 4588
         },
         {
           "canon": "ponder",
           "name": "Ponder",
           "type": "Sorceries",
-          "decks_with": 2156,
-          "of_with": 2237,
-          "decks_without": 1372,
-          "of_without": 4568
+          "decks_with": 2168,
+          "of_with": 2249,
+          "decks_without": 1378,
+          "of_without": 4588
         },
         {
           "canon": "preordain",
           "name": "Preordain",
           "type": "Sorceries",
-          "decks_with": 1980,
-          "of_with": 2237,
-          "decks_without": 1121,
-          "of_without": 4568
+          "decks_with": 1991,
+          "of_with": 2249,
+          "decks_without": 1126,
+          "of_without": 4588
         },
         {
           "canon": "gitaxian probe",
           "name": "Gitaxian Probe",
           "type": "Sorceries",
-          "decks_with": 2014,
-          "of_with": 2237,
-          "decks_without": 1299,
-          "of_without": 4568
+          "decks_with": 2026,
+          "of_with": 2249,
+          "decks_without": 1304,
+          "of_without": 4588
         },
         {
           "canon": "hydroblast",
           "name": "Hydroblast",
           "type": "Instants",
-          "decks_with": 1932,
-          "of_with": 2237,
-          "decks_without": 1236,
-          "of_without": 4568
+          "decks_with": 1940,
+          "of_with": 2249,
+          "decks_without": 1241,
+          "of_without": 4588
         },
         {
           "canon": "red elemental blast",
           "name": "Red Elemental Blast",
           "type": "Instants",
-          "decks_with": 2038,
-          "of_with": 2237,
-          "decks_without": 1670,
-          "of_without": 4568
+          "decks_with": 2050,
+          "of_with": 2249,
+          "decks_without": 1676,
+          "of_without": 4588
         },
         {
           "canon": "unholy heat",
           "name": "Unholy Heat",
           "type": "Instants",
-          "decks_with": 1425,
-          "of_with": 2237,
-          "decks_without": 471,
-          "of_without": 4568
+          "decks_with": 1431,
+          "of_with": 2249,
+          "decks_without": 472,
+          "of_without": 4588
         },
         {
           "canon": "spell pierce",
           "name": "Spell Pierce",
           "type": "Instants",
-          "decks_with": 1626,
-          "of_with": 2237,
-          "decks_without": 957,
-          "of_without": 4568
+          "decks_with": 1634,
+          "of_with": 2249,
+          "decks_without": 961,
+          "of_without": 4588
         },
         {
           "canon": "thundering falls",
           "name": "Thundering Falls",
           "type": "Lands",
-          "decks_with": 1223,
-          "of_with": 2237,
-          "decks_without": 127,
-          "of_without": 4568
-        },
-        {
-          "canon": "force of negation",
-          "name": "Force of Negation",
-          "type": "Instants",
-          "decks_with": 1689,
-          "of_with": 2237,
-          "decks_without": 1137,
-          "of_without": 4568
-        },
-        {
-          "canon": "steam vents",
-          "name": "Steam Vents",
-          "type": "Lands",
-          "decks_with": 1198,
-          "of_with": 2237,
-          "decks_without": 139,
-          "of_without": 4568
+          "decks_with": 1228,
+          "of_with": 2249,
+          "decks_without": 129,
+          "of_without": 4588
         },
         {
           "canon": "lightning bolt",
           "name": "Lightning Bolt",
           "type": "Instants",
-          "decks_with": 1895,
-          "of_with": 2237,
-          "decks_without": 1580,
-          "of_without": 4568
+          "decks_with": 1904,
+          "of_with": 2249,
+          "decks_without": 1587,
+          "of_without": 4588
+        },
+        {
+          "canon": "force of negation",
+          "name": "Force of Negation",
+          "type": "Instants",
+          "decks_with": 1693,
+          "of_with": 2249,
+          "decks_without": 1141,
+          "of_without": 4588
         },
         {
           "canon": "daze",
           "name": "Daze",
           "type": "Instants",
-          "decks_with": 1616,
-          "of_with": 2237,
-          "decks_without": 986,
-          "of_without": 4568
+          "decks_with": 1624,
+          "of_with": 2249,
+          "decks_without": 991,
+          "of_without": 4588
+        },
+        {
+          "canon": "steam vents",
+          "name": "Steam Vents",
+          "type": "Lands",
+          "decks_with": 1202,
+          "of_with": 2249,
+          "decks_without": 139,
+          "of_without": 4588
         },
         {
           "canon": "blue elemental blast",
           "name": "Blue Elemental Blast",
           "type": "Instants",
-          "decks_with": 1680,
-          "of_with": 2237,
-          "decks_without": 1180,
-          "of_without": 4568
+          "decks_with": 1688,
+          "of_with": 2249,
+          "decks_without": 1184,
+          "of_without": 4588
         }
       ]
     },
@@ -36509,143 +36623,143 @@
         "pyroblast",
         "brainstorm"
       ],
-      "decks_with": 2237,
-      "decks_without": 4568,
+      "decks_with": 2249,
+      "decks_without": 4588,
       "partners": [
         {
           "canon": "expressive iteration",
           "name": "Expressive Iteration",
           "type": "Sorceries",
-          "decks_with": 1853,
-          "of_with": 2237,
-          "decks_without": 110,
-          "of_without": 4568
+          "decks_with": 1863,
+          "of_with": 2249,
+          "decks_without": 111,
+          "of_without": 4588
         },
         {
           "canon": "ponder",
           "name": "Ponder",
           "type": "Sorceries",
-          "decks_with": 2156,
-          "of_with": 2237,
-          "decks_without": 1372,
-          "of_without": 4568
+          "decks_with": 2168,
+          "of_with": 2249,
+          "decks_without": 1378,
+          "of_without": 4588
         },
         {
           "canon": "preordain",
           "name": "Preordain",
           "type": "Sorceries",
-          "decks_with": 1980,
-          "of_with": 2237,
-          "decks_without": 1121,
-          "of_without": 4568
+          "decks_with": 1991,
+          "of_with": 2249,
+          "decks_without": 1126,
+          "of_without": 4588
         },
         {
           "canon": "gitaxian probe",
           "name": "Gitaxian Probe",
           "type": "Sorceries",
-          "decks_with": 2014,
-          "of_with": 2237,
-          "decks_without": 1299,
-          "of_without": 4568
+          "decks_with": 2026,
+          "of_with": 2249,
+          "decks_without": 1304,
+          "of_without": 4588
         },
         {
           "canon": "hydroblast",
           "name": "Hydroblast",
           "type": "Instants",
-          "decks_with": 1932,
-          "of_with": 2237,
-          "decks_without": 1236,
-          "of_without": 4568
+          "decks_with": 1940,
+          "of_with": 2249,
+          "decks_without": 1241,
+          "of_without": 4588
         },
         {
           "canon": "red elemental blast",
           "name": "Red Elemental Blast",
           "type": "Instants",
-          "decks_with": 2038,
-          "of_with": 2237,
-          "decks_without": 1670,
-          "of_without": 4568
+          "decks_with": 2050,
+          "of_with": 2249,
+          "decks_without": 1676,
+          "of_without": 4588
         },
         {
           "canon": "unholy heat",
           "name": "Unholy Heat",
           "type": "Instants",
-          "decks_with": 1425,
-          "of_with": 2237,
-          "decks_without": 471,
-          "of_without": 4568
+          "decks_with": 1431,
+          "of_with": 2249,
+          "decks_without": 472,
+          "of_without": 4588
         },
         {
           "canon": "spell pierce",
           "name": "Spell Pierce",
           "type": "Instants",
-          "decks_with": 1626,
-          "of_with": 2237,
-          "decks_without": 957,
-          "of_without": 4568
-        },
-        {
-          "canon": "force of negation",
-          "name": "Force of Negation",
-          "type": "Instants",
-          "decks_with": 1689,
-          "of_with": 2237,
-          "decks_without": 1137,
-          "of_without": 4568
+          "decks_with": 1634,
+          "of_with": 2249,
+          "decks_without": 961,
+          "of_without": 4588
         },
         {
           "canon": "lightning bolt",
           "name": "Lightning Bolt",
           "type": "Instants",
-          "decks_with": 1895,
-          "of_with": 2237,
-          "decks_without": 1580,
-          "of_without": 4568
+          "decks_with": 1904,
+          "of_with": 2249,
+          "decks_without": 1587,
+          "of_without": 4588
+        },
+        {
+          "canon": "force of negation",
+          "name": "Force of Negation",
+          "type": "Instants",
+          "decks_with": 1693,
+          "of_with": 2249,
+          "decks_without": 1141,
+          "of_without": 4588
         },
         {
           "canon": "daze",
           "name": "Daze",
           "type": "Instants",
-          "decks_with": 1616,
-          "of_with": 2237,
-          "decks_without": 986,
-          "of_without": 4568
+          "decks_with": 1624,
+          "of_with": 2249,
+          "decks_without": 991,
+          "of_without": 4588
         },
         {
           "canon": "blue elemental blast",
           "name": "Blue Elemental Blast",
           "type": "Instants",
-          "decks_with": 1680,
-          "of_with": 2237,
-          "decks_without": 1180,
-          "of_without": 4568
+          "decks_with": 1688,
+          "of_with": 2249,
+          "decks_without": 1184,
+          "of_without": 4588
         },
         {
           "canon": "mishra's bauble",
           "name": "Mishra's Bauble",
           "type": "Artifacts",
-          "decks_with": 1652,
-          "of_with": 2237,
-          "decks_without": 1137,
-          "of_without": 4568
+          "decks_with": 1662,
+          "of_with": 2249,
+          "decks_without": 1140,
+          "of_without": 4588
         },
         {
           "canon": "submerge",
           "name": "Submerge",
           "type": "Instants",
-          "decks_with": 1587,
-          "of_with": 2237,
-          "decks_without": 1014,
-          "of_without": 4568
+          "decks_with": 1595,
+          "of_with": 2249,
+          "decks_without": 1020,
+          "of_without": 4588
         },
         {
           "canon": "dragon's rage channeler",
           "name": "Dragon's Rage Channeler",
           "type": "Creatures",
-          "decks_with": 1280,
-          "of_with": 2237,
-          "decks_without": 404,
-          "of_without": 4568
+          "decks_with": 1283,
+          "of_with": 2249,
+          "decks_without": 405,
+          "of_without": 4588
         }
       ]
     },
@@ -36656,7 +36770,7 @@
         "________ goblin"
       ],
       "decks_with": 0,
-      "decks_without": 6805,
+      "decks_without": 6837,
       "partners": []
     }
   }
