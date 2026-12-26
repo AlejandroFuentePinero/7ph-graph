@@ -2940,26 +2940,35 @@ def test_two_archetypes_tiles_agree_with_each_ones_own(live_graph):
 
 
 def test_the_running_count_draws_the_issues_four_cases_on_the_real_record(live_graph):
-    # Issue #442's table, measured on the 2026-12 record by the prototype and quoted
-    # here: events, up, down, level, and where the line ends. Counted again by hand
-    # off the timeline's means, apart from the steps.
-    quoted = {
-        ("grixis", None): (120, 72, 46, 2, 26),
-        ("wheels", None): (20, 11, 9, 0, 2),
-        ("grixis", "walks"): (87, 38, 48, 1, -10),
-        ("grixis", "aluren"): (2, 0, 2, 0, -2),
-    }
+    # Issue #442's four cases: events, up, down, level, and where the line ends,
+    # counted by hand off the timeline's finishes, apart from the steps. Alone, each
+    # event's mean against the middle of the field; a pair, the two finishes as
+    # drawn, wherever both stand. The issue's table quotes these off the 2026-12
+    # record, as its prototype measured them, and this count gives that table to
+    # the figure on that record. The record in hand is counted instead, since a
+    # refresh moves it.
     names = {tag: name for name, tag, _ in archetypes_with_history(live_graph)}
-    for (a, b), (events, up, down, level, end) in quoted.items():
+    for a, b in [("grixis", None), ("wheels", None), ("grixis", "walks"),
+                 ("grixis", "aluren")]:
         series = archetype_timeline(live_graph, a, b)
         if b is None:
-            means = [c.mean_norm_a for c in series.cells if c.mean_norm_a is not None]
-            assert (len(means), sum(m < 0.5 for m in means),
-                    sum(m > 0.5 for m in means)) == (events, up, down), a
+            finishes = [(c.mean_norm_a, 0.5) for c in series.cells
+                        if c.mean_norm_a is not None]
+        else:
+            finishes = [(first, second)
+                        for (first, _), (second, _) in (c.drawn() for c in series.cells)
+                        if first is not None and second is not None]
+        # A finish is from the top, so the lower one is the better.
+        events = len(finishes)
+        up = sum(first < second for first, second in finishes)
+        down = sum(first > second for first, second in finishes)
+        # Each case counts some event one way or the other: none would agree with
+        # a card of nothing.
+        assert up + down, (a, b)
         steps = _archetype_steps(series, paired=b is not None)
         moves = [step.move for step in steps]
         assert (len(moves), moves.count(1), moves.count(-1), moves.count(0),
-                sum(moves)) == (events, up, down, level, end), (a, b)
+                sum(moves)) == (events, up, down, events - up - down, up - down), (a, b)
         corners = re.findall(r"<div class='count-who \w+'>(.*?)</div>",
                              _archetype_count_card(names[a], names.get(b), series))
         assert [_text(corner).rsplit(" at ", 1)[1] for corner in corners] == [
