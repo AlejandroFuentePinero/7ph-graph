@@ -215,6 +215,16 @@ ingestion, and only if the suite runs after the rebuild. CI never builds, so it
 always skips there. Whether the queue is empty is not graded, and since no
 round files an issue (owner's ruling, 2026-11-18, ADR 0028) nothing tracks it.
 
+A test that grades the real record reads what it expects off the record in hand,
+by raw rows or a count taken by hand apart from the code under test, and never
+from a table quoted at a date: the record moves at every round. Seven tests
+written against tables of the 2026-12 record went red at the first refresh after
+them, and two more would have at the next event of an archetype they name (the
+2026-12-26 round). Where an issue quotes a table, check once that the rows
+reproduce it on the bundle it was quoted from, say so beside the helper, and
+assert that each series counts something, so a derivation that finds nothing
+cannot agree with a page that draws nothing.
+
 `tests/test_explorer_page.py` loads the explorer on a real Chromium and measures what
 it paints (it took the place of `tests/test_graph_desktop.py`, which held the three
 regressions ADR 0018 names until #436 removed the last graph).

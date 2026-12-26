@@ -25,6 +25,7 @@ import shutil
 from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime, timedelta
+from functools import cache
 from itertools import combinations
 from pathlib import Path
 
@@ -2606,25 +2607,48 @@ def _assert_count_frame(drawn: dict, width: str) -> None:
     assert drawn["sideways"] <= 0
 
 
+def _count_corners(first: str, second: str | None = None) -> tuple[str, str]:
+    """What the two corners of an archetype's running count read on the record in
+    hand, for archetypes as the picker names them, counted by hand off the
+    timeline's finishes as the page's own test counts them
+    (``test_the_running_count_draws_the_issues_four_cases_on_the_real_record`` in
+    ``test_app_pages.py``): alone, the events its mean finished above and below the
+    middle of the field; a pair, the events each finished the better at."""
+    conn = open_for_reading(artifact_path())
+    tags = {name: tag for name, tag, _ in archetypes_with_history(conn)}
+    cells = archetype_timeline(conn, tags[first], tags[second] if second else None).cells
+    if second is None:
+        finishes = [(cell.mean_norm_a, 0.5) for cell in cells if cell.mean_norm_a is not None]
+    else:
+        finishes = [(a, b) for (a, _), (b, _) in (cell.drawn() for cell in cells)
+                    if a is not None and b is not None]
+    # A finish is from the top, so the lower one is the better.
+    up = sum(a < b for a, b in finishes)
+    down = sum(a > b for a, b in finishes)
+    assert up + down, (first, second)
+    if second is None:
+        return (f"Above the middle at {up}", f"Below the middle at {down}")
+    return (f"{first} ahead at {up}", f"{second} ahead at {down}")
+
+
 @pytest.mark.parametrize("width", ["desktop", "phone"])
 def test_an_archetypes_running_count_draws_the_issues_four_cases_on_the_real_record(
         chromium, record, width):
     # Issue #442's four cases, picked as a reader picks them, with each corner's count
-    # quoted from the issue's table of the 2026-12 record.
+    # taken by hand off the record in hand (`_count_corners`): the issue's table
+    # quotes them off the 2026-12 record, and a refresh moves them.
     page = _loaded(chromium, record, width)
     try:
         shots.tab(page, "Archetypes")
         drawn = {}
         shots.pick(page, "Archetype", "Wheels")
-        drawn["Wheels"] = _count_drawn(
-            page, ("Above the middle at 11", "Below the middle at 9"))
+        drawn["Wheels"] = _count_drawn(page, _count_corners("Wheels"))
         shots.pick(page, "Archetype", "Grixis")
-        drawn["Grixis"] = _count_drawn(
-            page, ("Above the middle at 72", "Below the middle at 46"))
+        drawn["Grixis"] = _count_drawn(page, _count_corners("Grixis"))
         shots.pick(page, "Second archetype (optional)", "Walks")
-        drawn["Walks"] = _count_drawn(page, ("Grixis ahead at 38", "Walks ahead at 48"))
+        drawn["Walks"] = _count_drawn(page, _count_corners("Grixis", "Walks"))
         shots.pick(page, "Second archetype (optional)", "Aluren")
-        drawn["Aluren"] = _count_drawn(page, ("Grixis ahead at 0", "Aluren ahead at 2"))
+        drawn["Aluren"] = _count_drawn(page, _count_corners("Grixis", "Aluren"))
     finally:
         page.close()
 
@@ -2637,20 +2661,62 @@ def test_an_archetypes_running_count_draws_the_issues_four_cases_on_the_real_rec
             read["bounds"]), case
 
 
-# Issue #445's table, the 2026-12 record quoted: each quarter with an event, its
-# decks, and Grixis's, Walks's and Cradlehoof's, as the picker names them. Each year's
-# decks are its quarters', and the issue's scale tops for the cases it names.
-_QUARTERS_QUOTED = {
-    (2023, 1): (7, 1, 1, 0), (2023, 3): (84, 5, 1, 0), (2023, 4): (101, 6, 2, 0),
-    (2024, 1): (284, 20, 14, 0), (2024, 2): (274, 20, 12, 0), (2024, 3): (14, 2, 1, 0),
-    (2024, 4): (369, 35, 21, 0), (2025, 1): (394, 43, 23, 0), (2025, 2): (383, 55, 30, 0),
-    (2025, 3): (333, 37, 10, 0), (2025, 4): (986, 131, 43, 0), (2026, 1): (561, 43, 22, 0),
-    (2026, 2): (716, 68, 19, 10), (2026, 3): (1053, 89, 28, 43),
-    (2026, 4): (1246, 62, 39, 67),
-}
-_QUOTED_SIDES = ("Grixis", "Walks", "Cradlehoof")
-_QUOTED_TOPS = {("Grixis",): "15%", ("Walks",): "8%", ("Cradlehoof",): "6%",
-                ("Grixis", "Walks"): "15%", ("Grixis", "Cradlehoof"): "15%"}
+# The archetypes of issue #445's cases, as the picker names them.
+_SHARE_SIDES = ("Grixis", "Walks", "Cradlehoof")
+# The round shares a scale tops out at, the issues' ladder (#445, #447): the first
+# at or over the tallest quarter of 50 decks.
+_LADDER = (0.005, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.1, 0.12, 0.15, 0.2, 0.25,
+           0.3, 0.4, 0.5, 0.6, 0.8, 1)
+
+
+@cache
+def _event_quarters() -> dict[str, tuple[int, int]]:
+    """Each event's quarter off raw rows, apart from the app's tools: its earliest
+    list's month, in the year of its ``IN_YEAR`` edge."""
+    conn = open_for_reading(artifact_path())
+    return {event: (year, (first.month - 1) // 3 + 1) for event, year, first in rows(
+        conn.execute("MATCH (d:Deck)-[:PLAYED_AT]->(e:Event)-[:IN_YEAR]->(y:Year) "
+                     "RETURN e.event, y.year, min(d.createdAt)"))}
+
+
+def _by_quarter(events) -> dict[tuple[int, int], int]:
+    """How many of ``events``, one for each deck counted, fall in each quarter."""
+    quarters = _event_quarters()
+    return dict(Counter(quarters[event] for event in events))
+
+
+def _quarter_table(*series: dict) -> dict[tuple[int, int], tuple[int, ...]]:
+    """An issue's table off the record in hand: each quarter with an event, its
+    decks, then each of ``series``' decks in it. A series no deck is counted in
+    would agree with a chart of nothing, so it is refused."""
+    conn = open_for_reading(artifact_path())
+    field = _by_quarter(event for _, event in rows(conn.execute(
+        "MATCH (d:Deck)-[:PLAYED_AT]->(e:Event) RETURN d.deckId, e.event")))
+    assert field and all(series), "a series of the table counts no deck of the record"
+    return {key: (field[key], *(run.get(key, 0) for run in series)) for key in sorted(field)}
+
+
+# Issues #445 and #447 each quote a table off the 2026-12 record. A refresh moves
+# the newest quarter, so the tables are read off the record in hand instead, by
+# raw rows apart from the app's tools. On the bundle of that record the rows below
+# give both tables to the figure, and the ladder every scale top the issues quote
+# (checked on 2026-12-26, when the first refresh after them turned the quotes red).
+@cache
+def _share_quarters() -> dict[tuple[int, int], tuple[int, ...]]:
+    """Issue #445's table: each quarter with an event, its decks, and those whose
+    primary archetype is Grixis, Walks and Cradlehoof."""
+    conn = open_for_reading(artifact_path())
+    return _quarter_table(*(_by_quarter(event for _, event in rows(conn.execute(
+        "MATCH (:Archetype {name: $name})<-[h:HAS_ARCHETYPE]-(d:Deck)-[:PLAYED_AT]->(e:Event) "
+        "WHERE h.isPrimary RETURN d.deckId, e.event", {"name": name})))
+        for name in _SHARE_SIDES))
+
+
+def _scale_top(shares) -> float:
+    """The round share a scale tops out at, for the ``shares`` of its quarters of 50
+    decks or more."""
+    tallest = max(shares)
+    return next(step for step in _LADDER if step >= tallest)
 
 # The share card read off the page under ``root`` (issues #445, #447): its key, its
 # scale, each slot's label, "No event" and columns (hue, cut or zero, the figure as
@@ -2703,16 +2769,17 @@ def _share_shown(page, years: list[str], root: str = "#archetype-page") -> dict:
     return page.evaluate(_SHARE_DRAWN, root)
 
 
-def _quoted_years(sides: tuple[str, ...], width: str) -> list[str]:
+def _share_years(sides: tuple[str, ...], width: str) -> list[str]:
     """Each year's line as the issue's table makes it, at ``width``: the year, "so
     far" on the newest, then the share and decks alone, or a pair's two shares and
     decks and the year's decks. A phone drops the unit."""
     lines = []
-    years = sorted({year for year, _ in _QUARTERS_QUOTED})
+    table = _share_quarters()
+    years = sorted({year for year, _ in table})
     for year in years:
-        own = [q for key, q in _QUARTERS_QUOTED.items() if key[0] == year]
+        own = [q for key, q in table.items() if key[0] == year]
         total = sum(q[0] for q in own)
-        decks = [sum(q[1 + _QUOTED_SIDES.index(side)] for q in own) for side in sides]
+        decks = [sum(q[1 + _SHARE_SIDES.index(side)] for q in own) for side in sides]
         unit = "" if width == "phone" else " decks"
         named = f"{year} so far" if year == years[-1] else str(year)
         if len(sides) == 1:
@@ -2728,12 +2795,13 @@ def _quoted_years(sides: tuple[str, ...], width: str) -> list[str]:
 def test_an_archetypes_share_over_time_draws_the_issues_five_cases_on_the_real_record(
         chromium, record, width):
     # Issue #445: Share over time is a column a quarter, read here as a reader picks
-    # the issue's five cases and against its table of the 2026-12 record. Every
-    # mark is derived from the table: a quarter with no event draws nothing (and
-    # says so at desktop width), one of none a stub with no figure, one under 50
-    # decks in outline, cut where it passes the scale. The columns' heights stand
-    # to the scale, a pair is the palette's first two hues in pick order as its
-    # running count is, and the head has three tiles alone and two for a pair.
+    # the issue's five cases and against its table, read off the record in hand
+    # (`_share_quarters`). Every mark is derived from the table: a quarter with no
+    # event draws nothing (and says so at desktop width), one of none a stub with no
+    # figure, one under 50 decks in outline, cut where it passes the scale. The
+    # columns' heights stand to the scale, a pair is the palette's first two hues in
+    # pick order as its running count is, and the head has three tiles alone and
+    # two for a pair.
     cases = [("Grixis",), ("Cradlehoof",), ("Walks",), ("Grixis", "Walks"),
              ("Grixis", "Cradlehoof")]
     page = _loaded(chromium, record, width)
@@ -2744,29 +2812,31 @@ def test_an_archetypes_share_over_time_draws_the_issues_five_cases_on_the_real_r
             shots.pick(page, "Archetype", sides[0])
             shots.pick(page, "Second archetype (optional)", sides[1] if len(sides) > 1
                        else sides[0])
-            drawn[sides] = _share_shown(page, _quoted_years(sides, width))
+            drawn[sides] = _share_shown(page, _share_years(sides, width))
     finally:
         page.close()
 
     hues = [_rgb(hue) for hue in palette.CATEGORICAL[:2]]
-    years = sorted({year for year, _ in _QUARTERS_QUOTED})
+    table = _share_quarters()
+    years = sorted({year for year, _ in table})
     for sides, read in drawn.items():
-        top = float(_QUOTED_TOPS[sides].rstrip("%")) / 100
-        assert read["scale"] == [_QUOTED_TOPS[sides], f"{top * 50:g}%", "0%"], sides
+        top = _scale_top(row[1 + _SHARE_SIDES.index(side)] / row[0]
+                         for side in sides for row in table.values() if row[0] >= 50)
+        assert read["scale"] == [f"{top * 100:g}%", f"{top * 50:g}%", "0%"], sides
         hollow = False
         assert len(read["slots"]) == 4 * len(years), sides
         for at, slot in enumerate(read["slots"]):
             key = (years[at // 4], at % 4 + 1)
             assert slot["label"] == ("" if width == "phone" else f"Q{key[1]}"), sides
-            if key not in _QUARTERS_QUOTED:
+            if key not in table:
                 assert slot["cols"] == [], (sides, key)
                 assert slot["gone"] == ("" if width == "phone" else "No event"), sides
                 continue
-            total, *counts = _QUARTERS_QUOTED[key]
+            total, *counts = table[key]
             assert slot["thin"] == (total < 50), (sides, key)
             assert len(slot["cols"]) == len(sides), (sides, key)
             for side, col in zip(sides, slot["cols"]):
-                n = counts[_QUOTED_SIDES.index(side)]
+                n = counts[_SHARE_SIDES.index(side)]
                 share = n / total
                 hollow = hollow or (total < 50 and n > 0)
                 # On a phone only a cut column says its share: its height doesn't.
@@ -2804,66 +2874,54 @@ def test_an_archetypes_share_over_time_draws_the_issues_five_cases_on_the_real_r
     assert not drawn[("Grixis",)]["slots"][0]["cols"][0]["cut"]
 
 
-# Issue #447's table, the 2026-12 record quoted: each quarter with an event, its
-# decks, and the decks running Thoughtseize, Thoughtseize on the side board, Super
-# Shredder, Orcish Bowmasters, and Thoughtseize with Orcish Bowmasters.
-_ADOPTION_QUOTED = {
-    (2023, 1): (7, 5, 1, 0, 4, 4), (2023, 3): (84, 36, 7, 0, 33, 30),
-    (2023, 4): (101, 45, 5, 0, 47, 41), (2024, 1): (284, 146, 17, 0, 134, 114),
-    (2024, 2): (274, 148, 20, 0, 95, 87), (2024, 3): (14, 10, 1, 0, 3, 3),
-    (2024, 4): (369, 198, 18, 0, 81, 78), (2025, 1): (394, 246, 9, 0, 87, 83),
-    (2025, 2): (383, 236, 16, 0, 71, 70), (2025, 3): (333, 201, 16, 0, 47, 46),
-    (2025, 4): (986, 618, 53, 0, 210, 202), (2026, 1): (561, 308, 26, 13, 106, 105),
-    (2026, 2): (716, 389, 37, 87, 184, 177), (2026, 3): (1053, 604, 63, 160, 280, 272),
-    (2026, 4): (1246, 801, 79, 235, 243, 234),
-}
 _TS, _TS_SIDE, _SHREDDER, _BOWMASTERS, _TS_BOWMASTERS = range(5)
-# The round shares a scale tops out at, the issue's ladder, for the cases whose top
-# the issue does not quote: the first at or over the tallest quarter of 50 decks.
-_LADDER = (0.005, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.1, 0.12, 0.15, 0.2, 0.25,
-           0.3, 0.4, 0.5, 0.6, 0.8, 1)
 _BILBO = "Bilbo, Thief in the Night"
 
 
-def _raw_quarters(*canons: str) -> dict[tuple[int, int], int]:
-    """The decks running every card of ``canons``, by quarter, off raw rows apart from
-    the app's tools: an event's quarter is its earliest list's month, in the year of
-    its ``IN_YEAR`` edge."""
+def _raw_quarters(*canons: str, board: str | None = None) -> dict[tuple[int, int], int]:
+    """The decks running every card of ``canons``, in either board or on ``board``
+    alone, by quarter, off raw rows apart from the app's tools."""
     conn = open_for_reading(artifact_path())
-    events = {event: (year, (first.month - 1) // 3 + 1) for event, year, first in rows(
-        conn.execute("MATCH (d:Deck)-[:PLAYED_AT]->(e:Event)-[:IN_YEAR]->(y:Year) "
-                     "RETURN e.event, y.year, min(d.createdAt)"))}
+    where, on = ("WHERE c.board = $board ", {"board": board}) if board else ("", {})
     running = None
     for canon in canons:
         decks = dict(rows(conn.execute(
-            "MATCH (:Card {canon: $canon})<-[:CONTAINS]-(d:Deck)-[:PLAYED_AT]->(e:Event) "
-            "RETURN DISTINCT d.deckId, e.event", {"canon": canon})))
+            "MATCH (:Card {canon: $canon})<-[c:CONTAINS]-(d:Deck)-[:PLAYED_AT]->(e:Event) "
+            f"{where}RETURN DISTINCT d.deckId, e.event", {"canon": canon, **on})))
         running = decks if running is None else {d: e for d, e in decks.items() if d in running}
-    counted: dict[tuple[int, int], int] = {}
-    for event in running.values():
-        counted[events[event]] = counted.get(events[event], 0) + 1
-    return counted
+    return _by_quarter(running.values())
 
 
-def _adoption_cases() -> dict[tuple[str, str], tuple[list[str], list[dict], str | None]]:
+@cache
+def _adoption_quarters() -> dict[tuple[int, int], tuple[int, ...]]:
+    """Issue #447's table: each quarter with an event, its decks, and the decks
+    running Thoughtseize, Thoughtseize on the side board, Super Shredder, Orcish
+    Bowmasters, and Thoughtseize with Orcish Bowmasters."""
+    return _quarter_table(
+        _raw_quarters("thoughtseize"), _raw_quarters("thoughtseize", board="Side"),
+        _raw_quarters("super shredder"), _raw_quarters("orcish bowmasters"),
+        _raw_quarters("thoughtseize", "orcish bowmasters"))
+
+
+def _adoption_cases() -> dict[tuple[str, str], tuple[list[str], list[dict]]]:
     """The issue's five cases, and one card on the Co-occurrence view: each as a
     reader picks it (the card, then the board, or the second card or "" for none),
-    with its series' names, each series' decks by quarter, and the top its scale
-    reads where the issue quotes one."""
-    quoted = [{key: row[1 + at] for key, row in _ADOPTION_QUOTED.items()} for at in range(5)]
+    with its series' names and each series' decks by quarter."""
+    tabled = [{key: row[1 + at] for key, row in _adoption_quarters().items()}
+              for at in range(5)]
     bilbo = _raw_quarters(_BILBO.lower())
     together = _raw_quarters("thoughtseize", _BILBO.lower())
     return {
-        ("Thoughtseize", "Main or side"): (["Thoughtseize"], [quoted[_TS]], "80%"),
-        ("Super Shredder", "Main or side"): (["Super Shredder"], [quoted[_SHREDDER]], "20%"),
-        ("Thoughtseize", "Side"): (["Thoughtseize"], [quoted[_TS_SIDE]], None),
+        ("Thoughtseize", "Main or side"): (["Thoughtseize"], [tabled[_TS]]),
+        ("Super Shredder", "Main or side"): (["Super Shredder"], [tabled[_SHREDDER]]),
+        ("Thoughtseize", "Side"): (["Thoughtseize"], [tabled[_TS_SIDE]]),
         # Co-occurrence has no board control, so it counts either board.
-        ("Thoughtseize", ""): (["Thoughtseize"], [quoted[_TS]], "80%"),
+        ("Thoughtseize", ""): (["Thoughtseize"], [tabled[_TS]]),
         ("Thoughtseize", "Orcish Bowmasters"): (
             ["Thoughtseize", "Orcish Bowmasters", "Together"],
-            [quoted[_TS], quoted[_BOWMASTERS], quoted[_TS_BOWMASTERS]], "80%"),
+            [tabled[_TS], tabled[_BOWMASTERS], tabled[_TS_BOWMASTERS]]),
         ("Thoughtseize", _BILBO): (["Thoughtseize", _BILBO, "Together"],
-                                   [quoted[_TS], bilbo, together], None),
+                                   [tabled[_TS], bilbo, together]),
     }
 
 
@@ -2871,10 +2929,11 @@ def _adoption_years(names: list[str], runs: list[dict], width: str) -> list[str]
     """Each year's line as the issue says it, at ``width``: the year, "so far" on the
     newest, then one card's share and decks, or a pair's three shares, with their
     decks at desktop width, and the year's decks. A phone drops the unit."""
-    years = sorted({year for year, _ in _ADOPTION_QUOTED})
+    table = _adoption_quarters()
+    years = sorted({year for year, _ in table})
     lines = []
     for year in years:
-        total = sum(row[0] for key, row in _ADOPTION_QUOTED.items() if key[0] == year)
+        total = sum(row[0] for key, row in table.items() if key[0] == year)
         decks = [sum(n for key, n in run.items() if key[0] == year) for run in runs]
         unit = "" if width == "phone" else " decks"
         named = f"{year} so far" if year == years[-1] else str(year)
@@ -2923,10 +2982,11 @@ def _adoption_drawn(page, case: tuple[str, str], width: str, expected) -> dict:
 def test_a_cards_adoption_over_time_draws_the_issues_cases_on_both_views_on_the_real_record(
         chromium, record, width):
     # Issue #447: a card's Adoption over time is #445's chart, read here as a reader
-    # picks the issue's five cases and one card on Co-occurrence, against its table of the
-    # 2026-12 record (Bilbo off raw rows, as the table leaves it out). A quarter with
-    # no event draws nothing, one of none a stub, one under 50 decks in outline, cut
-    # where it passes the scale. A pair is three columns a slot in the palette's
+    # picks the issue's five cases and one card on Co-occurrence, against its table,
+    # read off the record in hand (`_adoption_quarters`; Bilbo beside it, as the
+    # table leaves it out). A quarter with no event draws nothing, one of none a
+    # stub, one under 50 decks in outline, cut where it passes the scale. A pair is
+    # three columns a slot in the palette's
     # first three hues, with no figure over them. The head has two tiles, set two
     # across, no column carries a title, nothing scrolls sideways, and the gap
     # between every two stacked cards is the system's: the 20 to 22px measured on
@@ -2943,25 +3003,23 @@ def test_a_cards_adoption_over_time_draws_the_issues_cases_on_both_views_on_the_
         page.close()
 
     hues = [_rgb(hue) for hue in palette.CATEGORICAL[:3]]
-    years = sorted({year for year, _ in _ADOPTION_QUOTED})
-    for case, (names, runs, quoted_top) in cases.items():
+    table = _adoption_quarters()
+    years = sorted({year for year, _ in table})
+    for case, (names, runs) in cases.items():
         read = drawn[case]
-        tallest = max(run.get(key, 0) / row[0] for run in runs
-                      for key, row in _ADOPTION_QUOTED.items() if row[0] >= 50)
-        top = next(step for step in _LADDER if step >= tallest)
-        if quoted_top:
-            assert f"{top * 100:g}%" == quoted_top, case
+        top = _scale_top(run.get(key, 0) / row[0] for run in runs
+                         for key, row in table.items() if row[0] >= 50)
         assert read["scale"] == [f"{top * 100:g}%", f"{top * 50:g}%", "0%"], case
         hollow = False
         assert len(read["slots"]) == 4 * len(years), case
         for at, slot in enumerate(read["slots"]):
             key = (years[at // 4], at % 4 + 1)
             assert slot["label"] == ("" if width == "phone" else f"Q{key[1]}"), case
-            if key not in _ADOPTION_QUOTED:
+            if key not in table:
                 assert slot["cols"] == [], (case, key)
                 assert slot["gone"] == ("" if width == "phone" else "No event"), case
                 continue
-            total = _ADOPTION_QUOTED[key][0]
+            total = table[key][0]
             assert slot["thin"] == (total < 50), (case, key)
             assert len(slot["cols"]) == len(names), (case, key)
             for side, (run, col) in enumerate(zip(runs, slot["cols"])):
@@ -2992,8 +3050,10 @@ def test_a_cards_adoption_over_time_draws_the_issues_cases_on_both_views_on_the_
     # The cases the issue names: a year of none reads as a real zero, and Bilbo has
     # no deck in the record's first three years.
     unit = "" if width == "phone" else " decks"
+    first = sum(row[0] for key, row in table.items() if key[0] == years[0])
+    assert not any(row[1 + _SHREDDER] for key, row in table.items() if key[0] == years[0])
     assert drawn[("Super Shredder", "Main or side")]["years"][0]["text"] == (
-        f"2023 0% 0 / 192{unit}")
+        f"{years[0]} 0% 0 / {first:,}{unit}")
     assert not any(not slot["cols"][1]["zero"]
                    for slot in drawn[("Thoughtseize", _BILBO)]["slots"][:12] if slot["cols"])
 
@@ -3043,8 +3103,9 @@ def test_a_column_says_its_value_under_the_pointer_and_a_tap_on_the_real_record(
     # tall column's does, and a slot with no event says so. On one card's chart, a
     # pair's (the series' name first) and an archetype's. Under a finger a tap
     # leaves the box up until a tap off the chart or a scroll. Figures from the
-    # issues' tables.
+    # issues' tables, read off the record in hand.
     page = _loaded(chromium, record, width)
+    adoption = _adoption_quarters()
     said = []
 
     def point(root: str, year: int, quarter: int, column: int | None = 0):
@@ -3063,7 +3124,7 @@ def test_a_column_says_its_value_under_the_pointer_and_a_tap_on_the_real_record(
         shots.tab(page, "Cards")
         shots.pick(page, "Card", "Thoughtseize")
         _share_shown(page, _adoption_years(
-            ["Thoughtseize"], [{key: row[1] for key, row in _ADOPTION_QUOTED.items()}],
+            ["Thoughtseize"], [{key: row[1 + _TS] for key, row in adoption.items()}],
             width), "#card-overview")
         point("#card-overview", 2026, 4)
         point("#card-overview", 2023, 2, None)
@@ -3081,8 +3142,9 @@ def test_a_column_says_its_value_under_the_pointer_and_a_tap_on_the_real_record(
             page.wait_for_timeout(100)
             said.append(_tip_says(page, "#card-overview"))
         shots.pick(page, "Card", "Super Shredder")
-        page.locator("#card-overview .share-yname", has_text="0 / 192").first.wait_for(
-            timeout=30_000)
+        opening = sum(row[0] for key, row in adoption.items() if key[0] == 2023)
+        page.locator("#card-overview .share-yname",
+                     has_text=f"0 / {opening:,}").first.wait_for(timeout=30_000)
         point("#card-overview", 2025, 4)
         shots.chip(page, "View", "Co-occurrence")
         shots.pick(page, "Card", "Thoughtseize")
@@ -3092,14 +3154,22 @@ def test_a_column_says_its_value_under_the_pointer_and_a_tap_on_the_real_record(
         point("#card-cooccurrence", 2026, 4, 2)
         shots.tab(page, "Archetypes")
         shots.pick(page, "Archetype", "Grixis")
-        _share_shown(page, _quoted_years(("Grixis",), width))
+        _share_shown(page, _share_years(("Grixis",), width))
         point("#archetype-page", 2026, 4)
     finally:
         page.close()
 
-    tall = ("64%", "801 / 1,246 decks · 2026 Q4")
-    rest = [("0%", "0 / 986 decks · 2025 Q4"), ("Together 19%", "234 / 1,246 decks · 2026 Q4"),
-            ("5%", "62 / 1,246 decks · 2026 Q4")]
+    def says(table: dict, key: tuple[int, int], at: int, name: str = "") -> tuple[str, str]:
+        total, *counts = table[key]
+        return (name + numfmt.share(counts[at] / total),
+                f"{counts[at]:,} / {total:,} decks · {key[0]} Q{key[1]}")
+
+    tall = says(adoption, (2026, 4), _TS)
+    rest = [says(adoption, (2025, 4), _SHREDDER),
+            says(adoption, (2026, 4), _TS_BOWMASTERS, "Together "),
+            says(_share_quarters(), (2026, 4), _SHARE_SIDES.index("Grixis"))]
+    # The stub the test points at is still one: no deck ran Super Shredder then.
+    assert rest[0][1].startswith("0 / ") and (2023, 2) not in adoption
     if width == "phone":
         assert said == [tall, ("No event", "2023 Q2"), None, tall, None, *rest]
     else:
@@ -3762,6 +3832,13 @@ def _assert_in_view_on_the_faq(page, entry: str, address: str) -> None:
     box.wait_for()
     assert page.get_by_role("tab", name="FAQ", exact=True).get_attribute(
         "aria-selected") == "true"
+    # The jump shows the tab at once and scrolls on the frame after (`_JUMPS_JS`).
+    # Read between the two, the box is wherever the window stood on the tab left
+    # behind (#459), so the frames the click has already asked for are let run
+    # first. Two frames, not a wait for the box to arrive: a page that never
+    # scrolls must still be read, and fail.
+    page.evaluate("() => new Promise(done =>"
+                  " requestAnimationFrame(() => requestAnimationFrame(done)))")
     assert 0 <= box.bounding_box()["y"] < page.viewport_size["height"] / 2
     _assert_same_document(page, address)
 

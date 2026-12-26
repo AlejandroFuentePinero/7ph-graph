@@ -600,6 +600,30 @@ def test_played_with_a_pair_is_read_against_every_deck_not_running_both(
     assert _figures(result) == [("x", 1, 2, 2, 3)]
 
 
+def test_played_with_counts_a_deck_holding_a_card_on_both_boards_once(tmp_path, built_graph):
+    # A deck runs a card it holds in either board (the owner's ruling of 2026-12-15),
+    # and is one deck where it holds it in both, as 16 lists of the 2026-12-26 record
+    # do (a basic land, mostly). d1 holds the subject a on both boards and b on both;
+    # d3, a deck without a, holds b on both.
+    _write_snapshot(
+        tmp_path,
+        [
+            {"id": "d1", "tag": "t", "norm": 0.0, "m": ["a", "b"], "s": ["a", "b"]},
+            {"id": "d2", "tag": "t", "norm": 0.0, "m": ["a"]},
+            {"id": "d3", "tag": "t", "norm": 0.0, "m": ["b"], "s": ["b"]},
+            {"id": "d4", "tag": "t", "norm": 0.0, "m": ["x"]},
+        ],
+        ["a", "b", "x"],
+    )
+    conn = built_graph(tmp_path, tmp_path)
+
+    result = run_query(conn, CardCooccurrence("a"))
+
+    # Two decks run a and two do not. b: 1 of the 2 with a, 1 of the 2 without.
+    assert (result.decks_with, result.decks_without) == (2, 2)
+    assert _figures(result) == [("b", 1, 2, 1, 2)]
+
+
 def test_played_with_is_ordered_by_the_difference_as_written(tmp_path, built_graph):
     # a's two decks both run p, q and s, and one runs r. Of the 250 other decks, p is
     # in 26 (10.4%, written 10%), q in 24 (9.6%, written 10%) and s in 125 (50%).
@@ -678,7 +702,8 @@ def test_played_with_two_cards_sharing_no_deck_have_no_rows(tmp_path, built_grap
 
 def test_played_with_states_the_record_as_each_decks_own_list_does(live_graph):
     # Derived apart from the query: every deck's cards, either board, as a set, and
-    # the counts taken in Python. The three rows #436 quotes off the 2026-12 record.
+    # the counts taken in Python, for the three rows #436 quotes. The figures are
+    # those of the record in hand and not the issue's: each refresh moves them.
     decks = defaultdict(set)
     for deck, card in rows(live_graph.execute(
             "MATCH (d:Deck)-[:CONTAINS]->(c:Card) RETURN d.deckId, c.canon")):
@@ -692,16 +717,19 @@ def test_played_with_states_the_record_as_each_decks_own_list_does(live_graph):
         return (sum(card in cards for cards in running), len(running),
                 sum(card in cards for cards in rest), len(rest))
 
-    for subject, card, quoted in [
-        (("kaldra compleat",), "stoneforge mystic", (31, 33, 329, 6772)),
-        (("thoughtseize",), "inquisition of kozilek", (3627, 3991, 20, 2814)),
-        (("snapcaster mage", "lightning bolt"), "steam vents", (296, 336, 1041, 6469)),
+    for subject, card in [
+        (("kaldra compleat",), "stoneforge mystic"),
+        (("thoughtseize",), "inquisition of kozilek"),
+        (("snapcaster mage", "lightning bolt"), "steam vents"),
     ]:
         listed = {p.canon: p for p in run_query(
             live_graph, CardCooccurrence(*subject, top_n=25)).partners}
         found = listed[card]
+        counted = by_hand(set(subject), card)
+        # Each of the four counts some deck: a row of noughts would agree with itself.
+        assert all(counted), (subject, card, counted)
         assert (found.decks_with, found.of_with, found.decks_without,
-                found.of_without) == by_hand(set(subject), card) == quoted
+                found.of_without) == counted, (subject, card)
     # Kaldra Compleat's list is led by Stoneforge Mystic.
     assert run_query(live_graph, CardCooccurrence("kaldra compleat")).partners[0].canon == (
         "stoneforge mystic")
