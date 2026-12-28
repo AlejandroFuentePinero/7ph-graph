@@ -1771,9 +1771,21 @@ a[data-opens]:hover {{ text-decoration: underline; }}
      at 390px in the gap after "Metagame". Inter (#456) sets the labels wider, and
      at 16px a side the edge fell 8.9px into "Metagame" at 390px and in the gap
      before it at 375px; at 14px it is 7.9, 22.9, 44.9 and 62.9px in at 375, 390,
-     412 and 430px. */
+     412 and 430px. "Players" for "Pilots" (#464) set the labels wider again, and
+     at 14px the edge fell in the gap before "Metagame" at 360 and 375px.
+
+     No one padding cuts a tab at every width, so a tab's padding follows the
+     screen's (#470). Seven paddings stand before the "Metagame" label, so each
+     pixel of screen is a seventh of one: the label then starts the same 27.5px
+     short of the strip's edge at every width from 358px, where a tab has 7px a
+     side, to 407px, where it has the 14px it keeps from there up. The 309px is
+     that 27.5px, the page's two 16px margins and the 249.5px the three labels
+     before it take in Inter in Chromium on macOS. */
   .gradio-container .tabs > .tab-wrapper > .tab-container[role="tablist"] > button {{
-    padding-left: 14px; padding-right: 14px;
+    padding-left: clamp(7px, calc((100vw - 309px) / 7), 14px);
+    padding-right: clamp(7px, calc((100vw - 309px) / 7), 14px);
+    /* The shortest label, "FAQ", stays a finger wide at the least padding. */
+    min-width: 44px;
   }}
 }}
 
