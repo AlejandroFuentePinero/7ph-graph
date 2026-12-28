@@ -2290,7 +2290,10 @@ def theme_head() -> str:
     # The dark ground on a `:root:root`, which outranks the template's `:root`.
     grounds = _themed({name: {"bg": tokens["bg"], "text": tokens["text"]}
                        for name, tokens in PALETTES.items()}, root=":root:root")
-    return f"<style>{grounds}</style><script>{_THEME_SCRIPT % {'key': THEME_KEY}}</script>"
+    from graph7ph import prototype_figures  # PROTOTYPE figures
+
+    return (f"<style>{grounds}</style><script>{_THEME_SCRIPT % {'key': THEME_KEY}}</script>"
+            + prototype_figures.head())
 
 
 def preview_tags() -> str:

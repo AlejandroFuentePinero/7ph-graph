@@ -71,6 +71,7 @@ def _figures(record: dict) -> str:
         )
         + figure("Event", "Largest field", largest["players"], where)
         + "</section>"
+        + __import__("graph7ph.prototype_figures", fromlist=["markup"]).markup(record)  # PROTOTYPE figures
     )
 
 
