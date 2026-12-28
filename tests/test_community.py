@@ -58,17 +58,27 @@ def _in_order(text: str, *phrases: str) -> bool:
     return True
 
 
-def test_the_page_runs_title_figures_source_three_charts_then_doorways():
-    # The parts, top to bottom, with the title and the source line word for word
-    # (issue #346). The title stands straight over the figures: the line on what
-    # the format and the app are was taken off the page (issue #340).
-    text = _text(community.page(RECORD))
+def test_the_head_is_the_title_and_one_line_on_what_the_search_finds():
+    # Issue #463: the title stands apart from the page, so the pilot search can sit
+    # between it and the figures. One line under it says what a search finds, and
+    # names no pilot.
+    assert _text(community.head()) == (
+        "Australian 7 Point Highlander Find a player's events, decks and finishes.")
 
-    assert text.startswith("Australian 7 Point Highlander Players")
+
+def test_the_page_runs_figures_source_three_charts_then_doorways():
+    # The parts under the head, top to bottom, with the source line word for word
+    # (issue #346). The title is the head's (issue #463), and the page still carries
+    # what its script draws from.
+    markup = community.page(RECORD)
+    text = _text(markup)
+
+    assert text.startswith("Players")
+    assert "Australian 7 Point Highlander" not in text
+    assert markup.startswith("<div class='community' data-record='")
     assert "singleton" not in text and "Spikes" not in text
     assert _in_order(
         text,
-        "Australian 7 Point Highlander",
         "Players", "Events", "Decks", "Cards", "Archetypes", "Largest field",
         "Built from results the community reports on Moxfield.",
         "Every event on record",

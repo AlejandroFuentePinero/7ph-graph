@@ -203,6 +203,22 @@ document.addEventListener('click', (event) => {{
 """
 
 
+# What a pick in the Community page's pilot search does in the browser (issue
+# #463), ahead of the app's answer: it shows the Pilots tab at its top, as a clicked
+# name does, and hands the pick on. A field emptied by hand hands on nothing, and
+# the reader stays where they are.
+_OPENS_PILOTS_JS = f"""
+(key) => {{
+  if (key) {{
+    [...document.querySelectorAll('[role=tablist] [role=tab]')]
+      .find((tab) => tab.textContent.trim() === {json.dumps(_PAGE_TABS["pilot"])}).click();
+    window.scrollTo(0, 0);
+  }}
+  return key;
+}}
+"""
+
+
 def _open_page(pages: Pages, kind: str, key: str) -> list:
     """What a clicked name sets, for the six controls that draw a subject's page:
     the pilot and the Pilots view, the card and the Cards view, the archetype and
@@ -3850,7 +3866,20 @@ def build_app(artifact: Path) -> gr.Blocks:
         # are drawn by its own script, and the chart library is not asked for until
         # a tab that needs it is opened.
         figures = json.loads(figures_path(artifact).read_text())
+        # The page leads with a pilot search (#463): the title and one line, the search,
+        # then the figures. The search holds a pilot's key, as the Pilots picker
+        # does, and a pick opens that pilot's page there (wired at the foot of the
+        # page, once the Pilots controls exist). It has no clear glyph: a pick
+        # empties it. It carries the pilot list a second time, so it opts out of the
+        # API schema as every search does (`skip_api`).
         with gr.Tab("Community"):
+            gr.HTML(community.head(), elem_id="community-head", padding=False)
+            find_a_pilot = gr.Dropdown(
+                choices=pilots, value=None, label="Find a player", show_label=False,
+                elem_id="find-a-pilot",
+            )
+            find_a_pilot._skip_api = True
+            placeholders["find-a-pilot"] = _search_placeholder(len(pilots), "players")
             gr.HTML(community.page(figures["community"]), js_on_load=community.SCRIPT,
                     elem_id="community", padding=False)
 
@@ -4522,6 +4551,18 @@ def build_app(artifact: Path) -> gr.Blocks:
             open_page,
             outputs=[pilot, pilots_view, card, cards_view, timeline_a, timeline_b],
             show_progress="hidden",
+        )
+
+        # A pick in the Community page's search (#463) sets what a clicked pilot's
+        # name sets, and empties the search. The Pilots picker's own change draws
+        # the page; emptying the search is no pick, so it asks for nothing.
+        def open_from_search(key):
+            return [*_open_page(pages, "pilot", key)[:2], None]
+
+        find_a_pilot.input(
+            open_from_search, inputs=find_a_pilot,
+            outputs=[pilot, pilots_view, find_a_pilot],
+            js=_OPENS_PILOTS_JS, show_progress="hidden",
         )
 
     # The page is not told it runs on a Space. Gradio reads the Space's name from the
