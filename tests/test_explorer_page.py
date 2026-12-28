@@ -1566,15 +1566,20 @@ def test_a_phone_gets_tabs_a_finger_can_hit_and_a_chart_with_room(chromium, expl
     assert plot_area >= 255
 
 
+@pytest.mark.parametrize("width", [360, 375, 390, 412, 430])
 def test_a_phone_shows_the_pilots_tabs_whole_and_cuts_the_next_at_the_edge(
-    chromium, explorer
+    chromium, explorer, width
 ):
     # Issue #394: pilots are the priority reader, and their two tabs came sixth and
     # seventh of the eight there were, both off a 390px screen until the strip was swiped.
     # They sit straight after Community now, whole on the strip as a visit finds it.
-    # The other tabs keep the order they had, with FAQ last.
-    page = _loaded(chromium, explorer, "phone", on=None)
+    # The other tabs keep the order they had, with FAQ last. At each phone width
+    # from 360px to 430px (issue #470).
+    page = chromium.new_page(viewport={"width": width, "height": 844},
+                             device_scale_factor=2, is_mobile=True, has_touch=True)
     try:
+        page.goto(explorer, wait_until="networkidle")
+        page.get_by_role("tab", name="Metagame", exact=True).wait_for()
         strip = page.evaluate(
             """() => { const strip = document.querySelector('[role=tablist]');
                const edge = Math.min(strip.getBoundingClientRect().right, innerWidth);
@@ -1583,10 +1588,11 @@ def test_a_phone_shows_the_pilots_tabs_whole_and_cuts_the_next_at_the_edge(
                    const box = tab.getBoundingClientRect();
                    const text = document.createRange(); text.selectNodeContents(tab);
                    const label = text.getBoundingClientRect();
-                   return {name: tab.textContent.trim(),
+                   const cut = label.left < edge && label.right > edge;
+                   return {name: tab.textContent.trim(), tall: box.height, wide: box.width,
                            whole: box.left >= 0 && box.right <= edge,
-                           showing: label.left < edge && label.right > edge
-                             ? edge - label.left : 0};
+                           showing: cut ? edge - label.left : 0,
+                           hidden: cut ? label.right - edge : 0};
                  })}; }"""
         )
     finally:
@@ -1599,16 +1605,19 @@ def test_a_phone_shows_the_pilots_tabs_whole_and_cuts_the_next_at_the_edge(
         "FAQ"]
     assert [tab["name"] for tab in tabs if tab["whole"]] == [
         "Community", "Players", "Player leaderboard"]
+    assert min(min(tab["tall"], tab["wide"]) for tab in tabs) >= 44
     # The strip scrolls sideways (#172), and what says so is a tab cut at its edge:
     # its label starts inside the strip and ends outside, with enough of it on screen
-    # to read as one. Read as a visit finds the strip, since opening a tab off its
-    # edge scrolls it. The next tab is "Metagame", cut with 14px a side in Inter
-    # (#456): 22.9px of it shows in Chromium on macOS. On the Linux the checks run on
-    # less shows: in Hanken Grotesk it set the first three labels about 7px wider,
-    # and Inter there is unmeasured. At the 9px a side a phone's tabs took before
-    # #394, the edge fell in the gap after that label and nothing was cut.
-    cut = {tab["name"]: tab["showing"] for tab in tabs if tab["showing"]}
-    assert list(cut) == ["Metagame"] and cut["Metagame"] >= 10
+    # to read as one and enough off it to read as cut. Read as a visit finds the
+    # strip, since opening a tab off its edge scrolls it. A tab's padding follows the
+    # screen's width (#470), so the next tab, "Metagame", has the same 27.5px of its
+    # label showing at every width up to 407px in Chromium on macOS, and more past
+    # that. The Linux the checks run on sets the labels a little wider, so less
+    # shows there: in Hanken Grotesk the first three were about 7px wider, and Inter
+    # there is unmeasured.
+    cut = {tab["name"]: (tab["showing"], tab["hidden"]) for tab in tabs if tab["showing"]}
+    assert list(cut) == ["Metagame"]
+    assert cut["Metagame"][0] >= 15 and cut["Metagame"][1] >= 15
 
 
 def _results_on_show(page):

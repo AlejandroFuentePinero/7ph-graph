@@ -819,6 +819,18 @@ _Amended 2026-12-16 (#456): in Inter the first three labels are set wider, and a
 at 16px. Linux in Inter is not measured here; the check that holds 10px at 390 runs
 there._
 
+_Amended 2026-12-29 (#470): "Players" for "Pilots" (#464) set the labels wider
+again, and at 14px a side the edge fell in the gap before "Metagame" at 360 and at
+375, with 10.5px showing at 390. No one padding cuts a tab at every width, so a
+phone tab's padding now follows the screen's width: 7px a side at 358px and under,
+14px at 407px and over, and between them a seventh of each pixel of screen, since
+seven paddings stand before the "Metagame" label. Measured in Chromium on macOS,
+27.5px of "Metagame" shows at every width from 360 to 405, 32.5px at 412 and
+50.5px at 430. Under 350px and from 435px the edge still falls in a gap or leaves
+too little cut to read, as it did before. A tab is at least 44px wide, which only
+"FAQ" needs. The check runs at 360, 375, 390, 412 and 430 and holds 15px showing
+and 15px cut off; Linux in Inter is not measured here._
+
 ---
 
 ## 12. Insight-card system (#132)
