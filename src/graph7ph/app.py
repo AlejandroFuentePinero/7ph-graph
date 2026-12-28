@@ -22,7 +22,7 @@ from pathlib import Path
 import gradio as gr
 import ladybug
 
-from graph7ph import community, numfmt, palette, parts, theme
+from graph7ph import community, numfmt, palette, parts, prototype_find, theme
 from graph7ph.db import open_database
 from graph7ph.figures import figures_path
 from graph7ph.query import (
@@ -4544,6 +4544,7 @@ def build_app(artifact: Path) -> gr.Blocks:
         gr.HTML(_provenance_html(cov, built), padding=False)
 
         demo.load(fn=None, js=theme.placeholders_js(placeholders))
+        demo.load(fn=None, js=prototype_find.JS)  # PROTOTYPE
 
         # The one block that answers a click on a link to another tab (#333): a
         # name, or a link to an FAQ entry. Hidden, and in the page all the same,
@@ -4593,7 +4594,7 @@ def launch_kwargs() -> dict:
     """
     return {
         "theme": theme.dark_theme(),
-        "css": theme.build_css(),
+        "css": theme.build_css() + prototype_find.CSS,  # PROTOTYPE
         "head": theme.build_head(),  # the favicon (#115)
         "favicon_path": theme.favicon_file(),
         # With the listener that records visits in front, on the Space and nowhere
