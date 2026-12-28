@@ -116,7 +116,7 @@ def test_the_community_page_leads_with_a_pilot_search_that_opens_the_pilots_page
     assert search.choices == picker.choices and search.value is None
     assert search.skip_api
     load = next(dep for dep in demo.fns.values() if "find-a-pilot" in (dep.js or ""))
-    assert f'"find-a-pilot": "Search {len(picker.choices):,} pilots"' in load.js
+    assert f'"find-a-pilot": "Search {len(picker.choices):,} players"' in load.js
 
     answer = next(dep for dep in demo.fns.values()
                   if dep.fn and [block for block, _ in dep.targets] == [search._id])
@@ -160,7 +160,7 @@ def test_faq_tab_is_last_with_linked_boxes_for_each_headline_metric(tmp_path, sn
 
     demo = _built_demo(tmp_path, snapshot_dir)
     tabs = [b.label for b in demo.blocks.values() if isinstance(b, gr.Tab)]
-    assert tabs == ["Community", "Pilots", "Player leaderboard", "Metagame", "Archetypes",
+    assert tabs == ["Community", "Players", "Player leaderboard", "Metagame", "Archetypes",
                     "Cards", "FAQ"]
 
     box_ids = {b.elem_id for b in demo.blocks.values()
@@ -238,7 +238,7 @@ def test_the_faq_leads_with_an_index_of_every_question_under_its_tag(tmp_path, s
 
     assert read.links == [(cat, f"#{eid}", q) for eid, cat, q, _ in _FAQ_ENTRIES]
     assert list(dict.fromkeys(group for group, _, _ in read.links)) == [
-        "Metric", "Archetypes", "Pilots", "Cards"]
+        "Metric", "Archetypes", "Players", "Cards"]
     # A group is named once, over its questions, not on every line.
     assert index.count("faq-tag-") == 4
     # And the way back to the list is a link to the list's own block.
@@ -276,8 +276,39 @@ def test_no_tab_opens_with_a_heading_that_repeats_its_label(tmp_path, snapshot_d
                 for value in _markdown_values(demo) if value.lstrip().startswith("#")}
 
     assert labels == {"Community", "Metagame", "Archetypes", "Cards",
-                      "Pilots", "Player leaderboard", "FAQ"}
+                      "Players", "Player leaderboard", "FAQ"}
     assert headings.isdisjoint(labels)
+
+
+def _written(markup: str) -> str:
+    """What a reader is told by ``markup``: its text, and what its tags say aloud
+    or under the pointer. Not an id, a class or an address, which nobody reads."""
+    said = re.findall(r"""(?:aria-label|title|alt|placeholder|data-tip[a-z-]*)=(['"])(.*?)\1""",
+                      markup, flags=re.S)
+    return html.unescape(" ".join([re.sub(r"<[^>]+>", " ", markup)] + [text for _, text in said]))
+
+
+def test_nothing_the_app_opens_with_says_pilot(tmp_path, snapshot_dir):
+    # Issue #464: "player" is the word the community uses for itself, so it is the
+    # word on every surface, and "pilot" is the schema's and the code's only. Read
+    # off the built app: every tab, every control's label and every choice of a
+    # view, every button, and every line of text or markup set at open, the FAQ's
+    # answers and the footer's counts included. A search's own choices are left
+    # out, since those are names the source gave.
+    import gradio as gr
+
+    demo = _built_demo(tmp_path, snapshot_dir)
+    says = []
+    for block in demo.blocks.values():
+        says.append(getattr(block, "label", None))
+        if isinstance(block, gr.Radio):
+            says += [label for label, _ in block.choices]
+        if isinstance(block, (gr.Markdown, gr.HTML, gr.Button)):
+            says.append(_written(str(block.value or "")))
+    says = [said for said in says if isinstance(said, str)]
+
+    assert "Players" in says and "Player" in says and "Second player (required)" in says
+    assert [said for said in says if "pilot" in said.lower()] == []
 
 
 def _all_surface_text(demo):
@@ -389,13 +420,13 @@ def test_cards_offers_its_most_run_spells_to_try_and_archetypes_its_most_played(
                 if isinstance(b, gr.Button) and "example-chip" in (b.elem_classes or [])]
 
     assert examples("Cards") == ["Baleful Strix", "Brainstorm", "Cori-Steel Cutter"]
-    assert [examples(tab) for tab in ("Metagame", "Archetypes", "Pilots",
+    assert [examples(tab) for tab in ("Metagame", "Archetypes", "Players",
                                       "Player leaderboard", "FAQ")] == [[]] * 5
     # With archetypes the picker offers, each is a chip: Grixis, Jund and Lands
     # here, two decks each in 2025, so in tag order. No other tab gains one.
     demo = _timeline_demo(tmp_path / "timeline", snapshot_dir)
     assert examples("Archetypes") == ["Grixis", "Jund", "Lands"]
-    assert [examples(tab) for tab in ("Metagame", "Pilots",
+    assert [examples(tab) for tab in ("Metagame", "Players",
                                       "Player leaderboard", "FAQ")] == [[]] * 4
 
 
@@ -412,9 +443,9 @@ def test_only_the_head_to_head_keeps_a_draw_and_it_opens_shut(tmp_path, snapshot
              for tab in demo.blocks.values() if isinstance(tab, gr.Tab)}
     assert {tab: len(buttons) for tab, buttons in draws.items()} == {
         "Community": 0, "Metagame": 0, "Archetypes": 0, "Cards": 0,
-        "Pilots": 1, "Player leaderboard": 0, "FAQ": 0,
+        "Players": 1, "Player leaderboard": 0, "FAQ": 0,
     }
-    (button,) = draws["Pilots"]
+    (button,) = draws["Players"]
     assert button.interactive is False
 
 
@@ -1138,7 +1169,7 @@ def test_anyone_named_on_the_graph_is_offered_a_way_off_it(tmp_path, snapshot_di
         return [b for b in blocks
                 if isinstance(b, gr.HTML) and "privacy-line" in (b.elem_classes or [])]
 
-    for tab, drawn_below in (("Pilots", gr.Dropdown), ("Player leaderboard", gr.Group)):
+    for tab, drawn_below in (("Players", gr.Dropdown), ("Player leaderboard", gr.Group)):
         inside = _tab_blocks(demo, tab)
         (line,) = lines(inside)
         # One link out of it, to the note in full. That it is drawn as one line, and
@@ -1456,7 +1487,7 @@ def test_a_drawn_head_to_head_is_its_subject_line_its_head_and_its_card(tmp_path
     subject, stack, head, card, counted, count = draw("AnnQPilotX", "AnnQPilotX")
     assert not subject["visible"] and stack["visible"] and not head["visible"]
     assert not counted["visible"]
-    assert re.sub(r"<[^>]+>", "", card["value"]) == "Pick two different pilots to compare."
+    assert re.sub(r"<[^>]+>", "", card["value"]) == "Pick two different players to compare."
 
 
 def _tab_blocks(demo, label):
@@ -1603,7 +1634,7 @@ def test_metagame_is_its_lede_the_year_and_one_card_and_archetypes_opens_on_a_pi
 
     demo = _landscape_demo(tmp_path, snapshot_dir)
     tabs = [b.label for b in demo.blocks.values() if isinstance(b, gr.Tab)]
-    assert tabs == ["Community", "Pilots", "Player leaderboard", "Metagame", "Archetypes",
+    assert tabs == ["Community", "Players", "Player leaderboard", "Metagame", "Archetypes",
                     "Cards", "FAQ"]
 
     field = _tab_blocks(demo, "Metagame")
@@ -2419,10 +2450,10 @@ def test_the_leaderboard_faq_reads_the_table_the_tab_draws():
         assert f'"{column}"' in scored, column
     assert "written to two decimals" in scored
     # The two surfaces count top 8s over different events, and the entry says so.
-    assert "A pilot's own page counts every event" in scored
+    assert "A player's own page counts every event" in scored
 
     assert '"Could be"' in settled and "Rank CI" not in settled
-    assert "with a tick at the pilot's own rank" in settled
+    assert "with a tick at the player's own rank" in settled
     assert f"lists the top {_LEADERBOARD_ROWS}" in settled
     assert '"Find players"' in settled
     assert f"of the {_words(MIN_CAREER_MAJORS)} it takes" in settled
@@ -2476,7 +2507,7 @@ def test_the_bracket_only_rule_is_defined_once_and_pointed_at():
     for surface in ("Metagame tab", "archetype timeline", "player leaderboard"):
         assert surface in finish, surface
     # A pilot's page states no average since #412, so it is no longer one of them.
-    assert "average on a pilot's page" not in finish
+    assert "average on a player's page" not in finish
     # And the two that keep those events are named as keeping them, since "every
     # chart" would be wrong: a pilot's Finishes and the head-to-head plot single
     # placements (the Finishes chart since #411).
@@ -2527,7 +2558,7 @@ def test_the_faq_says_how_a_pilots_boxes_are_counted_and_how_to_read_the_rank_an
     assert _HOW_MEASURED["Finishes"] == "faq-pilot-page"
     question, answer = entries["faq-pilot-page"]
 
-    assert "pilot's page" in question and "Finishes" in question
+    assert "player's page" in question and "Finishes" in question
     # No average is on the page, and the entry explains none.
     assert "none of them is an average" in answer
     assert "on average" not in answer and "{rank_gap}" not in answer
@@ -2547,7 +2578,7 @@ def test_the_faq_says_how_a_pilots_boxes_are_counted_and_how_to_read_the_rank_an
     # the rule's own constants, and how many pilots it ranks.
     assert (f"{_words(MIN_CAREER_MAJORS)} major events, {_words(MIN_RECENT_MAJORS)} of "
             f"them in the last {_words(RACE_RECENCY_MONTHS)} months") in answer
-    assert "{leaderboard_pilots} of the {pilots_offered} pilots" in answer
+    assert "{leaderboard_pilots} of the {pilots_offered} players" in answer
     # What makes an event major, by the leaderboard's own bar.
     assert (f"A major event is one with a field over {MAJOR_FIELD_SIZE} that "
             "published full standings") in answer
@@ -2557,7 +2588,7 @@ def test_the_faq_says_how_a_pilots_boxes_are_counted_and_how_to_read_the_rank_an
     assert "share of the field" in answer and "one real placement" in answer
     assert "A diamond is a major event" in answer and "no finish on record" in answer
     # The leaderboard's own answer points back at this one by what it is now called.
-    assert "see the pilot's page question above" in dict(
+    assert "see the player's page question above" in dict(
         (eid, a) for eid, _, _, a in _FAQ_ENTRIES)["faq-race"]
     order = [eid for eid, *_ in _FAQ_ENTRIES]
     assert order.index("faq-finish") < order.index("faq-pilot-page") < order.index("faq-race")
@@ -2582,7 +2613,7 @@ def test_the_faq_says_what_the_specialisation_card_counts_and_its_title_opens_it
         (cat, q, a) for eid, cat, q, a in _FAQ_ENTRIES if eid == "faq-affinity")
 
     assert _HOW_MEASURED["Specialisation"] == "faq-affinity"
-    assert category == "Pilots" and '"Specialisation"' in question
+    assert category == "Players" and '"Specialisation"' in question
     assert "dot" not in question and "affinity" not in (question + answer).lower()
     # Who gets the card.
     assert "three or more events" in answer
@@ -2596,7 +2627,7 @@ def test_the_faq_says_what_the_specialisation_card_counts_and_its_title_opens_it
     # What each column counts.
     for column in ('"Events"', '"Share"', '"Top 8s"', '"Wins"'):
         assert column in answer, column
-    assert "out of all the pilot's events" in answer and "8th or better" in answer
+    assert "out of all the player's events" in answer and "8th or better" in answer
     # A broad class is the deck's, so one archetype can sit in two. Never "Macro".
     assert "A broad class belongs to the deck, not to the archetype" in answer
     assert "one archetype can sit in two classes" in answer
@@ -2781,8 +2812,8 @@ def test_the_faq_rendered_from_the_figures_reads_as_the_prose_it_replaced():
     assert "58 of the 1,310 names offered are one of these" in identity
     assert "232 of the names offered are currently paired" in identity
 
-    assert ("Most pilots are not ranked: the leaderboard ranks 144 of the 1,310 "
-            "pilots on record.") in answers["faq-pilot-page"]
+    assert ("Most players are not ranked: the leaderboard ranks 144 of the 1,310 "
+            "players on record.") in answers["faq-pilot-page"]
 
     assert "(3,399 of 6,065)" in answers["faq-affinity"]
     assert "tagged on 236 decks and is the engine of 15." in answers["faq-usage"]
@@ -2798,7 +2829,7 @@ def test_the_head_to_head_answer_is_about_the_card_it_explains():
     # Issue #433 widens it to the running count's card.
     assert question == ('On a "Head-to-head", how are "Finishes at shared events" and '
                         '"Running count at shared events" built?')
-    for kept in ("an event both pilots entered, whether or not either has a finish there",
+    for kept in ("an event both players entered, whether or not either has a finish there",
                  "oldest first by the date each event's first deck was registered",
                  "evenly spaced",
                  "one real placement, not an average, so the top-eight-only events",
@@ -2806,14 +2837,14 @@ def test_the_head_to_head_answer_is_about_the_card_it_explains():
                  "3* / 24 is such a placement"):
         assert kept in answer, kept
     for gained in ("three shared events or more",
-                   "the shared events both pilots finished, and is the share of them "
-                   "where the first pilot named finished ahead of the second",
+                   "the shared events both players finished, and is the share of them "
+                   "where the first player named finished ahead of the second",
                    "A level finish counts for neither",
                    '"No finish" row',
                    "half a dot",
                    # The running count (#433): what moves it, where it ends, its
                    # scale and its year marks.
-                   "up one where the first pilot named finished ahead of the second",
+                   "up one where the first player named finished ahead of the second",
                    "down one where the second finished ahead",
                    "not at all where their finishes are level or either has no finish",
                    "ends at the box's two counts less each other",
@@ -3053,7 +3084,7 @@ def test_the_race_is_its_own_tab_after_pilots_drawn_on_open(tmp_path, snapshot_d
 
     demo = _built_demo(tmp_path, snapshot_dir)
     tabs = [b.label for b in demo.blocks.values() if isinstance(b, gr.Tab)]
-    assert tabs == ["Community", "Pilots", "Player leaderboard", "Metagame", "Archetypes",
+    assert tabs == ["Community", "Players", "Player leaderboard", "Metagame", "Archetypes",
                     "Cards", "FAQ"]
 
     # The fixture graph holds three decks at one small event, so nobody is a contender
@@ -3062,7 +3093,7 @@ def test_the_race_is_its_own_tab_after_pilots_drawn_on_open(tmp_path, snapshot_d
     race_tab = _tab_blocks(demo, "Player leaderboard")
     (note,) = [b for b in race_tab
                if isinstance(b, gr.Markdown) and b.value and "major events" in b.value]
-    assert note.value == "No pilot has enough major events to rank here yet."
+    assert note.value == "No player has enough major events to rank here yet."
     # The refusal is all the tab shows there, in a card of its own: the finder and
     # the standings' card are not shown (#417: with nobody ranked there is no board
     # to be found on), and the tab holds no chart, drawn or waiting (#396 took out
@@ -3189,7 +3220,7 @@ def test_each_standings_row_is_the_leaderboards_own_cell_on_the_real_record(tmp_
     pilots = len(pilot_catalogue(conn))
     assert f"The top 100 of {len(cells)} ranked players." in head
     assert f"{len(cells)} players are ranked: five major events or more" in head
-    assert f"{pilots - len(cells):,} other pilots are not ranked yet." in head
+    assert f"{pilots - len(cells):,} other players are not ranked yet." in head
 
     # Nobody past the cut is in the page as it opens, in this tab or any block.
     past = {cell.pilot for cell in cells[100:]}
@@ -3229,7 +3260,7 @@ def test_the_standings_head_states_what_the_table_holds_and_who_is_ranked():
         "where it could sit, so read the leading group as a group, not as a 1-2-3. "
         "12 players are ranked: five major events or more, two of them in the last "
         "twelve months. A major event has a field over 64 and published its "
-        "standings. 28 other pilots are not ranked yet.")
+        "standings. 28 other players are not ranked yet.")
     assert "All 3 ranked players. The tick is a player's rank" in small
     assert "The top" not in small
     # The way to how the score and the range are worked out, at the title's end.
@@ -3330,8 +3361,8 @@ def test_the_pilot_picker_stays_by_name_and_moves_only_a_name_held_in_a_longer_o
     # first longer name that holds theirs, and nobody else moves.
     demo = _demo_with_pilots(tmp_path, snapshot_dir, "Lee P", "Ashlee P", "Lee", "Ashlee B")
 
-    for label in ("Pilot", "Second pilot (required)"):
-        pilots = _picker_choices(demo, "Pilots", label)
+    for label in ("Player", "Second player (required)"):
+        pilots = _picker_choices(demo, "Players", label)
         assert [name for name, _ in pilots] == [
             "Lee", "Ashlee B", "Lee P", "Ashlee P", "Jordan C", "Tom S",
         ]
@@ -3416,7 +3447,7 @@ def real_pickers(live_graph):
          lambda label, tag: archetype_names[tag],
          lambda label, tag: int(re.fullmatch(r".* \((\d+) events\)", label).group(1))),
         ("Cards", "Card", lambda label, canon: label, lambda label, canon: card_decks[canon]),
-        ("Pilots", "Pilot", lambda label, key: label, lambda label, key: None),
+        ("Players", "Player", lambda label, key: label, lambda label, key: None),
     ):
         pickers[label] = [_Entry(choice, value, name_of(choice, value), count_of(choice, value))
                           for choice, value in _picker_choices(demo, tab, label)]
@@ -3424,14 +3455,14 @@ def real_pickers(live_graph):
     for tab, first, second in (
         ("Archetypes", "Archetype", "Second archetype (optional)"),
         ("Cards", "Card", "Second card (optional)"),
-        ("Pilots", "Pilot", "Second pilot (required)"),
+        ("Players", "Player", "Second player (required)"),
     ):
         assert _picker_choices(demo, tab, second) == _picker_choices(demo, tab, first)
     return pickers
 
 
 # The first picker of each list, by its label: the second on a tab offers the same list.
-_REAL_PICKERS = ["Archetype", "Card", "Pilot"]
+_REAL_PICKERS = ["Archetype", "Card", "Player"]
 
 
 def _listed_before_the_names_were_moved(entries):

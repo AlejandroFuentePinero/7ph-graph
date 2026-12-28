@@ -323,8 +323,8 @@ def _filled_with_the_border_colour(page) -> list[str]:
     [
         ("Cards", None, [("Card", CARD)]),
         ("Cards", "Co-occurrence", [("Card", CARD)]),
-        ("Pilots", None, [("Pilot", PILOT)]),
-        ("Pilots", "Head-to-head", [("Pilot", PILOT), ("Second pilot (required)", PILOT_B)]),
+        ("Players", None, [("Player", PILOT)]),
+        ("Players", "Head-to-head", [("Player", PILOT), ("Second player (required)", PILOT_B)]),
     ],
     ids=["card overview", "card co-occurrence", "pilot overview", "pilot head-to-head"],
 )
@@ -953,7 +953,7 @@ SUITE_WALK = [
     ("Archetypes", [], 0),
     ("Cards", [("Card", CARD)], 1),
     ("Cards", [("View", "Co-occurrence"), ("Card", CARD)], 1),
-    ("Pilots", [("Pilot", PILOT)], 0),
+    ("Players", [("Player", PILOT)], 0),
     ("Player leaderboard", [], 0),
     ("FAQ", [], 0),
 ]
@@ -987,9 +987,9 @@ RECORD_WALK = [
     ("Cards", [("Card", shots.CARD)], 1),
     ("Cards", [("View", "Co-occurrence"), ("Card", shots.CARD),
                ("Second card (optional)", shots.CARD_B)], 1),
-    ("Pilots", [("Pilot", shots.PILOT)], 0),
-    ("Pilots", [("View", "Head-to-head"), ("Pilot", shots.PILOT_RIVAL),
-                ("Second pilot (required)", shots.PILOT_B)], 0),
+    ("Players", [("Player", shots.PILOT)], 0),
+    ("Players", [("View", "Head-to-head"), ("Player", shots.PILOT_RIVAL),
+                ("Second player (required)", shots.PILOT_B)], 0),
     ("Player leaderboard", [], 0),
     ("FAQ", [], 0),
 ]
@@ -1262,7 +1262,7 @@ def test_every_page_but_the_faq_takes_the_window_less_a_32px_gutter(
         for name in ("Player leaderboard", "Metagame"):
             shots.tab(page, name)
             found[name] = _open_tab_across(page), _sideways_scroll(page)
-        for name, label, subject in (("Pilots", "Pilot", PILOT), ("Cards", "Card", CARD)):
+        for name, label, subject in (("Players", "Player", PILOT), ("Cards", "Card", CARD)):
             shots.tab(page, name)
             shots.pick(page, label, subject)
             _results_on_show(page).first.wait_for(timeout=20_000)
@@ -1408,7 +1408,7 @@ def test_the_first_result_on_meta_starts_high_on_a_desktop(page):
     assert top <= 240
 
 
-@pytest.mark.parametrize("tab", ["Pilots", "Player leaderboard"])
+@pytest.mark.parametrize("tab", ["Players", "Player leaderboard"])
 def test_the_privacy_line_is_one_line_whose_link_opens_the_note_in_full(page, tab):
     # Issue #327: the note in full stood above the picker on the two tabs that name
     # people, 384px of a phone's 844. It is one line there now, and the note is the
@@ -1595,10 +1595,10 @@ def test_a_phone_shows_the_pilots_tabs_whole_and_cuts_the_next_at_the_edge(
     tabs = strip["tabs"]
     assert strip["scrolled"] == 0
     assert [tab["name"] for tab in tabs] == [
-        "Community", "Pilots", "Player leaderboard", "Metagame", "Archetypes", "Cards",
+        "Community", "Players", "Player leaderboard", "Metagame", "Archetypes", "Cards",
         "FAQ"]
     assert [tab["name"] for tab in tabs if tab["whole"]] == [
-        "Community", "Pilots", "Player leaderboard"]
+        "Community", "Players", "Player leaderboard"]
     # The strip scrolls sideways (#172), and what says so is a tab cut at its edge:
     # its label starts inside the strip and ends outside, with enough of it on screen
     # to read as one. Read as a visit finds the strip, since opening a tab off its
@@ -1637,10 +1637,10 @@ def test_picking_a_card_draws_it_with_no_button_press(page):
 def test_picking_a_pilot_draws_it_with_no_button_press(page):
     # Issue #328, the other tab that waited on a Draw. One pilot is one subject, so
     # the overview has no button either.
-    shots.tab(page, "Pilots")
+    shots.tab(page, "Players")
     assert _draw_buttons(page) == 0
 
-    shots.pick(page, "Pilot", PILOT)
+    shots.pick(page, "Player", PILOT)
 
     _results_on_show(page).first.wait_for(timeout=20_000)
     assert page.locator(".page-name").locator("visible=true").inner_text() == PILOT
@@ -1683,9 +1683,9 @@ def test_the_small_options_are_chips_and_a_chip_redraws(page):
     assert _chips(page) == {}
     assert _dropdown_labels(page) == ["Archetype", "Second archetype (optional)"]
 
-    shots.tab(page, "Pilots")
-    assert _chips(page) == {"View": ["Pilot overview", "Head-to-head"]}
-    assert _dropdown_labels(page) == ["Pilot"]
+    shots.tab(page, "Players")
+    assert _chips(page) == {"View": ["Player overview", "Head-to-head"]}
+    assert _dropdown_labels(page) == ["Player"]
 
     shots.tab(page, "Cards")
     assert _chips(page) == {
@@ -1720,17 +1720,17 @@ def test_the_head_to_head_keeps_one_draw_that_waits_for_both_pilots(page):
     # Issue #328: a rivalry needs two pilots, so the first pick cannot draw it and
     # this is the one view that keeps a Draw. It used to take a press with a pilot
     # missing, and answered with nothing; now it takes none until both are chosen.
-    shots.tab(page, "Pilots")
+    shots.tab(page, "Players")
     shots.chip(page, "View", "Head-to-head")
     button = page.get_by_role("button", name="Draw", exact=True).locator("visible=true")
     assert button.count() == 1 and button.is_disabled()
 
-    shots.pick(page, "Pilot", PILOT)
+    shots.pick(page, "Player", PILOT)
     shots.wait(page, 1500)
     assert button.is_disabled()
     assert _results_on_show(page).count() == 0
 
-    shots.pick(page, "Second pilot (required)", PILOT_B)
+    shots.pick(page, "Second player (required)", PILOT_B)
     shots.wait(page, 500)
     assert button.is_enabled()
     button.click()
@@ -1763,8 +1763,8 @@ SEARCHES = [
     ("Archetypes", None, "Second archetype (optional)", "archetypes with 2+ events"),
     ("Cards", None, "Card", "cards"),
     ("Cards", "Co-occurrence", "Second card (optional)", "cards"),
-    ("Pilots", None, "Pilot", "pilots"),
-    ("Pilots", "Head-to-head", "Second pilot (required)", "pilots"),
+    ("Players", None, "Player", "players"),
+    ("Players", "Head-to-head", "Second player (required)", "players"),
 ]
 
 
@@ -1837,7 +1837,7 @@ def test_cards_opens_on_examples_that_draw_in_one_click_and_pilots_offers_none(p
     _example_chips(page).first.wait_for()
     assert _example_chips(page).all_inner_texts() == names
 
-    shots.tab(page, "Pilots")
+    shots.tab(page, "Players")
     assert _example_chips(page).count() == 0
     assert page.locator(".examples").locator("visible=true").count() == 0
 
@@ -1941,7 +1941,7 @@ def _label_lines(controls: list[dict]) -> set[float]:
 PANELS = [
     ("Archetypes", None),
     ("Cards", None), ("Cards", "Co-occurrence"),
-    ("Pilots", None), ("Pilots", "Head-to-head"),
+    ("Players", None), ("Players", "Head-to-head"),
 ]
 
 
@@ -2002,7 +2002,7 @@ def test_a_head_to_head_searches_its_two_pilots_in_fields_of_one_size(page):
     # The maintainer's look at #328: the first pilot's search was 448px and the
     # second's 266px. The two pilots of a rivalry are peers, and between them they
     # still take the room the row has left.
-    shots.tab(page, "Pilots")
+    shots.tab(page, "Players")
     shots.chip(page, "View", "Head-to-head")
 
     first, second = (c["width"] for c in _controls(page) if c["search"])
@@ -2069,8 +2069,8 @@ def test_a_pick_brings_its_result_into_view(page):
     shots.pick(page, "Card", CARD)
     assert _in_view(page, _settled_top(page, subject))
 
-    shots.tab(page, "Pilots")
-    shots.pick(page, "Pilot", PILOT)
+    shots.tab(page, "Players")
+    shots.pick(page, "Player", PILOT)
     assert _in_view(page, _settled_top(page, subject))
 
 
@@ -2086,10 +2086,10 @@ def test_a_pick_brings_its_result_into_view_on_the_real_record(chromium, record)
         archetype = _settled_top(page, page.locator(
             ".view-body", has=page.locator(".page-head")).locator("visible=true").first)
 
-        shots.tab(page, "Pilots")
+        shots.tab(page, "Players")
         shots.chip(page, "View", "Head-to-head")
-        shots.pick(page, "Pilot", shots.PILOT_RIVAL)
-        shots.pick(page, "Second pilot (required)", shots.PILOT_B)
+        shots.pick(page, "Player", shots.PILOT_RIVAL)
+        shots.pick(page, "Second player (required)", shots.PILOT_B)
         page.get_by_role("button", name="Draw", exact=True).locator("visible=true").click()
         rivalry = _settled_top(page, page.locator(
             ".view-body", has=page.locator(".subject-line")).locator("visible=true").first)
@@ -2131,13 +2131,13 @@ def test_a_pick_says_it_is_drawing_while_its_query_runs(page):
     # is a line of its own where they will land. Held open with a second of latency
     # on the page's requests, as the acceptance script's mid-query shot is: a local
     # query answers faster than the line can be seen.
-    shots.tab(page, "Pilots")
+    shots.tab(page, "Players")
     line = page.locator(".t-state", has_text="Drawing…").locator("visible=true")
     assert line.count() == 0
 
     shots.throttle(page, 1000)
     try:
-        shots.pick(page, "Pilot", PILOT)
+        shots.pick(page, "Player", PILOT)
         line.wait_for(timeout=10_000)
         assert _results_on_show(page).count() == 0
     finally:
@@ -2167,7 +2167,7 @@ def _over(colour: str, ground: str) -> str:
     )
 
 
-@pytest.mark.parametrize("tab", ["Archetypes", "Cards", "Pilots"])
+@pytest.mark.parametrize("tab", ["Archetypes", "Cards", "Players"])
 def test_what_sits_on_the_control_panel_is_legible_there(page, tab):
     # Issue #328: a control used to carry a surface of its own, and its label and
     # its clear button were read against that. In the row they sit on the panel,
@@ -2290,8 +2290,8 @@ def test_a_drawn_pilot_page_runs_head_then_finishes_and_no_graph(page):
     asked = []
     page.on("request", lambda request: "/queue/join" in request.url
             and asked.append(request.post_data_json["data"]))
-    shots.tab(page, "Pilots")
-    shots.pick(page, "Pilot", PILOT)
+    shots.tab(page, "Players")
+    shots.pick(page, "Player", PILOT)
     _results_on_show(page).first.wait_for(timeout=20_000)
     shots.wait(page, 1000)
 
@@ -2360,8 +2360,8 @@ def test_a_pilots_page_is_in_that_order_at_every_size_of_record_on_the_real_reco
     errors = []
     page.on("pageerror", lambda error: errors.append(error))
     try:
-        shots.tab(page, "Pilots")
-        shots.pick(page, "Pilot", pilot)
+        shots.tab(page, "Players")
+        shots.pick(page, "Player", pilot)
         _card_titled(page, "Specialisation" if carded else "Finishes").wait_for(timeout=30_000)
         shots.wait(page, 300)
         read = page.evaluate(_PAGE_FROM_THE_TOP)
@@ -2432,7 +2432,7 @@ def test_a_rank_is_drawn_on_the_leaderboards_track_with_its_range_as_a_bar(chrom
     # of the track: the bar starts 28 places in and covers 123, and the tick is at
     # the middle of the 94th place, 93.5 places in.
     head = parts.page_head(
-        "A pilot", "Pilot, on record from 2022 to 2026.",
+        "A player", "Player, on record from 2022 to 2026.",
         _pilot_tiles([_finish(i, i + 1, 30) for i in range(3)], 170),
         _leaderboard_box(_standing(94, 29, 151, majors=19), 169, (19, 4)))
     said = "Could sit anywhere from 29th to 151st, read off 19 major events"
@@ -2465,7 +2465,7 @@ _PIPS = """() => ({
 def test_a_pilot_who_is_not_ranked_is_drawn_a_pip_for_each_major_event_of_the_five(chromium):
     # Three of the five held: three pips filled in the text ink, two ringed in the
     # muted ink and empty.
-    head = parts.page_head("A pilot", "Pilot, on record in 2026.",
+    head = parts.page_head("A player", "Player, on record in 2026.",
                            lead=_leaderboard_box(None, 169, (3, 1)))
     with _head_of(chromium, head) as page:
         read = page.evaluate(_PIPS)
@@ -3345,10 +3345,10 @@ def test_no_table_runs_past_its_card_on_any_tab_of_the_real_record(chromium, rec
     # own (#417): the test after this one is theirs.
     page = _loaded(chromium, record, width)
     try:
-        shots.tab(page, "Pilots")
-        shots.pick(page, "Pilot", shots.PILOT)
+        shots.tab(page, "Players")
+        shots.pick(page, "Player", shots.PILOT)
         _card_titled(page, "Specialisation").wait_for(timeout=30_000)
-        _assert_tables_fit_and_are_plain(page, "Pilots")
+        _assert_tables_fit_and_are_plain(page, "Players")
 
         shots.tab(page, "Cards")
         shots.pick(page, "Card", shots.CARD_B)
@@ -3541,7 +3541,7 @@ def test_a_player_found_is_a_row_over_the_board_and_lit_where_listed_on_the_real
         opened = page.evaluate(_BOARD)
         standing = opened["rows"]
         assert opened["found"] is None and opened["lit"] == []
-        assert _placeholders(page)[finder] == f"Search {len(labels):,} pilots"
+        assert _placeholders(page)[finder] == f"Search {len(labels):,} players"
 
         def find(name: str, rows: int) -> dict:
             shots.pick(page, finder, name)
@@ -3681,8 +3681,8 @@ def test_a_caption_on_the_pilot_and_card_pages_is_text_with_at_most_one_figure(p
     # be clicked. It is ordinary text in the text colour, with at most one figure
     # set apart, on every card of both tabs.
     read = []
-    shots.tab(page, "Pilots")
-    shots.pick(page, "Pilot", PILOT)
+    shots.tab(page, "Players")
+    shots.pick(page, "Player", PILOT)
     _card_titled(page, "Finishes").wait_for(timeout=20_000)
     read.append(page.evaluate(_CAPTIONS))
     shots.tab(page, "Cards")
@@ -3724,10 +3724,10 @@ def test_the_head_stands_clear_of_the_first_card(chromium, explorer, width):
     page = _loaded(chromium, explorer, width)
     try:
         gaps = {}
-        shots.tab(page, "Pilots")
-        shots.pick(page, "Pilot", PILOT)
+        shots.tab(page, "Players")
+        shots.pick(page, "Player", PILOT)
         _card_titled(page, "Finishes").wait_for(timeout=20_000)
-        gaps["Pilots"] = page.evaluate(_HEAD_GAP)
+        gaps["Players"] = page.evaluate(_HEAD_GAP)
         shots.tab(page, "Cards")
         shots.pick(page, "Card", CARD)
         _card_titled(page, "Adoption over time").wait_for(timeout=20_000)
@@ -3873,9 +3873,9 @@ def _assert_each_chart_opens_its_entry(page, walk, entries: dict) -> None:
         # card, a table beside a box (#432), and its Played with card (#436). And an
         # archetype's share over time (#445) and running count (#442), both drawn by
         # the page rather than the library.
-        finishes = name == "Pilots" and [label for label, _ in picks] == ["Pilot"]
+        finishes = name == "Players" and [label for label, _ in picks] == ["Player"]
         carded = finishes and "Specialisation" in entries
-        shared = name == "Pilots" and ("View", "Head-to-head") in picks
+        shared = name == "Players" and ("View", "Head-to-head") in picks
         counted = shared and "Running count at shared events" in entries
         usage = name == "Cards" and [label for label, _ in picks] == ["Card"]
         played = name == "Cards" and ("View", "Co-occurrence") in picks
@@ -3956,10 +3956,10 @@ def test_a_pilot_named_in_a_head_to_head_opens_their_own_page(page):
     # pilots over their boxes, and neither's own page is the one on show. The name is
     # the way to it, and the click turns the view back to the overview, which a pick
     # alone would not draw on the view it was made from.
-    shots.tab(page, "Pilots")
+    shots.tab(page, "Players")
     shots.chip(page, "View", "Head-to-head")
-    shots.pick(page, "Pilot", PILOT)
-    shots.pick(page, "Second pilot (required)", PILOT_B)
+    shots.pick(page, "Player", PILOT)
+    shots.pick(page, "Second player (required)", PILOT_B)
     shots.draw(page, settle=1000)
     address = _marked(page)
 
@@ -3968,9 +3968,9 @@ def test_a_pilot_named_in_a_head_to_head_opens_their_own_page(page):
     assert pilot == PILOT_B
     name.click()
 
-    _assert_opened(page, "Pilots", pilot, address)
+    _assert_opened(page, "Players", pilot, address)
     _card_titled(page, "Finishes").wait_for(timeout=20_000)
-    assert shots.field(page, "Pilot").input_value() == pilot
+    assert shots.field(page, "Player").input_value() == pilot
 
 
 def test_a_name_is_reached_by_keyboard_with_a_ring_and_opens_on_enter(page):
@@ -4093,7 +4093,7 @@ def test_a_pilot_in_the_standings_opens_their_page_on_the_real_record(
     try:
         # Left on the head-to-head, where a pick alone draws nothing: a pilot's page
         # is the overview, so the click has to turn the view back as well.
-        shots.tab(page, "Pilots")
+        shots.tab(page, "Players")
         shots.chip(page, "View", "Head-to-head")
         shots.tab(page, "Player leaderboard")
         address = _marked(page)
@@ -4106,9 +4106,9 @@ def test_a_pilot_in_the_standings_opens_their_page_on_the_real_record(
 
         (name.tap if width == "phone" else name.click)()
 
-        _assert_opened(page, "Pilots", pilot, address)
+        _assert_opened(page, "Players", pilot, address)
         _card_titled(page, "Finishes").wait_for(timeout=30_000)
-        assert shots.field(page, "Pilot").input_value() == pilot
+        assert shots.field(page, "Player").input_value() == pilot
         # A page opened from far down another one starts at its top.
         assert page.evaluate("() => window.scrollY") < page.viewport_size["height"] / 2
 
@@ -4119,7 +4119,7 @@ def test_a_pilot_in_the_standings_opens_their_page_on_the_real_record(
         name.scroll_into_view_if_needed()
         assert page.evaluate("() => window.scrollY") > page.viewport_size["height"] / 2
         (name.tap if width == "phone" else name.click)()
-        _assert_opened(page, "Pilots", pilot, address)
+        _assert_opened(page, "Players", pilot, address)
         assert page.evaluate("() => window.scrollY") == 0
     finally:
         page.close()
@@ -4308,8 +4308,8 @@ def test_the_steps_walk_the_longest_real_record_from_newest_to_oldest_and_back(
     other, fewer = _pilot_with(33)
     page = _loaded(chromium, record, width)
     try:
-        shots.tab(page, "Pilots")
-        shots.pick(page, "Pilot", pilot)
+        shots.tab(page, "Players")
+        shots.pick(page, "Player", pilot)
         card = _card_titled(page, "Finishes")
         card.wait_for(timeout=30_000)
         press = (lambda target: target.tap()) if width == "phone" else (
@@ -4352,7 +4352,7 @@ def test_the_steps_walk_the_longest_real_record_from_newest_to_oldest_and_back(
         # to hold, so the two cards differ in nothing but what the reader selected.
         press(card.locator(".fin-dot").nth(clear))
         _assert_selected(card, clear, events)
-        shots.pick(page, "Pilot", other)
+        shots.pick(page, "Player", other)
         page.wait_for_function(
             "count => [...document.querySelectorAll('.fin-dot')]"
             ".filter(dot => dot.getBoundingClientRect().height > 0).length === count",
@@ -4377,8 +4377,8 @@ def test_a_finishes_archetype_and_its_decklist_each_open_on_the_real_record(
         shots.tab(page, "Archetypes")
         shots.pick(page, "Archetype", shots.ARCHETYPE)
         shots.pick(page, "Second archetype (optional)", shots.ARCHETYPE_B)
-        shots.tab(page, "Pilots")
-        shots.pick(page, "Pilot", _pilot_with(33)[0])
+        shots.tab(page, "Players")
+        shots.pick(page, "Player", _pilot_with(33)[0])
         card = _card_titled(page, "Finishes")
         card.wait_for(timeout=30_000)
         address = _marked(page)
@@ -4716,10 +4716,10 @@ def test_the_steps_walk_the_longest_head_to_head_on_the_real_record(chromium, re
     first, second, events = _most_met_pair()
     page = _loaded(chromium, record, width)
     try:
-        shots.tab(page, "Pilots")
+        shots.tab(page, "Players")
         shots.chip(page, "View", "Head-to-head")
-        shots.pick(page, "Pilot", first)
-        shots.pick(page, "Second pilot (required)", second)
+        shots.pick(page, "Player", first)
+        shots.pick(page, "Second player (required)", second)
         shots.draw(page, settle=1000)
         card = _card_titled(page, "Finishes at shared events")
         card.wait_for(timeout=30_000)
@@ -4777,10 +4777,10 @@ def test_a_pair_is_its_head_its_finishes_then_its_running_count_held_apart(
     first, second, _ = _most_met_pair()
     page = _loaded(chromium, record, width)
     try:
-        shots.tab(page, "Pilots")
+        shots.tab(page, "Players")
         shots.chip(page, "View", "Head-to-head")
-        shots.pick(page, "Pilot", first)
-        shots.pick(page, "Second pilot (required)", second)
+        shots.pick(page, "Player", first)
+        shots.pick(page, "Second player (required)", second)
         shots.draw(page, settle=1000)
         _card_titled(page, "Running count at shared events").wait_for(timeout=30_000)
         drawn = page.evaluate(_PAIR_STACK)
@@ -4884,7 +4884,7 @@ def _assert_the_page_shows_the_file(read: dict, held: dict) -> None:
         for row in held["pilots_by_year"]
     ]
     assert read["note"] == (
-        f"{this_year['played_before']:,} of {latest}'s {this_year['pilots']:,} pilots had "
+        f"{this_year['played_before']:,} of {latest}'s {this_year['pilots']:,} players had "
         f"played before. {held['played_every_year']:,} have played every year since "
         f"{held['years'][0]}.")
 
@@ -5105,17 +5105,17 @@ def test_a_dot_a_month_and_a_part_of_a_bar_each_say_their_value_under_the_pointe
         gone = page.evaluate(_TIP)
 
     event = held["events"][at]
-    assert dot == [f"{event['players']:,} players",
+    assert dot == [f"{event['players']:,} entrants",
                    f"{event['name']} · {event['date'][:4]}"]
     last_month, events = held["events_by_month"][-1]
     assert last_month == held["through"][:7]
     assert month == [
-        f"{held['totals']['pilots']:,} pilots on record",
+        f"{held['totals']['pilots']:,} players on record",
         f"{events} {'event' if events == 1 else 'events'} in "
         f"{_MONTH_NAMES[int(last_month[5:]) - 1]} {last_month[:4]}"]
     row = held["pilots_by_year"][0]
     first_played, pilots = next(iter(row["first_played"].items()))
-    assert part[0] == f"{pilots:,} pilots"
+    assert part[0] == f"{pilots:,} players"
     assert part[1].startswith(f"first played in {first_played} · ")
     assert part[1].endswith(f"% of {row['year']}")
     assert gone is None
@@ -5142,7 +5142,7 @@ def test_a_part_of_a_bar_says_its_value_on_keyboard_focus(landing):
 
     assert in_view
 
-    assert focused[0] == f"{part.inner_text()} pilots"
+    assert focused[0] == f"{part.inner_text()} players"
     assert focused[1].startswith("first played in ")
     assert blurred is None
 
@@ -5159,7 +5159,7 @@ def test_on_a_phone_a_tapped_dot_keeps_its_value_up_until_the_next_tap(chromium,
         page.touchscreen.tap(title["x"] + 5, title["y"] + 5)
         after = page.evaluate(_TIP)
 
-    assert tapped is not None and tapped[0].endswith(" players")
+    assert tapped is not None and tapped[0].endswith(" entrants")
     assert after is None
 
 
@@ -5219,20 +5219,20 @@ def test_a_name_picked_in_the_community_search_opens_that_pilots_page(
         address = _marked(page)
         _search_community_for(page, PILOT, how)
 
-        _assert_opened(page, "Pilots", PILOT, address)
-        assert shots.field(page, "Pilot").input_value() == PILOT
+        _assert_opened(page, "Players", PILOT, address)
+        assert shots.field(page, "Player").input_value() == PILOT
         assert page.evaluate("scrollY") == 0
 
         shots.tab(page, "Community")
         search = page.locator(_SEARCH)
         assert search.input_value() == ""
         assert search.get_attribute("placeholder").startswith("Search ")
-        shots.tab(page, "Pilots")
+        shots.tab(page, "Players")
         assert page.evaluate(_PAGE_NAME) == PILOT and _results_on_show(page).count()
 
         shots.tab(page, "Community")
         _search_community_for(page, PILOT, how)
-        page.wait_for_function("() => (" + _OPEN_NOW + ")() === 'Pilots'")
+        page.wait_for_function("() => (" + _OPEN_NOW + ")() === 'Players'")
         shots.wait(page, 1500)
         assert page.evaluate(_PAGE_NAME) == PILOT and _results_on_show(page).count()
         _assert_same_document(page, address)
@@ -5248,32 +5248,32 @@ def test_a_name_with_no_match_says_so_and_opens_nothing(landing):
 
     landing.keyboard.type("zzq")
     landing.wait_for_function("(" + _LISTED + ")()?.options === 0")
-    assert landing.evaluate(_LISTED)["said"] == "No pilot on record by that name."
+    assert landing.evaluate(_LISTED)["said"] == "No player on record by that name."
     landing.keyboard.press("Enter")
     shots.wait(landing, 800)
 
     assert landing.evaluate(_OPEN_NOW) == "Community"
-    shots.tab(landing, "Pilots")
-    assert shots.field(landing, "Pilot").input_value() == ""
+    shots.tab(landing, "Players")
+    assert shots.field(landing, "Player").input_value() == ""
     assert _results_on_show(landing).count() == 0
 
 
 def test_a_pick_from_community_opens_the_overview_after_a_head_to_head(page):
     # AC (#463): after head-to-head was left open on Pilots, a pick from Community
     # opens the overview, of the pilot the head-to-head already held included.
-    shots.tab(page, "Pilots")
+    shots.tab(page, "Players")
     shots.chip(page, "View", "Head-to-head")
-    shots.pick(page, "Pilot", PILOT)
-    shots.pick(page, "Second pilot (required)", PILOT_B)
+    shots.pick(page, "Player", PILOT)
+    shots.pick(page, "Second player (required)", PILOT_B)
     shots.draw(page, settle=500)
     shots.tab(page, "Community")
     address = _marked(page)
 
     _search_community_for(page, PILOT, "click")
 
-    _assert_opened(page, "Pilots", PILOT, address)
+    _assert_opened(page, "Players", PILOT, address)
     assert page.locator("#pilot-overview").locator("visible=true").count()
-    assert page.get_by_role("radio", name="Pilot overview").is_checked()
+    assert page.get_by_role("radio", name="Player overview").is_checked()
 
 
 @pytest.mark.parametrize("events", [1, 2, 30], ids=["one event", "two", "thirty or more"])
@@ -5283,9 +5283,9 @@ def test_a_pilots_page_is_the_same_opened_from_community_as_picked_on_pilots(
     # AC (#463): the pilot's page is the same as when picked on the Pilots tab, for
     # a pilot with one event (facts and no chart), with two, and with 30 or more.
     pilot, _ = _pilot_with(events)
-    page = _loaded(chromium, record, on="Pilots")
+    page = _loaded(chromium, record, on="Players")
     try:
-        shots.pick(page, "Pilot", pilot)
+        shots.pick(page, "Player", pilot)
         _results_on_show(page).first.wait_for(timeout=30_000)
         shots.wait(page, 1500)
         picked = _pilot_page_text(page)
@@ -5795,8 +5795,8 @@ def test_on_the_real_record_the_card_dims_the_chart_over_it_and_a_name_opens_its
     errors = []
     page.on("pageerror", lambda error: errors.append(error))
     try:
-        shots.tab(page, "Pilots")
-        shots.pick(page, "Pilot", pilot)
+        shots.tab(page, "Players")
+        shots.pick(page, "Player", pilot)
         card = _card_titled(page, "Specialisation")
         card.wait_for(timeout=30_000)
         shots.wait(page, 500)
@@ -6680,8 +6680,8 @@ def test_every_mark_of_a_pilots_page_says_its_value_in_the_box_on_the_real_recor
     page = _loaded(chromium, record, width)
     try:
         page.mouse.move(0, 0)
-        shots.tab(page, "Pilots")
-        shots.pick(page, "Pilot", pilot)
+        shots.tab(page, "Players")
+        shots.pick(page, "Player", pilot)
         shots.drawn(page, settle=1000)
         view = page.locator("#pilot-overview")
         track = view.locator(".lead .lb-track")
@@ -6714,10 +6714,10 @@ def test_every_mark_of_a_head_to_head_says_its_value_in_the_box_on_the_real_reco
     page = _loaded(chromium, record, width)
     try:
         page.mouse.move(0, 0)
-        shots.tab(page, "Pilots")
+        shots.tab(page, "Players")
         shots.chip(page, "View", "Head-to-head")
-        shots.pick(page, "Pilot", first)
-        shots.pick(page, "Second pilot (required)", second)
+        shots.pick(page, "Player", first)
+        shots.pick(page, "Second player (required)", second)
         shots.draw(page, settle=1000)
         view = page.locator("#pilot-head-to-head")
         # Read before a tap on a dot selects that dot's event.
@@ -6847,13 +6847,13 @@ def test_no_mark_of_any_chart_carries_a_title_on_the_real_record(chromium, recor
     found = {}
     try:
         found["Community"] = page.evaluate(_TITLED)
-        shots.tab(page, "Pilots")
-        shots.pick(page, "Pilot", _pilot_with()[0])
+        shots.tab(page, "Players")
+        shots.pick(page, "Player", _pilot_with()[0])
         shots.drawn(page, settle=1000)
-        found["Pilot"] = page.evaluate(_TITLED)
+        found["Player"] = page.evaluate(_TITLED)
         shots.chip(page, "View", "Head-to-head")
-        shots.pick(page, "Pilot", first)
-        shots.pick(page, "Second pilot (required)", second)
+        shots.pick(page, "Player", first)
+        shots.pick(page, "Second player (required)", second)
         shots.draw(page, settle=1000)
         found["Head-to-head"] = page.evaluate(_TITLED)
         shots.tab(page, "Player leaderboard")
@@ -6886,8 +6886,8 @@ def test_a_tapped_mark_keeps_its_box_until_a_tap_off_or_a_scroll_and_a_focused_o
     page = _loaded(chromium, record, "phone")
     try:
         page.mouse.move(0, 0)
-        shots.tab(page, "Pilots")
-        shots.pick(page, "Pilot", pilot)
+        shots.tab(page, "Players")
+        shots.pick(page, "Player", pilot)
         shots.drawn(page, settle=1000)
         dot = page.locator("#pilot-overview .fin-dot").nth(3)
         label = dot.get_attribute("aria-label")
@@ -6910,8 +6910,8 @@ def test_a_tapped_mark_keeps_its_box_until_a_tap_off_or_a_scroll_and_a_focused_o
 
     page = _loaded(chromium, record)
     try:
-        shots.tab(page, "Pilots")
-        shots.pick(page, "Pilot", pilot)
+        shots.tab(page, "Players")
+        shots.pick(page, "Player", pilot)
         shots.drawn(page, settle=1000)
         dots = page.locator("#pilot-overview .fin-dot")
         dots.nth(2).focus()
@@ -6921,3 +6921,105 @@ def test_a_tapped_mark_keeps_its_box_until_a_tap_off_or_a_scroll_and_a_focused_o
     finally:
         page.close()
     _assert_says(focused, label)
+
+
+# Everything the page is telling a reader at this moment: the text on screen, and
+# what any element says aloud, under the pointer or in an empty field. Not what a
+# field holds, which is a name the source gave.
+_TOLD = """() => {
+  const told = [document.body.innerText];
+  for (const el of document.querySelectorAll('body *'))
+    for (const name of ['aria-label', 'title', 'alt', 'placeholder', 'data-tip', 'data-tip-more'])
+      if (el.hasAttribute(name)) told.push(el.getAttribute(name));
+  return told.join('\\n');
+}"""
+
+
+def _told_on_every_screen(page, player: str, first: str, second: str, card: str,
+                          archetype: str | None = None) -> dict[str, str]:
+    """What the page tells a reader on each of its screens, by a name for the screen:
+    every tab, and Players with nobody picked, one player, two players and the same
+    player twice. ``page`` is a visit as it opens, on Community."""
+    told = {}
+
+    def read(screen: str) -> None:
+        told[screen] = page.evaluate(_TOLD)
+
+    read("Community")
+    shots.tab(page, "Players")
+    read("Players, nobody picked")
+    shots.pick(page, "Player", player)
+    shots.drawn(page, settle=1000)
+    read("Players, one player")
+    shots.chip(page, "View", "Head-to-head")
+    read("Head-to-head, one player")
+    shots.pick(page, "Player", first)
+    shots.pick(page, "Second player (required)", second)
+    shots.draw(page, settle=1000)
+    read("Head-to-head, two players")
+    shots.pick(page, "Second player (required)", first)
+    shots.draw(page, settle=1000)
+    read("Head-to-head, the same player twice")
+    for name in ("Player leaderboard", "Metagame", "Archetypes", "Cards", "FAQ"):
+        shots.tab(page, name)
+        if name == "Cards":
+            shots.pick(page, "Card", card)
+            shots.drawn(page, settle=1000)
+        if name == "Archetypes" and archetype:
+            shots.pick(page, "Archetype", archetype)
+            _card_titled(page, "Running count").wait_for(timeout=30_000)
+        read(name)
+    return told
+
+
+def _says_pilot(told: dict[str, str], names: frozenset[str] = frozenset()) -> dict[str, list[str]]:
+    """The lines of each screen that say "pilot", once the ``names`` the source gave
+    are taken out of them."""
+    found = {}
+    for screen, text in told.items():
+        for name in sorted(names, key=len, reverse=True):
+            text = text.replace(name, "")
+        lines = [line.strip() for line in text.splitlines() if "pilot" in line.lower()]
+        if lines:
+            found[screen] = lines
+    return found
+
+
+def test_no_screen_says_pilot(landing):
+    # Issue #464: "player" is the word the community uses for itself, and the only
+    # word for a person on any screen: text, accessible names, hover text and
+    # placeholders, with nobody picked, one player and two. Read off the running
+    # page, since the Community charts and the searches are written by script.
+    told = _told_on_every_screen(landing, PILOT, PILOT, PILOT_B, CARD)
+
+    assert "Pick two different players to compare." in told[
+        "Head-to-head, the same player twice"]
+    assert "Search 2 players" in told["Players, nobody picked"]
+    assert "players on record" in told["Community"].lower()
+    assert _says_pilot(told) == {}
+
+
+def test_no_screen_says_pilot_on_the_real_record(chromium, record):
+    # The same walk over the real record, which draws what the suite's snapshot
+    # cannot: the standings, a charted player, a pair with a running count, and an
+    # archetype's page. A name the source gave keeps its own words (issue #464), so
+    # every name on record that holds the word is taken out before the read.
+    conn = open_for_reading(artifact_path())
+    names = frozenset(
+        name for query in (
+            "MATCH (e:Event) RETURN e.event", "MATCH (c:Card) RETURN c.name",
+            "MATCH (a:Archetype) RETURN a.name", "MATCH (d:Deck) RETURN d.deckName",
+            "MATCH (d:Deck) RETURN d.name",
+            "MATCH (p:Pilot) RETURN p.displayName",
+        ) for (name,) in rows(conn.execute(query))
+        if name and "pilot" in name.lower())
+    page = _loaded(chromium, record, on=None)
+    try:
+        page.locator("circle.cm-event").first.wait_for()
+        told = _told_on_every_screen(
+            page, shots.PILOT, shots.PILOT_RIVAL, shots.PILOT_B, shots.CARD, shots.ARCHETYPE)
+    finally:
+        page.close()
+
+    assert "other players are not ranked yet" in told["Player leaderboard"]
+    assert _says_pilot(told, names) == {}

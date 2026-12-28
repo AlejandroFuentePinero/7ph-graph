@@ -30,7 +30,7 @@ from graph7ph import numfmt, palette, parts, theme
 
 TITLE = "Australian 7 Point Highlander"
 # What the search under the title finds, in the words of the Pilots doorway.
-FINDS = "Find a pilot's events, decks and finishes."
+FINDS = "Find a player's events, decks and finishes."
 SOURCE = "Built from results the community reports on Moxfield."
 
 # A doorway to each content tab: the tab's own label, which is what a click opens
@@ -38,7 +38,7 @@ SOURCE = "Built from results the community reports on Moxfield."
 # above them on the page is repeated. In the tab strip's order, so the pilots' two
 # come first (issue #394).
 DOORS: tuple[tuple[str, str], ...] = (
-    ("Pilots", "One pilot's events, decks and finishes."),
+    ("Players", "One player's events, decks and finishes."),
     ("Player leaderboard", "Standings across the major events."),
     ("Metagame", "What the field plays, and how that has shifted year by year."),
     ("Archetypes", "How much one archetype is played, and how it finishes."),
@@ -48,6 +48,9 @@ DOORS: tuple[tuple[str, str], ...] = (
 
 # The five counts of the figures panel, in its order; the sixth is the largest field.
 _COUNTS = ("pilots", "events", "decks", "cards", "archetypes")
+# What a figure is headed, where that is not its name in the record: the record's
+# pilots are the page's players (issue #464).
+_FIGURE_HEADING = {"pilots": "Players"}
 
 
 def _figures(record: dict) -> str:
@@ -68,7 +71,7 @@ def _figures(record: dict) -> str:
     return (
         "<section class='cm-figures' aria-label='The record in six numbers'>"
         + "".join(
-            figure(name.capitalize(), record["totals"][name],
+            figure(_FIGURE_HEADING.get(name, name.capitalize()), record["totals"][name],
                    f"{record['this_year'][name]:,} in {latest}")
             for name in _COUNTS
         )
@@ -88,12 +91,12 @@ def _events_card(record: dict) -> str:
     first, latest = record["years"][0], record["years"][-1]
     events = record["majors"] + record["other_events"]
     label = (f"{events:,} events from {first} to {latest}, one dot each, "
-             "sized by players")
+             "sized by entrants")
     event = palette.KIND_COLOURS["Event"]
     return _card(
         "Every event on record",
         "One dot per event, placed when its decks were registered and sized by its "
-        "players.",
+        "entrants.",
         f"<div class='cm-plot' data-chart='events' style='--k:{event}' role='img' "
         f"aria-label='{label}'></div>"
         "<div class='cm-key tabular'>"
@@ -111,13 +114,13 @@ def _pair_card(record: dict) -> str:
     through = _day_and_month(record["through"])
     pilot, event = palette.KIND_COLOURS["Pilot"], palette.KIND_COLOURS["Event"]
     return _card(
-        "Pilots on record, and events each month",
+        "Players on record, and events each month",
         "Everyone who has registered a deck, counted from their first. Events are "
         "counted in the month their decks were registered.",
         "<div class='cm-pair'>"
-        "<div class='cm-sub t-control-label'>Pilots on record</div>"
+        "<div class='cm-sub t-control-label'>Players on record</div>"
         f"<div class='cm-plot' data-chart='pilots' style='--k:{pilot}' role='img' "
-        "aria-label='Pilots on "
+        "aria-label='Players on "
         f"record, {record['totals']['pilots']:,} by {through} {latest}'></div>"
         "<div class='cm-sub t-control-label'>Events each month</div>"
         f"<div class='cm-plot' data-chart='months' style='--k:{event}' role='img' "
@@ -152,8 +155,8 @@ def _years_card(record: dict) -> str:
         return (
             f"<div class='cm-seg' tabindex='0' role='img' "
             f"style='--k:{hues[first]};color:{ink};flex:{pilots} 0 0' "
-            f"aria-label='{pilots:,} pilots, first played in {first}, {share}' "
-            f"data-tip='{pilots:,} pilots' "
+            f"aria-label='{pilots:,} players, first played in {first}, {share}' "
+            f"data-tip='{pilots:,} players' "
             f"data-tip-more='first played in {first} · {share}'>"
             f"<span>{pilots:,}</span></div>"
         )
@@ -178,13 +181,13 @@ def _years_card(record: dict) -> str:
     )
     this_year = record["this_year"]
     return _card(
-        "Pilots each year, by the year they first played", None,
+        "Players each year, by the year they first played", None,
         f"<div class='cm-key'>{key}</div>"
         "<div class='cm-years tabular'>"
         + "".join(bar(row) for row in record["pilots_by_year"])
         + "</div>"
         f"<p class='cm-note tabular'><b>{this_year['played_before']:,}</b> of {latest}'s "
-        f"{this_year['pilots']:,} pilots had played before. "
+        f"{this_year['pilots']:,} players had played before. "
         f"<b>{record['played_every_year']:,}</b> have played every year since "
         f"{years[0]}.</p>",
     )
@@ -302,7 +305,7 @@ const yearLines = (svg, x, top, base, labelled) => {
   }
 };
 
-// Every event on record: one dot each, along time, sized by its players, and
+// Every event on record: one dot each, along time, sized by its entrants, and
 // moved up or down from the line until it touches no dot already set. The
 // largest are set first, so they keep the line.
 const drawEvents = () => {
@@ -355,9 +358,9 @@ const drawEvents = () => {
       if (away < gap) { gap = away; hit = dot; }
     }
     if (!hit) return hush();
-    // An event says its players, its name and its year, major or not (#340).
+    // An event says its entrants, its name and its year, major or not (#340).
     const year = new Date(hit.day * 864e5).getUTCFullYear();
-    say(box.left + hit.x, box.top + line + hit.y - hit.r, `${fmt(hit.players)} players`,
+    say(box.left + hit.x, box.top + line + hit.y - hit.r, `${fmt(hit.players)} entrants`,
         `${hit.name} · ${year}`,
         () => hit.mark.classList.remove('cm-hot'));
     hit.mark.classList.add('cm-hot');
@@ -444,7 +447,7 @@ const drawPair = () => {
     const month = (when.getUTCFullYear() - first) * 12 + when.getUTCMonth();
     const events = counts.get(month) || 0, bar = bars.get(month), at = x(day);
     // The count is the line's at this point; the month is the bar's below it.
-    say(box.left + at, box.top + y(pilots), `${fmt(pilots)} pilots on record`,
+    say(box.left + at, box.top + y(pilots), `${fmt(pilots)} players on record`,
         `${events} ${events === 1 ? 'event' : 'events'} in `
         + `${MONTHS[when.getUTCMonth()]} ${when.getUTCFullYear()}`,
         () => {

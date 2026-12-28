@@ -63,7 +63,7 @@ def test_the_head_is_the_title_and_one_line_on_what_the_search_finds():
     # between it and the figures. One line under it says what a search finds, and
     # names no pilot.
     assert _text(community.head()) == (
-        "Australian 7 Point Highlander Find a pilot's events, decks and finishes.")
+        "Australian 7 Point Highlander Find a player's events, decks and finishes.")
 
 
 def test_the_page_runs_figures_source_three_charts_then_doorways():
@@ -73,21 +73,37 @@ def test_the_page_runs_figures_source_three_charts_then_doorways():
     markup = community.page(RECORD)
     text = _text(markup)
 
-    assert text.startswith("1,058 Pilots")
+    assert text.startswith("1,058 Players")
     assert "Australian 7 Point Highlander" not in text
     assert markup.startswith("<div class='community' data-record='")
     assert "singleton" not in text and "Spikes" not in text
     assert _in_order(
         text,
-        "Pilots", "Events", "Decks", "Cards", "Archetypes", "Largest field",
+        "Players", "Events", "Decks", "Cards", "Archetypes", "Largest field",
         "Built from results the community reports on Moxfield.",
         "Every event on record",
-        "Pilots on record, and events each month",
-        "Pilots each year, by the year they first played",
+        "Players on record, and events each month",
+        "Players each year, by the year they first played",
         # The doorways, in the strip's order: the pilots' two first (issue #394).
-        "Pilots", "Player leaderboard", "Metagame", "Archetypes", "Cards",
+        "Players", "Player leaderboard", "Metagame", "Archetypes", "Cards",
     )
     assert text.count("Built from results the community reports on Moxfield.") == 1
+
+
+def test_the_page_says_player_for_a_person_on_record_and_entrant_for_a_fields_count():
+    # One word for the people (issue #464): everything the page writes, its
+    # accessible names and hover text included, says "player" and never
+    # "pilot". A field counts everyone who entered, on record or not, which is a
+    # different number, so a field is sized by its entrants and never its players.
+    page = community.page(RECORD)
+    written = _text(page) + " ".join(re.findall(r"(?:aria-label|data-tip[a-z-]*)='([^']*)'", page))
+
+    assert "pilot" not in written.lower()
+    assert "Players on record, 1,058 by 20 Feb 2026" in written
+    assert "3 players, first played in 2024, 6% of 2025" in written
+    assert "One player's events, decks and finishes." in written
+    assert "sized by its entrants." in written and "sized by entrants" in written
+    assert "sized by players" not in written and "its players" not in written
 
 
 def test_a_doorway_promises_only_what_its_tab_holds():
@@ -105,7 +121,7 @@ def test_the_six_figures_each_show_the_count_and_the_newest_years_beneath():
 
     assert _in_order(
         text,
-        "1,058 Pilots 10 in 2026", "6 Events 2 in 2026", "65 Decks 12 in 2026",
+        "1,058 Players 10 in 2026", "6 Events 2 in 2026", "65 Decks 12 in 2026",
         "8 Cards 5 in 2026", "4 Archetypes 1 in 2026", "90 Largest field Major25, 2025",
     )
     assert "*" not in text
@@ -151,7 +167,7 @@ def test_each_year_is_a_bar_split_by_first_played_year_with_its_total_at_the_end
         text,
         "First played 2024", "First played 2025", "First played 2026",
         "2024 4 4", "2025 3 47 50", "2026 to 20 Feb 2 1 7 10",
-        "3 of 2026's 10 pilots had played before. "
+        "3 of 2026's 10 players had played before. "
         "2 have played every year since 2024.",
     )
 
@@ -190,9 +206,9 @@ def test_a_part_of_a_bar_carries_its_pilots_and_its_share_of_the_year_for_the_ho
     # and the other 47 are 94%; 2 of 2026's 10 is 20%.
     page = html.unescape(community.page(RECORD))
 
-    assert "data-tip='3 pilots' data-tip-more='first played in 2024 · 6% of 2025'" in page
-    assert "data-tip='47 pilots' data-tip-more='first played in 2025 · 94% of 2025'" in page
-    assert "data-tip='2 pilots' data-tip-more='first played in 2024 · 20% of 2026'" in page
+    assert "data-tip='3 players' data-tip-more='first played in 2024 · 6% of 2025'" in page
+    assert "data-tip='47 players' data-tip-more='first played in 2025 · 94% of 2025'" in page
+    assert "data-tip='2 players' data-tip-more='first played in 2024 · 20% of 2026'" in page
 
 
 def test_a_share_is_written_as_every_share_in_the_app_is():

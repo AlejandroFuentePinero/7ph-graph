@@ -104,7 +104,7 @@ NULL_PILOT_IDS = frozenset({"", "nan", "none", "null", "n/a"})
 # name is missing rather than looking like one: a bare "unknown" there reads as a
 # data fault instead of as the honest absence it is (issue #197). Not a name the
 # vote could ever produce, so it never joins another pilot on a name match.
-UNNAMED_PILOT = "Unnamed pilot"
+UNNAMED_PILOT = "Unnamed player"
 
 
 def _is_null_pilot(pilot_id: str) -> bool:
