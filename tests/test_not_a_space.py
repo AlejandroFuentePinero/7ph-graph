@@ -69,7 +69,7 @@ def test_a_page_served_from_a_space_asks_no_other_host_for_anything(
             assert elsewhere == []
             # Drawn is not enough: the page still gets an answer from the app. A chip
             # of Pilots' asks for one; the page opens on Community (#346).
-            page.get_by_role("tab", name="Pilots", exact=True).click()
+            page.get_by_role("tab", name="Players", exact=True).click()
             with page.expect_response(lambda response: "/queue/join" in response.url) as asked:
                 # The chip, as a reader takes it: its radio mark is not drawn (#328).
                 page.get_by_text("Head-to-head", exact=True).click()

@@ -289,50 +289,50 @@ def recipes() -> list[Shot]:
         drawn(page)
 
     def pilots_nothing_picked(page):
-        tab(page, "Pilots")
+        tab(page, "Players")
 
     def pilots_running(page):
-        tab(page, "Pilots")
+        tab(page, "Players")
         # Held open with a second of emulated latency, since the shot is of the app
         # mid-query and a local query answers faster than a screenshot can be taken.
         # The latency is the reader's connection, not the app: the state photographed
         # is the one a phone on a slow network actually sits in.
         throttle(page, 1000)
-        pick(page, "Pilot", PILOT)
+        pick(page, "Player", PILOT)
         # Waited for, not slept through: the line is itself an answer from the app,
         # so it is a round trip behind the pick.
         page.locator(".t-state", has_text="Drawing…").locator("visible=true").wait_for(
             timeout=15_000)
 
     def pilots_overview(page):
-        tab(page, "Pilots")
-        pick(page, "Pilot", PILOT)
+        tab(page, "Players")
+        pick(page, "Player", PILOT)
         drawn(page, settle=8000)
 
     def pilots_thin_history(page):
-        tab(page, "Pilots")
-        pick(page, "Pilot", PILOT_THIN)
+        tab(page, "Players")
+        pick(page, "Player", PILOT_THIN)
         drawn(page)
 
     def pilots_head_to_head(page):
-        tab(page, "Pilots")
+        tab(page, "Players")
         chip(page, "View", "Head-to-head")
-        pick(page, "Pilot", PILOT_RIVAL)
-        pick(page, "Second pilot (required)", PILOT_B)
+        pick(page, "Player", PILOT_RIVAL)
+        pick(page, "Second player (required)", PILOT_B)
         draw(page, settle=8000)
 
     def pilots_same_pilot(page):
-        tab(page, "Pilots")
+        tab(page, "Players")
         chip(page, "View", "Head-to-head")
-        pick(page, "Pilot", PILOT_RIVAL)
-        pick(page, "Second pilot (required)", PILOT_RIVAL)
+        pick(page, "Player", PILOT_RIVAL)
+        pick(page, "Second player (required)", PILOT_RIVAL)
         draw(page, settle=3000)
 
     def pilots_never_met(page):
-        tab(page, "Pilots")
+        tab(page, "Players")
         chip(page, "View", "Head-to-head")
-        pick(page, "Pilot", PILOT_RIVAL)
-        pick(page, "Second pilot (required)", PILOT_STRANGER)
+        pick(page, "Player", PILOT_RIVAL)
+        pick(page, "Second player (required)", PILOT_STRANGER)
         draw(page, settle=6000)
 
     def leaderboard(page):
@@ -355,13 +355,13 @@ def recipes() -> list[Shot]:
         Shot("cards-nothing-picked", "Cards, nothing picked yet: the examples to try", cards_nothing_picked),
         Shot("cards-overview", "Cards, a card's usage table, its broad classes and adoption trend", cards_overview),
         Shot("cards-cooccurrence", "Cards, co-occurrence of a pair: what the pair is played with, its adoption and its years", cards_cooccurrence),
-        Shot("pilots-nothing-picked", "Pilots, nothing picked yet", pilots_nothing_picked),
-        Shot("pilots-running", "Pilots, mid-query: progress while a pick draws", pilots_running),
-        Shot("pilots-overview", "Pilots, a pilot's player card, finishes and specialisation", pilots_overview),
-        Shot("pilots-thin-history", "Pilots, a pilot with too little history to chart", pilots_thin_history),
-        Shot("pilots-head-to-head", "Pilots, two pilots' finishes at the events both entered", pilots_head_to_head),
-        Shot("pilots-same-pilot", "Pilots, the same pilot picked twice", pilots_same_pilot),
-        Shot("pilots-never-met", "Pilots, a pair who never met (refusal)", pilots_never_met),
+        Shot("pilots-nothing-picked", "Players, nothing picked yet", pilots_nothing_picked),
+        Shot("pilots-running", "Players, mid-query: progress while a pick draws", pilots_running),
+        Shot("pilots-overview", "Players, a player's card, finishes and specialisation", pilots_overview),
+        Shot("pilots-thin-history", "Players, a player with too little history to chart", pilots_thin_history),
+        Shot("pilots-head-to-head", "Players, two players' finishes at the events both entered", pilots_head_to_head),
+        Shot("pilots-same-pilot", "Players, the same player picked twice", pilots_same_pilot),
+        Shot("pilots-never-met", "Players, a pair who never met (refusal)", pilots_never_met),
         Shot("leaderboard", "Player leaderboard, the standings", leaderboard),
         Shot("faq", "FAQ", faq),
     ]

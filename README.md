@@ -1,15 +1,15 @@
 # 7 Point Highlander Graph
 
 A knowledge graph of the Australian 7 Point Highlander (7PH) Magic: The Gathering
-metagame. It links events, pilots, decks, and cards down to card attributes, for
+metagame. It links events, players, decks, and cards down to card attributes, for
 exploration and analytics.
 
 **[Try the live explorer →](https://www.7phgraph.com)**
 
 ## What it does
 
-A pilot's own page is their finishes over time and what they specialise in, as
-charts and a table, and two pilots' head-to-head is their finishes at the events
+A player's own page is their finishes over time and what they specialise in, as
+charts and a table, and two players' head-to-head is their finishes at the events
 both entered, as one chart, over a running count of who finished ahead. A card's own
 page is the archetypes running it, as a table beside its broad classes, and its adoption over time.
 Its co-occurrence view is a table of the cards played with it, or with two cards

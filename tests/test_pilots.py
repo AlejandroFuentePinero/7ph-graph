@@ -323,6 +323,9 @@ def test_a_nameless_pilots_label_says_the_name_is_missing():
     assert label.casefold() != "unknown"
     assert label == UNNAMED_PILOT
     assert "name" in label.casefold()
+    # Read in the search beside every other name, so it takes the word the page
+    # uses for a person (issue #464).
+    assert label == "Unnamed player"
 
 
 def test_fuzzy_spelling_variants_consolidate_and_are_reported():

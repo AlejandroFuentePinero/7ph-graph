@@ -151,7 +151,7 @@ def _keyed(node_id: str) -> str:
 
 
 # The tab each kind of subject has its page on.
-_PAGE_TABS = {"pilot": "Pilots", "card": "Cards", "archetype": "Archetypes"}
+_PAGE_TABS = {"pilot": "Players", "card": "Cards", "archetype": "Archetypes"}
 
 # What a click on a link to another part of the app does (issue #333), as the
 # script of one block at the foot of the page. A tab is not something an address
@@ -249,7 +249,7 @@ def _state_message(text: str) -> str:
 # the tests can assert the two-view shape. Meta is single-view, so it carries no
 # picker and is built inline.
 _PILOTS_TAB: dict[str, str] = {
-    "pilot_overview": "Pilot overview",
+    "pilot_overview": "Player overview",
     "pilot_head_to_head": "Head-to-head",
 }
 _CARDS_TAB: dict[str, str] = {
@@ -432,10 +432,10 @@ def _pilot_descriptor(record: list[PilotDeck]) -> str:
     """The line under a pilot's name: what they are, and the years they are on record."""
     years = sorted({deck.date.year for deck in record})
     if not years:
-        return "Pilot."
+        return "Player."
     span = (f"in {years[0]}" if len(years) == 1
             else f"from {years[0]} to {years[-1]}")
-    return f"Pilot, on record {span}."
+    return f"Player, on record {span}."
 
 
 def _leaderboard_box(
@@ -1003,7 +1003,7 @@ def _specialisation_card(
     table = (
         "<table class='data-table spec-table'><thead><tr><th>Archetype</th>"
         "<th class='num' title='Events entered with the archetype'>Events</th>"
-        "<th class='num' title='Their share of the pilot&#39;s events'>Share</th>"
+        "<th class='num' title='Their share of the player&#39;s events'>Share</th>"
         "<th class='num' title='Events with it that ended in the top 8'>Top 8s</th>"
         "<th class='num' title='Events won with it'>Wins</th></tr></thead><tbody>"
         + "".join(row(at, name, events) for at, (name, events) in enumerate(played))
@@ -2178,7 +2178,7 @@ def _provenance_html(cov: Coverage, built_iso: str | None) -> str:
     )
     row = " · ".join([
         f"<b>{cov.events:,}</b> events",
-        f"<b>{cov.pilots:,}</b> pilots",
+        f"<b>{cov.pilots:,}</b> players",
         f"<b>{cov.decks:,}</b> decks",
         f"<b>{cov.cards:,}</b> distinct cards",
         years,
@@ -2353,8 +2353,8 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "carry a field this project settled instead, {settled_at_floor} of those at a "
         "floor of 24 that nobody counted. At the {teams_events} teams events the field "
         "counts teams rather than "
-        "pilots, so teammates share one placement. Those finishes are averaged in like "
-        "any other, and a pilot's Finishes chart and the head-to-head are the only "
+        "people, so teammates share one placement. Those finishes are averaged in like "
+        "any other, and a player's Finishes chart and the head-to-head are the only "
         "charts that mark the individual numbers they draw.\n\n"
         "Some events published only their top eight, not full standings. At those "
         "events the only finishes on record are the good ones, so their average is "
@@ -2362,8 +2362,8 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "that published its whole "
         "field. Everything that averages finishes leaves those events out: the "
         "mean finish on the Metagame tab, the archetype timeline and the player "
-        "leaderboard. Two charts keep them. A pilot's "
-        "Finishes chart and the pilot head-to-head plot single placements rather than "
+        "leaderboard. Two charts keep them. A player's "
+        "Finishes chart and the head-to-head plot single placements rather than "
         "averages, so there is nothing "
         "to distort. Counting decks is a "
         "different matter, and meta share and card "
@@ -2374,7 +2374,7 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "behind it. Every interval in the app is a 90% one. The spread it is built "
         "from is the whole field's rather than the two or three finishes under that one "
         "average, so a range says how thin the evidence is, not how erratic that "
-        "particular pilot or archetype was.",
+        "particular player or archetype was.",
     ),
     (
         "faq-year",
@@ -2534,13 +2534,13 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         # `test_app.py::test_the_pilot_identity_answer_counts_what_the_graph_holds`
         # grades both figures, as rendered, against the live record.
         "faq-pilot-identity",
-        "Pilots",
-        "Is a pilot one person, and where do the names come from?",
-        "A pilot is whoever registered a deck, held together by the id the source gives "
+        "Players",
+        "Is a player one person, and where do the names come from?",
+        "A player is whoever registered a deck, held together by the id the source gives "
         "them. The name is not the source's: it is recovered from the titles of that "
-        "pilot's own decks, by taking whichever name appears most often across them.\n\n"
+        "player's own decks, by taking whichever name appears most often across them.\n\n"
         "Names ending in a number, like \"Dan S 1\" and \"Dan S 2\", are one place a "
-        "pilot may not be a single person. The source sometimes files several "
+        "player may not be a single person. The source sometimes files several "
         "entries at one event under one id, which no one person can be, so this "
         "project separates them into numbered careers. {pilots_numbered} of the "
         "{pilots_offered} names offered "
@@ -2563,7 +2563,7 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         # and reachable from the one tab a reader goes to with a question rather than a
         # subject. Phrased as a question here because every other box is.
         "faq-privacy",
-        "Pilots",
+        "Players",
         "Can I have my name taken off this graph?",
         _PRIVACY_NOTE,
     ),
@@ -2571,15 +2571,15 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         # In `faq-performance`'s place since #412: the average it explained left the
         # pilot page, and the head's boxes arrived with nothing to explain them.
         "faq-pilot-page",
-        "Pilots",
-        "On a pilot's page, how are the boxes at the top counted, and what does a "
+        "Players",
+        "On a player's page, how are the boxes at the top counted, and what does a "
         'dot on "Finishes" mean?',
-        "The boxes under a pilot's name are counts off their record, and none of "
+        "The boxes under a player's name are counts off their record, and none of "
         'them is an average. "Events played" is every event they entered, with its '
         'share of all the events on record. "Top 8s" is how many of those events '
         "ended in a top eight, and the share is of every event they played. That "
         "includes the events that published only their top eight (see the finish "
-        "question above). At those, a pilot who missed the cut is not on record at "
+        "question above). At those, a player who missed the cut is not on record at "
         "all, so the event counts only when it went well, and a record holding "
         "several of them reads higher for it. An event with no finish on record "
         'counts as played and not as a top 8. "Best finish" is their best place and '
@@ -2588,22 +2588,22 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "events, and it says so when others are level with it. It is left out where "
         'the "Specialisation" card is on the page, which says it with the counts '
         "behind it (see its question below). These boxes "
-        "show for a pilot with three or more events. With one or two, the events "
+        "show for a player with three or more events. With one or two, the events "
         "themselves are listed under the name.\n\n"
-        "The first box is the pilot's place on the player leaderboard (see its "
+        "The first box is their place on the player leaderboard (see its "
         "question below). The bar under the rank is the range that rank could sit "
         "in: the places it landed in across 900 of a thousand redraws of the "
         "leaderboard (see the question below on how settled the order is). It is "
         "drawn on a line of every place on the leaderboard, first at the left and "
         "last at the right, with a tick at the rank itself. Pointing at the bar "
         "gives the range in numbers, and most bars are wide.\n\n"
-        "Most pilots are not ranked: the leaderboard ranks {leaderboard_pilots} of "
-        "the {pilots_offered} pilots on record. To be ranked a pilot needs five "
+        "Most players are not ranked: the leaderboard ranks {leaderboard_pilots} of "
+        "the {pilots_offered} players on record. To be ranked a player needs five "
         "major events, two of them in the last twelve months. The five dots in the "
-        "box fill as a pilot collects major events, and once they hold five the box "
+        "box fill as a player collects major events, and once they hold five the box "
         "counts the recent ones instead. A major event is one with a field over 64 "
         "that published full standings.\n\n"
-        'On the "Finishes" chart each dot is one event the pilot entered, oldest at '
+        'On the "Finishes" chart each dot is one event the player entered, oldest at '
         "the left. Its height is the share of the field that deck finished ahead of "
         "(see the finish question above): a win sits on the top line, last place on "
         "the bottom one, and the line halfway up is the middle of the field. A "
@@ -2614,31 +2614,31 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
     ),
     (
         "faq-head-to-head",
-        "Pilots",
+        "Players",
         'On a "Head-to-head", how are "Finishes at shared events" and '
         '"Running count at shared events" built?',
-        "A shared event is an event both pilots entered, whether or not either has a "
+        "A shared event is an event both players entered, whether or not either has a "
         "finish there. A pair with three shared events or more gets a chart; with one "
         "or two, each event's facts are written out instead.\n\n"
         "The chart puts each shared event on a vertical line of its own, oldest first by "
         "the date each event's first deck was registered (see the year question above) "
-        "and evenly spaced, so a busy season does not crowd them. Each pilot has a dot "
+        "and evenly spaced, so a busy season does not crowd them. Each player has a dot "
         "on that line, in their colour from the boxes above the chart, as high as the "
         "share of the field their deck finished ahead of (see the finish question "
         "above): a win on the top line, last place on the bottom one. A diamond is a "
         "major event. Each dot is one real placement, not an average, so the "
         "top-eight-only events the averaging charts drop are kept here. Where two "
-        "finishes are level, or too close to draw apart, each pilot's is half a dot on "
-        "the event's line, the first pilot's on the left. A pilot with no finish on "
+        "finishes are level, or too close to draw apart, each player's is half a dot on "
+        "the event's line, the first player's on the left. A player with no finish on "
         'record at a shared event sits on the "No finish" row under the chart, never at '
         "a height nobody recorded.\n\n"
-        "The box between the two pilots takes the shared events both pilots finished, "
-        "and is the share of them where the first pilot named finished ahead of the "
+        "The box between the two players takes the shared events both players finished, "
+        "and is the share of them where the first player named finished ahead of the "
         "second. A level finish counts for neither, so the two counts at the "
         "ends of its bar can add up to less than the events it is of.\n\n"
         "A pair with three shared events or more also gets the running count: a line "
         "over the same shared events, in the same order. It starts at level and moves "
-        "once an event, by the box's own rules: up one where the first pilot named "
+        "once an event, by the box's own rules: up one where the first player named "
         "finished ahead of the second, down one where the second finished ahead, and "
         "not at all where their finishes are level or either has no finish. So it "
         "ends at the box's two counts less each other: 5 events ahead and 3 behind "
@@ -2648,7 +2648,7 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
         "A finish reads like 3 / 24: the placement, then the field it was ranked "
         "against. That second number is the field, not a headcount, and at a teams event "
         "it counts teams (see the finish question above). Placements can be shared, by a "
-        "tie or by teammates, so two pilots sometimes finish level.\n\n"
+        "tie or by teammates, so two players sometimes finish level.\n\n"
         "Each of those numbers is marked with a * separately where this project decided "
         "it, because they are decided separately. Sometimes the source recorded no "
         "placement at all and one was recovered from the deck's own title or from the "
@@ -2660,27 +2660,27 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
     ),
     (
         "faq-affinity",
-        "Pilots",
-        'What does a pilot\'s "Specialisation" card count?',
-        "It says what a pilot plays, and whether they keep to one archetype or play "
-        "many. A pilot gets the card once some archetype is on their record at three "
+        "Players",
+        'What does a player\'s "Specialisation" card count?',
+        "It says what a player plays, and whether they keep to one archetype or play "
+        "many. A player gets the card once some archetype is on their record at three "
         "or more events. Under that there is nothing to call a specialism, and the "
         "page has no card.\n\n"
         "Everything on it is counted in separate events rather than decks, so a day "
-        "the pilot entered several variants counts once. The first line names the "
+        "the player entered several variants counts once. The first line names the "
         "archetype with the most events, the strip cuts the record by archetype, and "
-        'the table has a row for each one. "Events" is the events the pilot entered '
-        'with that archetype, and "Share" is those events out of all the pilot\'s '
+        'the table has a row for each one. "Events" is the events the player entered '
+        'with that archetype, and "Share" is those events out of all the player\'s '
         'events, as a whole percent. "Top 8s" is the events with it that ended 8th '
-        'or better, and "Wins" is the events with it that the pilot won. Both count '
-        "every event, as the boxes at the top of the page do (see the pilot's page "
+        'or better, and "Wins" is the events with it that the player won. Both count '
+        "every event, as the boxes at the top of the page do (see the player's page "
         'question above), so the "Top 8s" column adds up to the box of that name. A '
-        "deck the source gave no archetype counts among the pilot's events and has "
+        "deck the source gave no archetype counts among the player's events and has "
         "no row.\n\n"
         "Many of the decks on record carry more than one archetype "
         "({decks_multi_archetype} of {decks}), each weighted, and a deck counts only "
-        "under its main one. So a "
-        "pilot who played a Grixis deck with a little Storm in it is counted as playing "
+        "under its main one. So "
+        "someone who played a Grixis deck with a little Storm in it is counted as playing "
         "Grixis, not both. Counting every tag instead read half the specialists in "
         "the record as generalists, which is the question this card exists to "
         "answer. Meta share reads a deck's archetype the same way, so the two "
@@ -2699,73 +2699,73 @@ _FAQ_ENTRIES: list[tuple[str, str, str, str]] = [
     ),
     (
         "faq-race",
-        "Pilots",
+        "Players",
         'How is the "Player leaderboard" scored?',
         "Only the biggest events count: fields over 64, about the top fifth of all "
-        "events, so every pilot here is measured on the same kind of event. "
-        "This is the only view here that drops events for being small, so a pilot's "
+        "events, so every player here is measured on the same kind of event. "
+        "This is the only view here that drops events for being small, so a player's "
         "standing here and their record elsewhere answer different questions and will "
-        "not always agree (see the pilot's page question above). Top-eight-only events "
+        "not always agree (see the player's page question above). Top-eight-only events "
         "are dropped too (see the finish question above).\n\n"
-        "A pilot's score is the average of their finishes at those events, nudged "
+        "A player's score is the average of their finishes at those events, nudged "
         "toward the average score of everyone on the leaderboard when little evidence "
         "stands behind it. That average sits well above the middle of the field, since "
-        "everyone here cleared a bar to get on it. A pilot with five such events "
+        "everyone here cleared a bar to get on it. A player with five such events "
         "is scored about half on their own record and half on everyone's; one with "
         "fifteen is scored mostly on their own. That stops one good weekend from "
         "outranking a long, strong record.\n\n"
-        "To be on the leaderboard a pilot needs five of these events, two of them in "
+        "To be on the leaderboard a player needs five of these events, two of them in "
         "the last year, so the leaderboard is who is playing now.\n\n"
         "The score is written to two decimals, as every other finish here is, so "
-        "pilots a few thousandths apart print the same score (see the question below "
+        "players a few thousandths apart print the same score (see the question below "
         "on how settled the order is).\n\n"
         'The four columns under "At major events" are counted over those same events '
-        'and no others. "Events" is how many of them the pilot has a finish at, which '
+        'and no others. "Events" is how many of them the player has a finish at, which '
         'is what the score rests on. "Top 8s" is how many of those ended eighth or '
         'better. "Best finish" is their best place at one, with a × and a count when '
         "they reached it more than once, and a * where this project worked the place "
         'out. "Most-played archetype" is the one they entered at the most of them, '
         "with that count in brackets, and where several are level it is the first by "
-        "name. A pilot's own page counts every event, the top-eight-only ones "
-        'included (see the pilot\'s page question above), so its "Top 8s" and "Best '
+        "name. A player's own page counts every event, the top-eight-only ones "
+        'included (see the player\'s page question above), so its "Top 8s" and "Best '
         'finish" can read better than the ones here.',
     ),
     (
         "faq-race-winning",
-        "Pilots",
-        "Why is a pilot who has won majors ranked below one who never has?",
-        "Because the score reads how far up the field a pilot finished and nothing "
+        "Players",
+        "Why is a player who has won majors ranked below one who never has?",
+        "Because the score reads how far up the field a player finished and nothing "
         "else. Places are evenly spaced, so at a major of three hundred decks first "
         "counts barely three thousandths better than second, and a win is worth almost "
-        "exactly what a near-miss is worth. A pilot who finishes near the top again "
-        "and again will outrank a pilot with a trophy and a thinner record.\n\n"
-        "A bonus for winning was built and measured, and it predicted a pilot's later "
+        "exactly what a near-miss is worth. A player who finishes near the top again "
+        "and again will outrank a player with a trophy and a thinner record.\n\n"
+        "A bonus for winning was built and measured, and it predicted a player's later "
         "results no better than the plain score did, so it was left out rather than "
         "added for the look of the thing. Read the standings as a measure of sustained "
         "finishing, not as a trophy count.",
     ),
     (
         "faq-race-certainty",
-        "Pilots",
+        "Players",
         'How settled is the "Player leaderboard" order?',
         "Less settled than a numbered list suggests. These are the biggest "
         "events, so there are only a couple of dozen of them, and a typical contender "
-        "has played eight. That is not enough to separate pilots whose scores are a "
+        "has played eight. That is not enough to separate players whose scores are a "
         "few hundredths apart, and many of them print the same score.\n\n"
         'The "Could be" column puts a number on that. It is built by '
-        "re-picking each pilot's own results at random, repeats allowed, rescoring the "
+        "re-picking each player's own results at random, repeats allowed, rescoring the "
         "whole leaderboard, and doing that a thousand times over. The two numbers are "
-        "the band of places a pilot landed in across 900 of those thousand runs, so "
+        "the band of places a player landed in across 900 of those thousand runs, so "
         "1–25 is a rank that could sit anywhere from 1st to 25th. The "
         "bar beside them draws that band on a line of every place on the leaderboard, "
-        "first at its left end and last at its right, with a tick at the pilot's own "
+        "first at its left end and last at its right, with a tick at the player's own "
         "rank. Near the "
         "top the bands are wide and overlap heavily, so read the leading group as a "
         "group, not as a 1-2-3.\n\n"
         "The table lists the top 100 and never the whole leaderboard. Anyone else is "
-        'found by name: "Find players", above the table, shows a ranked pilot\'s row '
-        "wherever they stand, and tells a pilot who is not ranked how many major "
-        "events they hold of the five it takes. A ranked pilot's place is on their "
+        'found by name: "Find players", above the table, shows a ranked player\'s row '
+        "wherever they stand, and tells a player who is not ranked how many major "
+        "events they hold of the five it takes. A ranked player's place is on their "
         "own page too.",
     ),
     (
@@ -3452,7 +3452,7 @@ def _standings_head(ranked: int, rows: int, pilots: int) -> str:
         f"more, {_words(MIN_RECENT_MAJORS)} of them in the last "
         f"{_words(RACE_RECENCY_MONTHS)} months. A major event has a field over "
         f"{MAJOR_FIELD_SIZE} and published its standings. {pilots - ranked:,} other "
-        "pilots are not ranked yet.")
+        "players are not ranked yet.")
     return _chart_heading("Standings", caption_html=listed + who)
 
 
@@ -3791,9 +3791,9 @@ def build_app(artifact: Path) -> gr.Blocks:
         # refusal carries, so a graph one contender short reads differently from one
         # holding no major at all.
         race_note = (
-            "No pilot has" if not e.found
-            else f"Only {e.found} pilot has" if e.found == 1
-            else f"Only {e.found} pilots have"
+            "No player has" if not e.found
+            else f"Only {e.found} player has" if e.found == 1
+            else f"Only {e.found} players have"
         ) + " enough major events to rank here yet."
     else:
         race_note = None
@@ -3858,9 +3858,9 @@ def build_app(artifact: Path) -> gr.Blocks:
         # priority reader (167 of the 262 draws in the app's own record, 2026-11-17 to
         # 2026-12-13, were pilot views), and sixth and seventh of eight put both tabs
         # off a phone's screen.
-        with gr.Tab("Pilots"):
+        with gr.Tab("Players"):
             gr.Markdown(
-                "Explore any pilot's decks, rivalries, and placements over time.",
+                "Explore any player's decks, rivalries, and placements over time.",
                 elem_classes="t-lede",
             )
             # Above the picker, not below the plots: this is the tab where a reader
@@ -3878,16 +3878,16 @@ def build_app(artifact: Path) -> gr.Blocks:
             # picker (`toggle_pilots_view`).
             with gr.Group(elem_classes="control-panel"):
                 pilot, _ = search(
-                    "pilot-search", "pilots",
-                    choices=pilots, label="Pilot", value=None,
+                    "pilot-search", "players",
+                    choices=pilots, label="Player", value=None,
                     elem_classes="primary-control",
                 )
                 pilots_view = gr.Radio(
                     choices=_picker(_PILOTS_TAB), value=pilots_default, label="View",
                 )
                 h2h_pilot_b, h2h_pilot_b_row = search(
-                    "second-pilot-search", "pilots",
-                    choices=pilots, value=None, label="Second pilot (required)",
+                    "second-pilot-search", "players",
+                    choices=pilots, value=None, label="Second player (required)",
                     visible=h2h_default,
                 )
                 # The one Draw left (#328): a rivalry needs two pilots, so picking the
@@ -3990,7 +3990,7 @@ def build_app(artifact: Path) -> gr.Blocks:
                     return hide, hide, hide, gr.update(), hide, gr.update()
                 if a == b:
                     return (hide, gr.update(visible=True), hide, gr.update(
-                        value=_state_message("Pick two different pilots to compare.")),
+                        value=_state_message("Pick two different players to compare.")),
                         hide, gr.update())
                 conn = ladybug.Connection(db)
                 labels = (pilot_labels[a], pilot_labels[b])
@@ -4092,7 +4092,7 @@ def build_app(artifact: Path) -> gr.Blocks:
             # Gradio's own clear. A find draws the table again from what was worked
             # out at startup.
             with gr.Group(elem_classes="control-panel", visible=race_table is not None):
-                placeholders["find-players"] = _search_placeholder(len(pilots), "pilots")
+                placeholders["find-players"] = _search_placeholder(len(pilots), "players")
                 find = gr.Dropdown(
                     choices=pilots, value=[], multiselect=True, max_choices=_FIND_LIMIT,
                     label=f"Find players (up to {_words(_FIND_LIMIT)})",

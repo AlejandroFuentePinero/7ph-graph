@@ -233,13 +233,13 @@ FIGURE_BLUE = palette.CATEGORICAL[0]
 
 
 # The FAQ category tags and the hue each is tinted with. The three entity categories
-# take the graph's own colour for that node kind, so a "Pilots" tag and a pilot node are
+# take the graph's own colour for that node kind, so a "Players" tag and a pilot node are
 # the same orange; the shared primitive every metric is built on belongs to no entity, so
 # it takes the neutral surface instead of a ninth hue (§5-6: colour names entities).
 FAQ_TAGS: dict[str, str | None] = {
     "Metric": None,
     "Archetypes": palette.CATEGORICAL[3],
-    "Pilots": palette.CATEGORICAL[1],
+    "Players": palette.CATEGORICAL[1],
     "Cards": palette.CATEGORICAL[2],
 }
 
@@ -2122,7 +2122,7 @@ def dark_theme():
 _APP_TITLE = "7 Point Highlander Graph"
 _APP_DESCRIPTION = (
     "An interactive knowledge graph of the Australian 7 Point Highlander metagame: "
-    "events, pilots, decks, and cards, for exploration and analytics."
+    "events, players, decks, and cards, for exploration and analytics."
 )
 _APP_URL = "https://www.7phgraph.com"
 
