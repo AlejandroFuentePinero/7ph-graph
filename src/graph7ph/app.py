@@ -4125,7 +4125,11 @@ def build_app(artifact: Path) -> gr.Blocks:
             # Gradio's own clear. A find draws the table again from what was worked
             # out at startup.
             with gr.Group(elem_classes="control-panel", visible=race_table is not None):
-                placeholders["find-players"] = _search_placeholder(len(pilots), "players")
+                # The limit is said in the field, where the label is not drawn.
+                placeholders["find-players"] = (
+                    f"{_search_placeholder(len(pilots), 'players')}, "
+                    f"up to {_words(_FIND_LIMIT)} to compare"
+                )
                 find = gr.Dropdown(
                     choices=pilots, value=[], multiselect=True, max_choices=_FIND_LIMIT,
                     label=f"Find players (up to {_words(_FIND_LIMIT)})",

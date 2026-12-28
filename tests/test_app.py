@@ -627,6 +627,10 @@ def test_the_leaderboard_tab_is_its_lede_the_privacy_line_the_finder_and_one_car
 
     find = inside[finder]
     assert find.label == "Find players (up to six)"
+    # The field says the limit too, since its label is not drawn.
+    says = next(dep.js for dep in demo.fns.values() if '"find-players"' in (dep.js or ""))
+    assert (f'"find-players": "Search {len(find.choices):,} players, up to six to compare"'
+            in says)
     assert find.multiselect and find.max_choices == 6 and not find.value
     panel = find.parent
     while not isinstance(panel, gr.Group):

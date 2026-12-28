@@ -256,6 +256,15 @@ def _faq_tag_tints() -> str:
     return "\n".join(rules)
 
 
+# The magnifier that leads every search field, as a mask: the field's rule gives it
+# its ink, so it follows the palette.
+_MAGNIFIER = (
+    "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' "
+    "fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' "
+    "cy='11' r='7'/%3E%3Cpath d='M20 20l-3.8-3.8'/%3E%3C/svg%3E\")"
+)
+
+
 def _translucent(colour: str, alpha: float) -> str:
     """A colour variable at the given alpha, mixed in the browser so that it follows
     the palette (#451). It was an ``rgba()`` of a hex until then."""
@@ -844,9 +853,6 @@ a[data-opens]:hover {{ text-decoration: underline; }}
 :is(.standings-card, .field-card) .caption + .caption {{
   margin-top: 0.15rem; font-size: 13px; color: var(--text-mute);
 }}
-/* The finder takes the width of its panel, where the panel is a row. On a phone the
-   panel is a column, where a flex basis would be a height. */
-@media (min-width: 641px) {{ .control-panel #find-players {{ flex: 1 1 22rem; }} }}
 /* On a narrow screen the track is shorter, and what a pilot who is not ranked is
    short of starts beside their name, where it is on screen without scrolling. */
 @media (max-width: 640px) {{
@@ -1630,8 +1636,8 @@ a[data-opens]:hover {{ text-decoration: underline; }}
    The class used to draw an accent edge down the field's left side and inset the
    field from it; the edge had not been drawn since the move to Gradio 6, which left
    the inset alone, and in a row the inset only put the first label off the panel's
-   edge. A search's input is a well in the panel, one hairline round it like a
-   chip's; the label sits on the panel. */
+   edge. A search's input is the app's one search field (`SEARCH`, below); the
+   label sits on the panel. */
 .gradio-container .control-panel .row.clearable {{
   flex: 1 1 12rem; width: auto; background: transparent; --clear-size: var(--control-size);
 }}
@@ -1643,9 +1649,6 @@ a[data-opens]:hover {{ text-decoration: underline; }}
   flex: 1 1 12rem;
 }}
 .control-panel .row.clearable .block {{ flex: 1 1 0; min-width: 0; }}
-.control-panel .row.clearable .container > .wrap {{
-  background: var(--surface); box-shadow: inset 0 0 0 1px var(--border);
-}}
 /* A search is the row's height whether it holds a name or nothing: the field's
    floor is the row's height. */
 .control-panel .row.clearable .wrap-inner {{
@@ -1887,29 +1890,63 @@ footer {{ display: none !important; }}
 }}
 /* The search is the app's own search, drawn as the page's first control: no block
    round it, a field 60px tall with the accent's edge, and no arrow, since it is
-   typed into and holds nothing once a name is picked. The focus ring goes round
-   the field and not the text inside it. */
+   typed into and holds nothing once a name is picked. */
 .gradio-container #find-a-pilot {{
   max-width: 720px; margin: 0 auto; padding: 0; border: 0; background: transparent;
   overflow: visible;
 }}
 /* Gradio sets a lone field in a `.form` of its own, filled with the border colour
-   and clipped: the fill showed as a band across the page, and the clip cut the
-   focus ring. */
+   and clipped: the fill showed as a band across the page. */
 .gradio-container .form:has(> #find-a-pilot) {{
   background: transparent; border: 0; overflow: visible;
 }}
-#find-a-pilot .container > .wrap {{
+#find-a-pilot .wrap-inner {{ min-height: 60px; padding: 0 20px; }}
+#find-a-pilot input {{ font-size: 18px; }}
+/* Every search in the app is one field: the surface, the accent's edge, a 10px
+   corner and a magnifier, with no arrow, since it is typed into. A field being
+   typed into takes a heavier, brighter edge and no ring outside it: the frame is
+   already the emphasis, and a ring was cut off by the panel round the field. Only
+   the size is a page's own. The three kinds: the Community search, the
+   leaderboard's finder, and a search with a clear button beside it. */
+.gradio-container :is(#find-a-pilot, #find-players, .row.clearable) .container > .wrap {{
   background: var(--surface); border-radius: 10px;
   box-shadow: inset 0 0 0 1.5px var(--accent);
 }}
-#find-a-pilot .container > .wrap:focus-within {{
-  outline: 2px solid var(--accent-bright); outline-offset: 2px;
+.gradio-container :is(#find-a-pilot, #find-players, .row.clearable) .container > .wrap:focus-within {{
+  outline: none; box-shadow: inset 0 0 0 2px var(--accent-bright);
 }}
-#find-a-pilot .wrap-inner {{ box-sizing: border-box; min-height: 60px; padding: 0 20px; }}
-#find-a-pilot input {{ font-size: 18px; color: var(--text); outline: none; }}
-#find-a-pilot input::placeholder {{ color: var(--text-dim); opacity: 1; }}
-#find-a-pilot .icon-wrap {{ display: none; }}
+.gradio-container :is(#find-a-pilot, #find-players, .row.clearable) .wrap-inner {{
+  box-sizing: border-box; align-items: center; gap: 0.6rem;
+}}
+.gradio-container :is(#find-a-pilot, #find-players, .row.clearable) .wrap-inner::before {{
+  content: ""; flex: none; width: 18px; height: 18px; background: var(--accent);
+  -webkit-mask: {_MAGNIFIER} center / contain no-repeat;
+  mask: {_MAGNIFIER} center / contain no-repeat;
+}}
+/* A line too long for a narrow field ends in an ellipsis, not mid-letter. */
+.gradio-container :is(#find-a-pilot, #find-players, .row.clearable) input {{
+  color: var(--text); outline: none; text-overflow: ellipsis;
+}}
+.gradio-container :is(#find-a-pilot, #find-players, .row.clearable) input::placeholder {{
+  color: var(--text-dim); opacity: 1;
+}}
+.gradio-container :is(#find-a-pilot, #find-players, .row.clearable) .icon-wrap {{ display: none; }}
+/* The leaderboard's finder is the tab's one control, so it stands alone above the
+   standings: no panel round it, and its label kept for a screen reader only, since
+   the field says what it searches and how many it holds. */
+.gradio-container .control-panel:has(#find-players) {{
+  background: transparent; border: 0; padding: 0;
+}}
+.gradio-container .control-panel #find-players {{ max-width: 40rem; overflow: visible; }}
+/* Its width is a share of a row. On a phone the panel is a column, where a flex
+   basis would be a height. */
+@media (min-width: 641px) {{ .control-panel #find-players {{ flex: 0 1 40rem; }} }}
+#find-players span[data-testid="block-info"] {{
+  position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden;
+  clip-path: inset(50%);
+}}
+#find-players .wrap-inner {{ min-height: 50px; padding: 4px 16px; }}
+#find-players input {{ font-size: 16px; }}
 /* A name with no match says so where the names would be listed. */
 #find-a-pilot .option-list:not(:has([role=option]))::after {{
   content: "No player on record by that name."; display: block;
@@ -2048,6 +2085,10 @@ footer {{ display: none !important; }}
   .cm-intro .page-name {{ font-size: 31px; }}
   #find-a-pilot .wrap-inner {{ min-height: 54px; padding: 0 14px; }}
   #find-a-pilot input {{ font-size: 17px; }}
+  /* At the size of a panel's search, so the finder's whole line (what it searches,
+     and the limit) fits a 390px phone. */
+  #find-players .wrap-inner {{ padding: 4px 12px; }}
+  #find-players input {{ font-size: 14px; }}
   #find-a-pilot .option-list:not(:has([role=option]))::after {{ padding: 0.75rem 18px; }}
   .community .cm-figures {{
     grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 1.2rem;

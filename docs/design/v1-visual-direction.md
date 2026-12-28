@@ -1853,7 +1853,9 @@ branch._
   401px at 390 and by 21px at 900, and fits at 1000 and over. A held cell is
   painted in its row's ground, or the columns passing under it would show through.
 - **The finder holds up to six of every pilot on record.** It opens empty and its
-  placeholder names nobody. A ranked player found is a row under "Found", over the
+  placeholder names nobody. _Amended 2026-12-29: it stands alone above the
+  standings, with no panel and no label drawn, and says the limit itself; see "One
+  search field"._ A ranked player found is a row under "Found", over the
   board, which is then headed "Top 100"; where the board lists them their row is
   lit. They are shown alone. A pilot who is not ranked reads "Not ranked yet" with
   the five pips and the wording of their own page's box (#412).
@@ -2928,3 +2930,37 @@ the `Pilot` node) are still the code's._
   reads every screen (each tab, Players with nobody, one player, two and the same
   one twice) for the word in text, accessible names, hover text and placeholders,
   on the suite's snapshot and on the real record.
+
+## One search field
+
+_Added 2026-12-29, the owner's pick of case A from three sketched on the Player
+leaderboard (archived at the tag `archive/prototype-find-players`), with his ruling
+that the Community search takes the same icon and every search the same field.
+Earlier sections that describe a search as a well with a hairline, or the
+leaderboard's finder as a labelled field in a panel, describe what was there then._
+
+- **Every search is the one field.** The Community search, the Player, Second
+  player, Archetype, Second archetype, Card and Second card searches, and the
+  leaderboard's finder: the surface for a fill, the accent's edge at 1.5px, a 10px
+  corner, an 18px magnifier in the accent leading the line, and no arrow, since a
+  search is typed into. Typed into, its edge is 2px in the bright accent, and
+  nothing is drawn outside the field: the ring the Community search had (#463) was
+  cut off by the panel round a search, and the owner ruled the frame emphasis
+  enough.
+- **Only the size is a page's own.** The Community search is 60px tall (54px on a
+  phone) with 18px type, since it is that page's first control. A search in a
+  control panel is the panel's row height, 38px, with 14px type, so it lines up
+  with the chips and the clear button beside it. The leaderboard's finder is 50px
+  with 16px type (14px on a phone) and at most 640px wide.
+- **The leaderboard's finder stands alone.** It is the tab's one control, so the
+  panel round it is gone and its label ("Find players (up to six)") is kept for a
+  screen reader and not drawn. The field carries the limit: "Search 1,432 players,
+  up to six to compare".
+- **What did not change.** No control, choice list, event or clear button moved:
+  the change is the stylesheet and that one placeholder. A search's label is still
+  its accessible name.
+- **A placeholder too long for its field ends in an ellipsis.** The magnifier
+  takes 28px of the line. Measured at 390px, every placeholder fits but the two
+  archetype searches' ("Search 96 archetypes with 2+ events", 19px over; it was
+  9px inside before, and 21px over at 360px before this change). The finder's
+  line fits at 390px (17px to spare) and runs 13px over at 360px.
