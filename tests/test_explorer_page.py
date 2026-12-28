@@ -5155,12 +5155,242 @@ def test_on_a_phone_a_tapped_dot_keeps_its_value_up_until_the_next_tap(chromium,
         box = dot.bounding_box()
         page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
         tapped = page.evaluate(_TIP)
-        title = page.locator("#community .page-name").bounding_box()
+        title = page.locator("#community-head .page-name").bounding_box()
         page.touchscreen.tap(title["x"] + 5, title["y"] + 5)
         after = page.evaluate(_TIP)
 
     assert tapped is not None and tapped[0].endswith(" players")
     assert after is None
+
+
+# --- The Community page's pilot search (issue #463) ---
+# The page leads with a search: a typed and picked name opens that pilot's page on
+# the Pilots tab, as a clicked name does. What a pick does is spread over a Gradio
+# control, a page script and the Pilots picker's own change, so it is read off the
+# running page.
+
+_SEARCH = "#find-a-pilot input"
+_OPEN_NOW = "() => document.querySelector('[role=tab][aria-selected=true]').textContent.trim()"
+# What the search's list says, as a reader sees it: its options, and whatever it
+# writes in their place when it has none.
+_LISTED = """() => {
+  const list = document.querySelector('#find-a-pilot [role=listbox]');
+  if (!list || !list.getBoundingClientRect().height) return null;
+  const said = getComputedStyle(list, '::after').content;
+  return {options: list.querySelectorAll('[role=option]').length,
+          said: said === 'none' ? '' : JSON.parse(said)};
+}"""
+
+
+def _search_community_for(page, name: str, how: str) -> None:
+    """Type ``name`` into the Community page's search and take it, by a click on its
+    option, a tap on it, or Enter."""
+    field = page.locator(_SEARCH)
+    field.tap() if how == "tap" else field.click()
+    page.keyboard.type(name)
+    option = page.locator(f'#find-a-pilot [role=option][aria-label="{name}"]')
+    option.wait_for()
+    if how == "keyboard":
+        page.keyboard.press("Enter")
+    elif how == "tap":
+        option.tap()
+    else:
+        option.click()
+
+
+def _pilot_page_text(page) -> str:
+    """The pilot overview on show, as its words."""
+    return " ".join(page.locator("#pilot-overview").locator("visible=true").first
+                    .inner_text().split())
+
+
+@pytest.mark.parametrize(("width", "how"), [
+    ("desktop", "click"), ("desktop", "keyboard"), ("phone", "tap"), ("phone", "keyboard"),
+])
+def test_a_name_picked_in_the_community_search_opens_that_pilots_page(
+    chromium, explorer, width, how
+):
+    # AC (#463): from Community, a typed and picked name opens that pilot's
+    # overview, by tap, by click and by keyboard, at 390px and at 1440px. Nothing is
+    # loaded and the address is left alone. Coming back finds the search empty and
+    # the pilot's page still drawn on Pilots, and picking the pilot already open
+    # shows the Pilots tab again.
+    with _community_page(chromium, explorer, width) as page:
+        address = _marked(page)
+        _search_community_for(page, PILOT, how)
+
+        _assert_opened(page, "Pilots", PILOT, address)
+        assert shots.field(page, "Pilot").input_value() == PILOT
+        assert page.evaluate("scrollY") == 0
+
+        shots.tab(page, "Community")
+        search = page.locator(_SEARCH)
+        assert search.input_value() == ""
+        assert search.get_attribute("placeholder").startswith("Search ")
+        shots.tab(page, "Pilots")
+        assert page.evaluate(_PAGE_NAME) == PILOT and _results_on_show(page).count()
+
+        shots.tab(page, "Community")
+        _search_community_for(page, PILOT, how)
+        page.wait_for_function("() => (" + _OPEN_NOW + ")() === 'Pilots'")
+        shots.wait(page, 1500)
+        assert page.evaluate(_PAGE_NAME) == PILOT and _results_on_show(page).count()
+        _assert_same_document(page, address)
+
+
+def test_a_name_with_no_match_says_so_and_opens_nothing(landing):
+    # AC (#463): a name with no match says so in a plain sentence, where the names
+    # would be listed, and Enter on it opens nothing.
+    landing.locator(_SEARCH).click()
+    landing.keyboard.type("Jor")
+    landing.locator("#find-a-pilot [role=option]").first.wait_for()
+    assert landing.evaluate(_LISTED)["said"] == ""
+
+    landing.keyboard.type("zzq")
+    landing.wait_for_function("(" + _LISTED + ")()?.options === 0")
+    assert landing.evaluate(_LISTED)["said"] == "No pilot on record by that name."
+    landing.keyboard.press("Enter")
+    shots.wait(landing, 800)
+
+    assert landing.evaluate(_OPEN_NOW) == "Community"
+    shots.tab(landing, "Pilots")
+    assert shots.field(landing, "Pilot").input_value() == ""
+    assert _results_on_show(landing).count() == 0
+
+
+def test_a_pick_from_community_opens_the_overview_after_a_head_to_head(page):
+    # AC (#463): after head-to-head was left open on Pilots, a pick from Community
+    # opens the overview, of the pilot the head-to-head already held included.
+    shots.tab(page, "Pilots")
+    shots.chip(page, "View", "Head-to-head")
+    shots.pick(page, "Pilot", PILOT)
+    shots.pick(page, "Second pilot (required)", PILOT_B)
+    shots.draw(page, settle=500)
+    shots.tab(page, "Community")
+    address = _marked(page)
+
+    _search_community_for(page, PILOT, "click")
+
+    _assert_opened(page, "Pilots", PILOT, address)
+    assert page.locator("#pilot-overview").locator("visible=true").count()
+    assert page.get_by_role("radio", name="Pilot overview").is_checked()
+
+
+@pytest.mark.parametrize("events", [1, 2, 30], ids=["one event", "two", "thirty or more"])
+def test_a_pilots_page_is_the_same_opened_from_community_as_picked_on_pilots(
+    chromium, record, events
+):
+    # AC (#463): the pilot's page is the same as when picked on the Pilots tab, for
+    # a pilot with one event (facts and no chart), with two, and with 30 or more.
+    pilot, _ = _pilot_with(events)
+    page = _loaded(chromium, record, on="Pilots")
+    try:
+        shots.pick(page, "Pilot", pilot)
+        _results_on_show(page).first.wait_for(timeout=30_000)
+        shots.wait(page, 1500)
+        picked = _pilot_page_text(page)
+    finally:
+        page.close()
+
+    with _community_page(chromium, record, "desktop") as page:
+        _search_community_for(page, pilot, "click")
+        _results_on_show(page).first.wait_for(timeout=30_000)
+        shots.wait(page, 1500)
+        opened = _pilot_page_text(page)
+
+    assert picked and opened == picked
+
+
+_HERO = """() => {
+  const box = (selector) => {
+    const b = document.querySelector(selector).getBoundingClientRect();
+    return {left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width};
+  };
+  const title = document.querySelector('#community-head .page-name');
+  return {
+    title: box('#community-head .page-name'), line: box('#community-head .cm-finds'),
+    search: box('#find-a-pilot'), figures: box('#community .cm-figures'),
+    titleSize: parseFloat(getComputedStyle(title).fontSize),
+    titleAlign: getComputedStyle(title).textAlign,
+    searchSize: parseFloat(getComputedStyle(document.querySelector('#find-a-pilot input')).fontSize),
+    face: getComputedStyle(document.querySelector('#find-a-pilot input')).fontFamily,
+    across: document.documentElement.clientWidth,
+    sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  };
+}"""
+
+
+@pytest.mark.parametrize("width", ["phone", "desktop"])
+def test_the_community_page_leads_with_a_large_centred_search(chromium, explorer, width):
+    # Issue #463, the look picked on #462: the title, centred and larger than it
+    # was (34px, and 28px on a phone); one line; then the search, about 720px wide
+    # on a desktop and the full width of the page on a phone; then the figures. In
+    # the app's face, and large enough that a phone does not zoom in on it (16px).
+    with _community_page(chromium, explorer, width) as page:
+        read = page.evaluate(_HERO)
+
+    title, line, search, figures = (read[part] for part in ("title", "line", "search", "figures"))
+    assert title["bottom"] <= line["top"] < line["bottom"] <= search["top"]
+    assert search["bottom"] <= figures["top"]
+    middle = read["across"] / 2
+    assert read["titleAlign"] == "center"
+    for part in (title, line, search):
+        assert abs((part["left"] + part["right"]) / 2 - middle) <= 1
+    assert read["titleSize"] > (28 if width == "phone" else 34)
+    assert read["searchSize"] >= 16 and read["face"].startswith("Inter")
+    assert search["bottom"] - search["top"] >= 44
+    if width == "phone":
+        # The field runs the width the figures do.
+        assert abs(search["left"] - figures["left"]) <= 1
+        assert abs(search["right"] - figures["right"]) <= 1
+    else:
+        assert 700 <= search["width"] <= 720
+    assert read["sideways"] <= 0
+
+
+_SEARCH_INKS = """() => {
+  const ground = (el) => {
+    for (let node = el; node; node = node.parentElement) {
+      const fill = getComputedStyle(node).backgroundColor;
+      if (fill !== 'rgba(0, 0, 0, 0)') return fill;
+    }
+  };
+  const field = document.querySelector('#find-a-pilot input');
+  const line = document.querySelector('#community-head .cm-finds');
+  const list = document.querySelector('#find-a-pilot [role=listbox]');
+  const option = list.querySelector('[role=option]');
+  return {
+    typed: [getComputedStyle(field).color, ground(field)],
+    placeholder: [getComputedStyle(field, '::placeholder').color, ground(field)],
+    line: [getComputedStyle(line).color, ground(line)],
+    option: option && [getComputedStyle(option).color, ground(option)],
+    said: [getComputedStyle(list, '::after').color, ground(list)],
+  };
+}"""
+
+
+@pytest.mark.parametrize("scheme", shots.THEMES)
+def test_the_search_is_legible_in_both_palettes(chromium, explorer, scheme):
+    # AC (#463): the search's text meets WCAG AA in both themes: what is typed, the
+    # empty field's line, the line over it, a listed name, and the sentence for a
+    # name with no match. Each read with the ground it is drawn on.
+    page = chromium.new_page(**shots.VIEWPORTS["desktop"], color_scheme=scheme)
+    try:
+        page.goto(explorer, wait_until="networkidle")
+        page.locator("circle.cm-event").first.wait_for()
+        page.locator(_SEARCH).click()
+        page.keyboard.type("Jor")
+        page.locator("#find-a-pilot [role=option]").first.wait_for()
+        listed = page.evaluate(_SEARCH_INKS)
+        page.keyboard.type("zzq")
+        page.wait_for_function("(" + _LISTED + ")()?.options === 0")
+        unmatched = page.evaluate(_SEARCH_INKS)
+    finally:
+        page.close()
+
+    read = {**unmatched, "option": listed["option"]}
+    for what, (ink, ground) in read.items():
+        assert contrast_ratio(_over(ink, ground), _over(ground, ground)) >= 4.5, (what, ink, ground)
 
 
 # --- A pilot's Specialisation card (issue #419) ---

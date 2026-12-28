@@ -1912,11 +1912,44 @@ the same date, and the wording rule is `CONTEXT.md`'s "On record".
 
 _Amended 2026-11-18 (#340), at the maintainer's look at the whole app:_ the one line
 on what the format and the app are is gone, so the title stands straight over the
-figures; and every event's dot states its name under the pointer, where only a
+figures (_until 2026-12-29, #463: a line and a pilot search stand between them_); and every event's dot states its name under the pointer, where only a
 major's did. Both are his rulings. The two bullets they change are marked below.
 
+_Amended 2026-12-29 (#463), the pick on #462 (version A, the hero, from a clickable
+sketch of three on 2026-12-28):_ the page leads with a pilot search. The head is
+the title, one line ("Find a pilot's events, decks and finishes.") and the search,
+the three centred and no wider than 720px, above the six figures. Everything under
+it is as it was, in its order. Pilot views were 167 of the 262 draws in the app's
+own record from 2026-11-17 to 2026-12-13, and the page a visit opens on had no way
+to look a pilot up.
+
+- **What a pick does.** Typing narrows the pilots on record, and a name taken by a
+  click, a tap or Enter opens the Pilots tab at its top on that pilot's overview,
+  with the Pilots picker holding the name: what a clicked name does (#333). The
+  search holds a pilot's key. It is emptied by the pick, so coming back finds it
+  ready. A name with no match says "No pilot on record by that name." where the
+  names would be listed, and opens nothing.
+- **The title is 44px** (31px on a phone), where it was 34 and 28, and centred.
+  The line under it is 17px in the dimmed ink. It brings back a line of text the
+  page lost on 2026-11-18 (#340); it came with the version picked.
+- **The field** is the app's search drawn as the page's first control: 60px tall
+  (54px on a phone), its text 18px (17px), on the card surface with a 1.5px edge
+  in the accent and a 10px radius, no arrow and no clear glyph. 720px wide on a
+  desktop and the page's width on a phone. The empty field says "Search 1,432
+  pilots", the count read from the graph. The focus ring goes round the field.
+- **No pilot is named** on the page unless the reader typed for one: no example
+  names. No privacy line beside the search: the footer carries the offer on every
+  tab, and the Pilots tab shows it as the page opens.
+- **Measured**, on the running app at 1440px in both palettes: the least contrast among the typed text, the empty field's line, the
+  line over it, a listed name and the no-match sentence is 7.46 to 1.
+- **What it costs the first load.** The search carries the pilot list a second
+  time (it opts out of the API schema, as every search does). The page as
+  transferred went from 233,741 to 234,935 bytes, 1.2 KB, and from 1,378,955 to
+  1,429,876 uncompressed.
+
 - **Seven parts, top to bottom.** The format's name and the one line (_the line went
-  on 2026-11-18, #340: six parts_). Six figures
+  on 2026-11-18, #340: six parts; since 2026-12-29, #463, the name, one line and a
+  pilot search lead the page: eight parts_). Six figures
   in one panel, a card as wide as the cards under it, in six cells parted by
   hairlines: pilots, events, decks, cards, archetypes and the largest field, each
   cell its figure, its name, then the newest year's (_a row on a hairline, each
@@ -1968,7 +2001,7 @@ major's did. Both are his rulings. The two bullets they change are marked below.
   prototype rounded to "8%").
 - **Three sizes and one ramp are this page's own.** The format's name is the
   page-name role at 34px (28px on a phone, where a subject's page name is 30 and
-  24): it is the site's landing title. A figure is 38px (32px), in the body face
+  24): it is the site's landing title (_44px and 31px since 2026-12-29, #463_). A figure is 38px (32px), in the body face
   and proportional figures (§3), where a tile's figure is 26px in the display
   face: six of them are the page's subject, not a head over it. The first-played
   ramp is one hue in four stops from deep to pale, `#9c3a12`, the pilot orange

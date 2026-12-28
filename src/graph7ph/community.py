@@ -4,7 +4,12 @@ The landing page. The title, then the community's own numbers, which no other ta
 shows: six figures, every event as a dot, the pilots on record over the events of
 each month, each year's pilots by the year they first played, and a doorway to each
 content tab. The line on what the format and the app are went on 2026-11-18 (issue
-#340): the maintainer ruled the page needs only its title over its figures.
+#340).
+
+Since issue #463 the title is the head of a pilot search: the title, one line on
+what a search finds, then the app's search, then the figures. The search is a
+control of the app's, so the title and the line are their own markup
+(:func:`head`), set above it, and the page is everything under it.
 
 Pure markup and one page script. :func:`page` takes the ``community`` block of the
 figures file (``figures._community``) and returns the HTML the app sets in a
@@ -24,6 +29,8 @@ from datetime import date
 from graph7ph import numfmt, palette, parts, theme
 
 TITLE = "Australian 7 Point Highlander"
+# What the search under the title finds, in the words of the Pilots doorway.
+FINDS = "Find a pilot's events, decks and finishes."
 SOURCE = "Built from results the community reports on Moxfield."
 
 # A doorway to each content tab: the tab's own label, which is what a click opens
@@ -221,14 +228,22 @@ def _chart_data(record: dict) -> str:
         "'", "&#x27;")
 
 
-def page(record: dict) -> str:
-    """The Community page for the ``community`` block of a bundle's figures."""
+def head() -> str:
+    """The title and the line under it, which the pilot search sits beneath (#463)."""
     return (
-        f"<div class='community' data-record='{_chart_data(record)}'>"
         "<section class='cm-intro'>"
         # The format's name keeps its last three words on one line.
         f"<h2 class='page-name'>{TITLE.replace(' ', '&nbsp;').replace('&nbsp;', ' ', 1)}</h2>"
+        f"<p class='cm-finds'>{html.escape(FINDS)}</p>"
         "</section>"
+    )
+
+
+def page(record: dict) -> str:
+    """The Community page under its head, for the ``community`` block of a bundle's
+    figures."""
+    return (
+        f"<div class='community' data-record='{_chart_data(record)}'>"
         f"{_figures(record)}"
         f"<p class='cm-source'>{SOURCE}</p>"
         + _events_card(record) + _pair_card(record) + _years_card(record)
