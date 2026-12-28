@@ -3791,6 +3791,30 @@ def _assert_opened(page, tab: str, name: str, address: str) -> None:
     _assert_same_document(page, address)
 
 
+@pytest.mark.parametrize("width", ["phone", "desktop"])
+def test_the_name_in_the_header_opens_the_community_page(chromium, explorer, width):
+    # The name in the header is the way home: from any tab, a click on it opens
+    # Community, the page the site opens on, at its top, with nothing loaded and the
+    # address left alone. It still reads as the name: the main ink, no underline.
+    page = _loaded(chromium, explorer, width)
+    try:
+        address = _marked(page)
+        name = page.locator(".masthead .brand-name")
+        ink, line = name.evaluate(
+            "el => [getComputedStyle(el).color, getComputedStyle(el.closest('a')).textDecorationLine]")
+        name.click()
+
+        page.locator("circle.cm-event").first.wait_for()
+        assert page.get_by_role("tab", name="Community", exact=True).get_attribute(
+            "aria-selected") == "true"
+        assert page.evaluate("scrollY") == 0
+        _assert_same_document(page, address)
+    finally:
+        page.close()
+
+    assert (ink, line) == (_rgb(TOKENS["text"]), "none")
+
+
 def _names_on_show(page, kind: str, within: str = ""):
     """The names on the open tab that open a ``kind``'s page, inside ``within``."""
     return page.locator(f"{within} a[data-opens={kind}]").locator("visible=true")

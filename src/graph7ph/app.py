@@ -168,7 +168,8 @@ _PAGE_TABS = {"pilot": "Players", "card": "Cards", "archetype": "Archetypes"}
 # any pick's does.
 #
 # A doorway on the Community page names a tab by its label (`community.DOORS`,
-# issue #346). The click opens that tab at its top, and sets nothing.
+# issue #346). The click opens that tab at its top, and sets nothing. The name in
+# the header is one more, naming Community: the way home from any tab.
 #
 # A link to an FAQ entry names the entry's box by its id (`#faq-...`): a chart's
 # "How this is measured", the privacy line's "How to ask", and each question in the
@@ -2148,17 +2149,20 @@ def _masthead_html(cov: Coverage, built_iso: str | None) -> str:
     the full one, which would not leave the strip its room, and it is the page's one
     top-level heading. The mark is decoration beside a name that says the same.
 
+    The two are one link home: it carries the label of the tab the site opens on,
+    and a click opens that tab as a doorway's does (``_JUMPS_JS``).
+
     The switch between the two palettes ends the row, after the freshness line
     (issue #451): a sun while the page is dark, a moon while it is light. The
     stylesheet shows the one that fits and the head's script answers the press
     (``theme.theme_head``), so the markup is the same in either palette.
     """
     return (
-        "<div class='brand'>"
+        "<a class='brand' href='#' data-tab='Community'>"
         "<span class='brand-mark' aria-hidden='true'>"
         f"{theme.mark_svg('var(--accent-bright)', 'var(--bg)')}</span>"
         f"<h1 class='brand-name'>{theme.TAB_TITLE}</h1>"
-        "</div>"
+        "</a>"
         f"<div class='freshness tabular'><span>{_freshness(cov, built_iso)}</span>"
         f"{theme.SWITCH_HTML}</div>"
     )

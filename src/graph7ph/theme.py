@@ -344,6 +344,8 @@ def build_css() -> str:
   border-bottom: 1px solid var(--border);
 }}
 .brand {{ grid-area: 1 / 1; display: flex; align-items: center; gap: 0.55rem; }}
+/* The mark and the name are a link home, and read as the name: no underline. */
+.masthead a.brand {{ text-decoration: none; }}
 .brand-mark svg {{ display: block; width: 24px; height: 24px; }}
 /* The page's one top-level heading, set at the row's scale. Every property Gradio
    gives a heading in an HTML block is stated, margin and padding included. */

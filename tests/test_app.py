@@ -1089,6 +1089,21 @@ def test_the_header_names_the_app_and_says_how_fresh_the_data_is():
     assert "<svg" in html  # the graph mark
 
 
+def test_the_headers_mark_and_name_are_one_link_to_the_community_page():
+    # The name is the way home: the mark and the name are one link carrying the
+    # label of the tab the site opens on, which is what a click on it opens
+    # (`_JUMPS_JS`, as a doorway does). The name stays the page's one heading.
+    html = _masthead_html(
+        Coverage(events=2, pilots=2, decks=3, cards=121, first_year=2025, last_year=2025),
+        None,
+    )
+
+    link = html[html.index("<a "):html.index("</a>")]
+    assert link.startswith("<a class='brand' href='#' data-tab='Community'>")
+    assert "<svg" in link and ">7PH Graph</h1>" in link
+    assert html.count("<a ") == 1
+
+
 def test_the_header_survives_an_unknown_build():
     # A bundle with no readable stamp says what it can, as the footer does.
     html = _masthead_html(
