@@ -93,6 +93,40 @@ def test_the_app_opens_on_the_community_page_filled_from_the_figures_file(
     assert [tab for tab, _ in community.DOORS] == tabs[1:-1]
 
 
+def test_the_community_page_leads_with_a_pilot_search_that_opens_the_pilots_page(
+    tmp_path, snapshot_dir
+):
+    # Issue #463: the page the site opens on leads with a pilot search, between the
+    # title and the figures. It offers the pilots the Pilots picker offers, by key,
+    # says what it searches while empty, and carries its list once (no API schema).
+    # A pick sets what a clicked name sets for a pilot, the Pilots picker and its
+    # view, whose own change draws the page; and it empties the search, so coming
+    # back to Community finds it ready for another name.
+    import gradio as gr
+    from graph7ph import community
+
+    demo = _built_demo(tmp_path, snapshot_dir)
+    parts = [b for b in _tab_blocks(demo, "Community")
+             if isinstance(b, (gr.HTML, gr.Dropdown))]
+    picker = next(b for b in demo.blocks.values() if b.elem_id == "pilot-search")
+
+    assert [b.elem_id for b in parts] == ["community-head", "find-a-pilot", "community"]
+    head, search, _ = parts
+    assert head.value == community.head()
+    assert search.choices == picker.choices and search.value is None
+    assert search.skip_api
+    load = next(dep for dep in demo.fns.values() if "find-a-pilot" in (dep.js or ""))
+    assert f'"find-a-pilot": "Search {len(picker.choices):,} pilots"' in load.js
+
+    answer = next(dep for dep in demo.fns.values()
+                  if dep.fn and [block for block, _ in dep.targets] == [search._id])
+    assert [b.elem_id or b.choices[0][1] for b in answer.outputs] == [
+        "pilot-search", "pilot_overview", "find-a-pilot"]
+    assert answer.fn("Jordan C") == ["Jordan C", "pilot_overview", None]
+    # A field emptied by hand names nobody, and opens nothing.
+    assert answer.fn(None) == [gr.update(), gr.update(), None]
+
+
 def test_cold_start_opens_on_a_drawn_page_and_metagame_is_drawn_behind_it(
     tmp_path, snapshot_dir
 ):
@@ -1715,7 +1749,8 @@ def test_the_subject_controls_ship_their_choices_without_the_api_schema(tmp_path
     # and the small options are chip selectors, which keep their schema. Were the
     # opt-out silently off, or a switch on more than the dropdowns, one of the two
     # halves below would fail.
-    assert len(quiet) == 7 and all(b.skip_api for b in quiet)
+    # Eight since #463: the Community page's pilot search is one more.
+    assert len(quiet) == 8 and all(b.skip_api for b in quiet)
     assert documented and not any(b.skip_api for b in documented)
 
     for b in quiet:
