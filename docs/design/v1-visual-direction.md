@@ -1951,7 +1951,7 @@ to look a pilot up.
   on 2026-11-18, #340: six parts; since 2026-12-29, #463, the name, one line and a
   pilot search lead the page: eight parts_). Six figures
   in one panel, a card as wide as the cards under it, in six cells parted by
-  hairlines: pilots, events, decks, cards, archetypes and the largest field, each
+  hairlines: players, events, decks, cards, archetypes and the largest field, each
   cell its figure, its name, then the newest year's (_a row on a hairline, each
   label with the dot of its kind, until 2026-12-29, #465: the maintainer picked the
   panel from three prototypes, kept at the tag `archive/prototype-home-figures`_).
