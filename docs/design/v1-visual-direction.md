@@ -1075,7 +1075,9 @@ carries a dated note pointing here.
   1440 (it was 454px) and at 477px at 390 (it was 593px). Below 1100px the strip takes
   its own row under the name and the freshness (§11). _Amended 2026-11-16 (#332):
   below 1140px, for a first tab 33px wider._ _Amended 2026-11-17 (#346): below
-  1240px, for an eighth tab._
+  1240px, for an eighth tab._ _Amended 2026-12-29: the mark and the name are one
+  link home. A click opens Community, the tab the site opens on, at its top, from
+  any tab; it looks as it did, with no underline._
 - **The switch ends the header row** (#451), after the freshness line: a round 36px
   button, a sun while the page is dark and a moon while it is light. A press flips the
   page at once and is kept in the reader's browser. On a phone the freshness line wraps
