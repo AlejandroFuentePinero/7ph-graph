@@ -39,22 +39,18 @@ DOORS: tuple[tuple[str, str], ...] = (
 )
 
 
-# Each figure's label carries the dot of its kind in its kind's own colour.
-_KIND = {"pilots": "Pilot", "events": "Event", "decks": "Deck", "cards": "Card",
-         "archetypes": "Archetype"}
-
-def _dot(kind: str) -> str:
-    return f"<span class='cm-dot' style='--k:{palette.KIND_COLOURS[kind]}'></span>"
+# The five counts of the figures panel, in its order; the sixth is the largest field.
+_COUNTS = ("pilots", "events", "decks", "cards", "archetypes")
 
 
 def _figures(record: dict) -> str:
-    """The six figures, each with the newest year's beneath."""
+    """The six figures in one panel: each figure, its name, the newest year's beneath."""
     latest = record["years"][-1]
 
-    def figure(kind: str, label: str, value: int, beneath: str) -> str:
+    def figure(label: str, value: int, beneath: str) -> str:
         return (
-            f"<div class='cm-fig'><div class='cm-label t-control-label'>{_dot(kind)}{label}</div>"
-            f"<div class='cm-value'>{value:,}</div>"
+            f"<div class='cm-fig'><div class='cm-value'>{value:,}</div>"
+            f"<div class='cm-label'>{label}</div>"
             f"<div class='cm-beneath'>{html.escape(beneath)}</div></div>"
         )
 
@@ -65,11 +61,11 @@ def _figures(record: dict) -> str:
     return (
         "<section class='cm-figures' aria-label='The record in six numbers'>"
         + "".join(
-            figure(kind, name.capitalize(), record["totals"][name],
+            figure(name.capitalize(), record["totals"][name],
                    f"{record['this_year'][name]:,} in {latest}")
-            for name, kind in _KIND.items()
+            for name in _COUNTS
         )
-        + figure("Event", "Largest field", largest["players"], where)
+        + figure("Largest field", largest["players"], where)
         + "</section>"
     )
 

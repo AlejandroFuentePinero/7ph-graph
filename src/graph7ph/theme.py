@@ -1851,7 +1851,7 @@ footer {{ display: none !important; }}
 .provenance .t-caption {{ color: var(--text-mute); }}
 
 /* The Community page (#346, `graph7ph.community`): the landing page. The title and
-   the one line, six figures in a row, three cards of hand-drawn charts, and a
+   the one line, six figures in a panel, three cards of hand-drawn charts, and a
    doorway to each content tab. The cards, their titles and their captions are the
    app's own (§12, the caption rule); what is set here is what only this page has.
 
@@ -1862,20 +1862,25 @@ footer {{ display: none !important; }}
    which hue is the graph's to say (`render`). */
 .community {{ padding-top: 1.5rem; }}
 .cm-intro .page-name {{ font-size: 34px; text-wrap: balance; }}
-/* Six figures on one hairline, each parted from the next by another: a row of
-   readings, not six cards (the tiles of a subject's page are cards). */
-.cm-figures {{
+/* Six figures in one panel (#465): a card as wide as the cards under it, in six
+   cells parted by hairlines. Each cell is centred: the figure, its name, then the
+   newest year's. The edges are named with the page, since Gradio takes the width
+   off every edge inside an HTML block. */
+.community .cm-figures {{
   display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
-  margin: 2.5rem 0 0.85rem; border-top: 1px solid var(--border);
+  margin: 2rem 0 0.85rem; padding: 1.4rem 0 1.3rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  font-variant-numeric: tabular-nums;
 }}
-.cm-fig {{ padding: 1.25rem 1.25rem 0.4rem 0; min-width: 0; }}
-.cm-fig + .cm-fig {{ padding-left: 1.25rem; border-left: 1px solid var(--border); }}
-/* A figure's label and a panel's are in the control-label role (§3), set above. */
-.cm-label {{ display: flex; align-items: center; gap: 8px; line-height: 1; }}
-.cm-dot {{ flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--k); }}
+.cm-fig {{ min-width: 0; padding: 0 1.25rem; text-align: center; }}
+.community .cm-fig + .cm-fig {{ border-left: 1px solid var(--border); }}
 .cm-value {{
-  font-size: 38px; font-weight: 600; line-height: 1.1; letter-spacing: -0.02em;
-  color: var(--text); margin: 0.75rem 0 0.1rem;
+  font-size: 34px; font-weight: 600; line-height: 1.1; letter-spacing: -0.02em;
+  color: var(--text);
+}}
+.cm-label {{
+  font-size: 15px; font-weight: 500; line-height: 1.4; color: var(--text-dim);
+  margin-top: 0.3rem;
 }}
 .cm-beneath, .community .cm-source {{ font-size: 13px; line-height: 1.5; color: var(--text-mute); }}
 .community .cm-source {{ margin: 0 0 1.75rem; max-width: none; }}
@@ -1979,9 +1984,8 @@ footer {{ display: none !important; }}
 .cm-tip b {{ display: block; font-size: 14px; font-weight: 600; color: var(--text); }}
 
 @media (min-width: 641px) and (max-width: 1000px) {{
-  .cm-figures {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }}
-  .cm-fig:nth-child(3n + 1) {{ border-left: 0; padding-left: 0; }}
-  .cm-fig:nth-child(n + 4) {{ border-top: 1px solid var(--border); }}
+  .community .cm-figures {{ grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 1.4rem; }}
+  .community .cm-fig:nth-child(3n + 1) {{ border-left: 0; }}
 }}
 @media (max-width: 900px) {{
   .cm-doors {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
@@ -1989,12 +1993,13 @@ footer {{ display: none !important; }}
 @media (max-width: 640px) {{
   .community {{ padding-top: 0.75rem; }}
   .cm-intro .page-name {{ font-size: 28px; }}
-  .cm-figures {{ grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 1.75rem; }}
-  .cm-fig {{ padding: 1rem 0.75rem 0.75rem 0; }}
-  .cm-fig + .cm-fig {{ padding-left: 1rem; }}
-  .cm-fig:nth-child(odd) {{ border-left: 0; padding-left: 0; }}
-  .cm-fig:nth-child(n + 3) {{ border-top: 1px solid var(--border); }}
-  .cm-value {{ font-size: 32px; }}
+  .community .cm-figures {{
+    grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 1.2rem;
+    margin-top: 1.25rem; padding: 1.1rem 0;
+  }}
+  .cm-fig {{ padding: 0 0.6rem; }}
+  .community .cm-fig:nth-child(odd) {{ border-left: 0; }}
+  .cm-value {{ font-size: 26px; }}
   .cm-row {{ grid-template-columns: 52px minmax(0, 1fr); gap: 8px; }}
   .cm-doors {{ gap: 0.6rem; }}
   .cm-doors a.cm-door {{ padding: 1rem; }}

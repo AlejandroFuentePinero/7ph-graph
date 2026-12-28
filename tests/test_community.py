@@ -64,7 +64,7 @@ def test_the_page_runs_title_figures_source_three_charts_then_doorways():
     # the format and the app are was taken off the page (issue #340).
     text = _text(community.page(RECORD))
 
-    assert text.startswith("Australian 7 Point Highlander Pilots")
+    assert text.startswith("Australian 7 Point Highlander 1,058 Pilots")
     assert "singleton" not in text and "Spikes" not in text
     assert _in_order(
         text,
@@ -95,10 +95,25 @@ def test_the_six_figures_each_show_the_count_and_the_newest_years_beneath():
 
     assert _in_order(
         text,
-        "Pilots 1,058 10 in 2026", "Events 6 2 in 2026", "Decks 65 12 in 2026",
-        "Cards 8 5 in 2026", "Archetypes 4 1 in 2026", "Largest field 90 Major25, 2025",
+        "1,058 Pilots 10 in 2026", "6 Events 2 in 2026", "65 Decks 12 in 2026",
+        "8 Cards 5 in 2026", "4 Archetypes 1 in 2026", "90 Largest field Major25, 2025",
     )
     assert "*" not in text
+
+
+def test_the_six_figures_are_one_panel_of_six_cells_with_no_colour_dot():
+    # The figures are one panel, each cell its figure, its name, then the newest
+    # year's, and no cell carries a dot or a hue of its kind (issue #465).
+    markup = community.page(RECORD)
+    panel = markup.split("class='cm-figures'", 1)[1].split("</section>", 1)[0]
+
+    assert markup.count("class='cm-figures'") == 1
+    assert panel.count("class='cm-fig'") == 6
+    assert len(re.findall(
+        r"class='cm-fig'><div class='cm-value'>[^<]+</div><div class='cm-label'>[^<]+</div>"
+        r"<div class='cm-beneath'>[^<]+</div></div>", panel)) == 6
+    assert "cm-dot" not in markup
+    assert "--k" not in panel and "style=" not in panel
 
 
 def test_a_largest_field_that_is_no_major_shows_its_year_and_no_name():
@@ -106,7 +121,7 @@ def test_a_largest_field_that_is_no_major_shows_its_year_and_no_name():
     # largest field on a small record need not be one.
     record = RECORD | {"largest_field": {"players": 80, "year": 2026, "major": None}}
 
-    assert "Largest field 80 2026 Built from" in _text(community.page(record))
+    assert "80 Largest field 2026 Built from" in _text(community.page(record))
 
 
 def test_the_key_counts_the_majors_and_the_other_events_in_the_leaderboards_words():
