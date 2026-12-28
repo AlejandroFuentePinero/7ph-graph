@@ -1851,17 +1851,56 @@ footer {{ display: none !important; }}
 .provenance .t-caption {{ color: var(--text-mute); }}
 
 /* The Community page (#346, `graph7ph.community`): the landing page. The title and
-   the one line, six figures in a row, three cards of hand-drawn charts, and a
-   doorway to each content tab. The cards, their titles and their captions are the
-   app's own (§12, the caption rule); what is set here is what only this page has.
+   one line over a pilot search (#463), six figures in a row, three cards of
+   hand-drawn charts, and a doorway to each content tab. The cards, their titles and
+   their captions are the app's own (§12, the caption rule); what is set here is
+   what only this page has.
 
    Every element states its own colour: Gradio colours everything inside an HTML
    block (`.prose *`), so one left to inherit takes the main ink. A paragraph is
    named with the page as well, or the body rule (`.prose p`) outranks it and gives
    it the body's ink and measure. A hue arrives on the element as `--k`, since
    which hue is the graph's to say (`render`). */
-.community {{ padding-top: 1.5rem; }}
-.cm-intro .page-name {{ font-size: 34px; text-wrap: balance; }}
+.community {{ padding-top: 0; }}
+/* The head (#463, the look picked on #462): the title and one line, centred over
+   the pilot search, the three no wider than 720px. The title is the site's landing
+   title, a step over what it was (34px). */
+.cm-intro {{ max-width: 720px; margin: 3.5rem auto 0; text-align: center; }}
+.cm-intro .page-name {{ font-size: 44px; line-height: 1.1; text-wrap: balance; }}
+.cm-intro p.cm-finds {{
+  font-size: 17px; line-height: 1.5; color: var(--text-dim);
+  margin: 0.6rem auto 0.4rem; max-width: none;
+}}
+/* The search is the app's own search, drawn as the page's first control: no block
+   round it, a field 60px tall with the accent's edge, and no arrow, since it is
+   typed into and holds nothing once a name is picked. The focus ring goes round
+   the field and not the text inside it. */
+.gradio-container #find-a-pilot {{
+  max-width: 720px; margin: 0 auto; padding: 0; border: 0; background: transparent;
+  overflow: visible;
+}}
+/* Gradio sets a lone field in a `.form` of its own, filled with the border colour
+   and clipped: the fill showed as a band across the page, and the clip cut the
+   focus ring. */
+.gradio-container .form:has(> #find-a-pilot) {{
+  background: transparent; border: 0; overflow: visible;
+}}
+#find-a-pilot .container > .wrap {{
+  background: var(--surface); border-radius: 10px;
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}}
+#find-a-pilot .container > .wrap:focus-within {{
+  outline: 2px solid var(--accent-bright); outline-offset: 2px;
+}}
+#find-a-pilot .wrap-inner {{ box-sizing: border-box; min-height: 60px; padding: 0 20px; }}
+#find-a-pilot input {{ font-size: 18px; color: var(--text); outline: none; }}
+#find-a-pilot input::placeholder {{ color: var(--text-dim); opacity: 1; }}
+#find-a-pilot .icon-wrap {{ display: none; }}
+/* A name with no match says so where the names would be listed. */
+#find-a-pilot .option-list:not(:has([role=option]))::after {{
+  content: "No pilot on record by that name."; display: block;
+  padding: 0.75rem 24px; font-size: 15px; color: var(--text-dim);
+}}
 /* Six figures on one hairline, each parted from the next by another: a row of
    readings, not six cards (the tiles of a subject's page are cards). */
 .cm-figures {{
@@ -1987,8 +2026,11 @@ footer {{ display: none !important; }}
   .cm-doors {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
 }}
 @media (max-width: 640px) {{
-  .community {{ padding-top: 0.75rem; }}
-  .cm-intro .page-name {{ font-size: 28px; }}
+  .cm-intro {{ margin-top: 2rem; }}
+  .cm-intro .page-name {{ font-size: 31px; }}
+  #find-a-pilot .wrap-inner {{ min-height: 54px; padding: 0 14px; }}
+  #find-a-pilot input {{ font-size: 17px; }}
+  #find-a-pilot .option-list:not(:has([role=option]))::after {{ padding: 0.75rem 18px; }}
   .cm-figures {{ grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 1.75rem; }}
   .cm-fig {{ padding: 1rem 0.75rem 0.75rem 0; }}
   .cm-fig + .cm-fig {{ padding-left: 1rem; }}
