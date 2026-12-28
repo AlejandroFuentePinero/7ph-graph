@@ -5027,6 +5027,61 @@ def test_on_a_phone_nothing_on_the_community_page_is_cut_off_or_scrolls_sideways
     assert read["sideways"] <= 0
 
 
+# The six figures' panel against the first card under it (issue #465).
+_FIGURES_PANEL = """() => {
+  const page = document.querySelector('#community .community');
+  const panel = page.querySelector('.cm-figures'), card = page.querySelector('.cm-card');
+  const box = (node) => node.getBoundingClientRect();
+  const look = (node) => {
+    const style = getComputedStyle(node);
+    return [style.backgroundColor, style.borderTopWidth, style.borderTopColor,
+            style.borderTopLeftRadius];
+  };
+  const cells = [...panel.querySelectorAll('.cm-fig')];
+  return {
+    edges: [box(panel).left, box(panel).right], cardEdges: [box(card).left, box(card).right],
+    look: look(panel), cardLook: look(card),
+    across: new Set(cells.map(cell => Math.round(box(cell).left))).size,
+    cells: cells.length,
+    stacked: cells.every(cell => {
+      const [value, name, beneath] = ['.cm-value', '.cm-label', '.cm-beneath']
+        .map(part => box(cell.querySelector(part)));
+      return value.bottom <= name.top + 0.5 && name.bottom <= beneath.top + 0.5
+        && value.left >= box(cell).left - 0.5 && value.right <= box(cell).right + 0.5
+        && name.left >= box(cell).left - 0.5 && name.right <= box(cell).right + 0.5
+        && beneath.left >= box(cell).left - 0.5 && beneath.right <= box(cell).right + 0.5;
+    }),
+    oneLine: cells.every(cell => box(cell.querySelector('.cm-value')).height < 50),
+    dots: page.querySelectorAll('.cm-dot').length,
+    sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  };
+}"""
+
+
+@pytest.mark.parametrize("width, across", [(1440, 6), (820, 3), (390, 2)])
+def test_the_six_figures_are_one_panel_edge_to_edge_with_the_cards(
+    chromium, served, width, across
+):
+    # AC (#465): the figures are one card on the page's surface, as wide as the
+    # cards under it, six cells across on a desktop, three on a tablet and two on
+    # a phone, each cell its figure over its name over its note, with no dot.
+    url, _ = served
+    page = chromium.new_page(viewport={"width": width, "height": 900})
+    try:
+        page.goto(url, wait_until="networkidle")
+        page.locator("circle.cm-event").first.wait_for()
+        read = page.evaluate(_FIGURES_PANEL)
+    finally:
+        page.close()
+
+    assert read["edges"] == read["cardEdges"]
+    assert read["look"] == read["cardLook"] and read["look"][1] == "1px"
+    assert (read["cells"], read["across"]) == (6, across)
+    assert read["stacked"] and read["oneLine"]
+    assert read["dots"] == 0
+    assert read["sideways"] <= 0
+
+
 _TIP = """() => {
   const tip = document.querySelector('#community .cm-tip');
   if (getComputedStyle(tip).display === 'none') return null;
