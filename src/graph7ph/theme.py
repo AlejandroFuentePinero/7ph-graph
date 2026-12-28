@@ -233,13 +233,13 @@ FIGURE_BLUE = palette.CATEGORICAL[0]
 
 
 # The FAQ category tags and the hue each is tinted with. The three entity categories
-# take the graph's own colour for that node kind, so a "Pilots" tag and a pilot node are
+# take the graph's own colour for that node kind, so a "Players" tag and a pilot node are
 # the same orange; the shared primitive every metric is built on belongs to no entity, so
 # it takes the neutral surface instead of a ninth hue (§5-6: colour names entities).
 FAQ_TAGS: dict[str, str | None] = {
     "Metric": None,
     "Archetypes": palette.CATEGORICAL[3],
-    "Pilots": palette.CATEGORICAL[1],
+    "Players": palette.CATEGORICAL[1],
     "Cards": palette.CATEGORICAL[2],
 }
 
@@ -1898,7 +1898,7 @@ footer {{ display: none !important; }}
 #find-a-pilot .icon-wrap {{ display: none; }}
 /* A name with no match says so where the names would be listed. */
 #find-a-pilot .option-list:not(:has([role=option]))::after {{
-  content: "No pilot on record by that name."; display: block;
+  content: "No player on record by that name."; display: block;
   padding: 0.75rem 24px; font-size: 15px; color: var(--text-dim);
 }}
 /* Six figures on one hairline, each parted from the next by another: a row of
@@ -2164,7 +2164,7 @@ def dark_theme():
 _APP_TITLE = "7 Point Highlander Graph"
 _APP_DESCRIPTION = (
     "An interactive knowledge graph of the Australian 7 Point Highlander metagame: "
-    "events, pilots, decks, and cards, for exploration and analytics."
+    "events, players, decks, and cards, for exploration and analytics."
 )
 _APP_URL = "https://www.7phgraph.com"
 

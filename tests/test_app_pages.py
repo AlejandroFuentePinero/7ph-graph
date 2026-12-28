@@ -150,10 +150,10 @@ def _table_rows(markup: str) -> list[list[str]]:
 
 
 def test_a_pilots_descriptor_says_the_years_they_are_on_record():
-    assert _pilot_descriptor([_deck()]) == "Pilot, on record in 2024."
+    assert _pilot_descriptor([_deck()]) == "Player, on record in 2024."
     assert _pilot_descriptor(
         [_deck(date=datetime(2026, 1, 9)), _deck(date=datetime(2023, 5, 1))]
-    ) == "Pilot, on record from 2023 to 2026."
+    ) == "Player, on record from 2023 to 2026."
 
 
 # --- The player card in a pilot's head (issue #412) ---
@@ -3095,7 +3095,7 @@ def test_a_drawn_pilot_page_is_its_head_then_its_finishes_and_no_graph(demo):
     # The name and the descriptor, then the leaderboard's box (issue #412). The
     # fixture holds no major event, and its pilot two events: the box alone.
     assert (head.index("page-name") < head.index("Jordan C")
-            < head.index("Pilot, on record in 2025.") < head.index("Player leaderboard")
+            < head.index("Player, on record in 2025.") < head.index("Player leaderboard")
             < head.index("Not ranked yet") < head.index("0 of 5 major events"))
     assert _tile_labels(head) == ["Player leaderboard"]
     # The fixture's two events, so no chart: their facts, newest first.

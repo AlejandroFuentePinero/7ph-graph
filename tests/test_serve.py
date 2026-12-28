@@ -72,6 +72,9 @@ def test_the_page_as_served_carries_the_apps_own_preview_card_and_no_other(clien
     assert card.pop("twitter:description") == description
     assert len(description) == 1
     assert "knowledge graph of the Australian 7 Point Highlander metagame" in description[0]
+    # The people are players on every surface, the card a link unfurls to included
+    # (issue #464).
+    assert "events, players, decks, and cards" in description[0]
     assert card == {
         "og:type": ["website"],
         "og:title": ["7 Point Highlander Graph"],

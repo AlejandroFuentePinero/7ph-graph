@@ -2878,3 +2878,36 @@ and this is that chart carried over, its parts shared. The reasoning is ADR 0013
 
   Super Shredder draws no hollow column, so its card has no key line and is 28px
   shorter. Nothing scrolls sideways at 390px in any case.
+
+## Player, not pilot (#464)
+
+_Added 2026-12-29, asked for by the owner on 2026-12-28. Every earlier section that
+writes "pilot" in a label, a heading or a quoted line of the page describes what was
+there then. The code's names in those sections (`_pilot_tiles`, `#pilot-overview`,
+the `Pilot` node) are still the code's._
+
+- **One word for a person.** Everything a visitor reads says "player": the tab
+  ("Players", second on the strip), its doorway on Community, "Player overview",
+  the "Player" and "Second player (required)" searches and their placeholders
+  ("Search 1,432 players"), the line under a name ("Player, on record from 2022 to
+  2026."), the messages, the FAQ's tag, questions and answers, the footer's count,
+  the standings' "other players are not ranked yet", the description a shared
+  link unfurls to, and the home search from #463 ("Find a player's events, decks
+  and finishes.", "No player on record by that name."). "Player" is the word the community uses for itself, and the
+  leaderboard already said it.
+- **A field is counted in entrants.** Community said "players" for a field's count,
+  which holds everyone who entered, on record or not. Under one word that count and
+  the players on record would be two kinds of number, so an event is "sized by its
+  entrants" and its dot says "311 entrants". At a teams event the page still counts
+  the people on record in place of the field, under the field's word.
+- **The label no name could be recovered for** is "Unnamed player". It is written
+  at build time, so the bundle was rebuilt and the baseline captured with it; no
+  count moved.
+- **What stays "pilot"**: the code, the schema, the curation files, element ids, FAQ
+  anchors (`#faq-pilot-page`), and the usage record's view keys (`pilot_overview`,
+  `pilot_head_to_head`), so the counts before and after can be compared. A name the
+  source gave keeps its own words.
+- **Held by tests**: nothing the built app opens with says "pilot", and a browser walk
+  reads every screen (each tab, Players with nobody, one player, two and the same
+  one twice) for the word in text, accessible names, hover text and placeholders,
+  on the suite's snapshot and on the real record.
