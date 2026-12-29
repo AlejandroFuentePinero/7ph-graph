@@ -118,6 +118,12 @@ none of what follows can take the upload back:
    ([scripts/check_live_page.py](../scripts/check_live_page.py), which can also
    be run by hand against any address).
 
+A run ends by saying what it did. `Deployed <commit>` means the Space is now named
+for that commit. When every file this tree ships is one the Space already holds (a
+commit that changed only a test or a doc), the Hub makes no commit, and the run
+ends `Nothing to upload` with both names: the one the Space still carries and this
+tree's. The Space is waited for and its page loaded either way.
+
 A failure of either ends the run with a banner and a failing status. The banner
 says what was seen and how to go back: the commit the Space ran before, read from
 the name of its last deploy, and the three commands that check it out beside this
