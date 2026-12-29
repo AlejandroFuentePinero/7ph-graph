@@ -5372,7 +5372,15 @@ def test_a_name_picked_in_the_community_search_opens_that_pilots_page(
 
         _assert_opened(page, "Players", PILOT, address)
         assert shots.field(page, "Player").input_value() == PILOT
-        assert page.evaluate("scrollY") == 0
+        # At the head of the pilot's page, not where Community was left. Not pinned
+        # to the very top: a pick brings its result into view (`into_view_js`), which
+        # on a phone can move the page a few pixels under the stacked controls. It
+        # read 3px once on CI.
+        page.wait_for_function(
+            "() => { const name = [...(" + _OPEN_TAB + ").querySelectorAll('.page-name')]"
+            ".find(el => el.getBoundingClientRect().height > 0).getBoundingClientRect();"
+            " return name.top >= 0 && name.bottom <= innerHeight && scrollY < innerHeight / 2; }",
+            timeout=10_000)
 
         shots.tab(page, "Community")
         search = page.locator(_SEARCH)
