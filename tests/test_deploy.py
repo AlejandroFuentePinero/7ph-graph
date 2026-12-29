@@ -77,7 +77,10 @@ def repo_exists(repo_id, repo_type=None):
 
 
 class _Commit:
-    title = "Deploy " + os.environ["FAKE_PREVIOUS"]
+    # The Space is named for its last upload: this run's, once one has been made.
+    def __init__(self):
+        made = os.path.isdir(os.environ["FAKE_UPLOADED"])
+        self.title = "Deploy " + os.environ["FAKE_COMMIT" if made else "FAKE_PREVIOUS"]
 
 
 class _Runtime:
@@ -99,6 +102,10 @@ class _Space:
 class HfApi:
     def upload_folder(self, *, folder_path, repo_id, repo_type, delete_patterns,
                       commit_message):
+        # Handed files it already holds, the Hub makes no commit and says so.
+        if os.environ["FAKE_UNCHANGED"]:
+            print("No files have been modified since last commit.")
+            return "https://hub.invalid/" + repo_id
         shutil.copytree(folder_path, os.environ["FAKE_UPLOADED"])
         print("UPLOADED", repo_id, commit_message)
         return "https://hub.invalid/" + repo_id
@@ -208,7 +215,7 @@ def passing_gate(tmp_path) -> Path:
 def _deploy(
     artifact: Path, no_hub: Path, *also: Path, changes: str = "", uninstallable: str = "",
     stage: str = "RUNNING", domains: tuple[str, ...] = (HUB_ADDRESS, PUBLISHED),
-    broken: str = "",
+    broken: str = "", unchanged: bool = False,
 ) -> subprocess.CompletedProcess:
     """Run the script as a caller standing outside the repo with a relative bundle.
 
@@ -230,7 +237,8 @@ def _deploy(
     ``uninstallable`` is what the stand-in resolver refuses with; empty, it accepts.
     ``stage`` and ``domains`` are what the stand-in Hub says of the Space once the
     upload is in, and ``broken`` is what the stand-in browser says it saw at the
-    address; empty, the page is drawn.
+    address; empty, the page is drawn. ``unchanged`` is a Space that already holds
+    every file it is handed, where the Hub makes no commit.
     What the stand-ins record lands beside them: see ``_recorded``.
     """
     return subprocess.run(
@@ -250,6 +258,7 @@ def _deploy(
             "FAKE_STAGE": stage,
             "FAKE_DOMAINS": "|".join(domains),
             "FAKE_BROKEN": broken,
+            "FAKE_UNCHANGED": "1" if unchanged else "",
             "FAKE_CHECKED": str(_recorded(no_hub) / "checked.txt"),
         },
         capture_output=True,
@@ -578,6 +587,34 @@ def test_a_deploy_ends_by_loading_the_published_address_in_a_browser(
     result = _deploy(_bundle(tmp_path), recording_hub, passing_gate)
 
     assert result.returncode == 0, result.stderr
+    checked = (_recorded(recording_hub) / "checked.txt").read_text().splitlines()
+    assert checked == [f"https://{PUBLISHED}/"]
+
+
+def test_a_deploy_ends_by_naming_the_commit_the_space_now_runs(
+    tmp_path, recording_hub, passing_gate
+):
+    result = _deploy(_bundle(tmp_path), recording_hub, passing_gate)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[-1] == (
+        f"Deployed {COMMIT} to https://huggingface.co/spaces/someone/some-space")
+
+
+def test_an_upload_the_hub_skips_is_not_called_a_deploy(
+    tmp_path, recording_hub, passing_gate
+):
+    # On 2026-12-29 a commit that changed only a test was deployed: every file
+    # that ships was the one the Space held, the Hub made no commit, and the script
+    # still ended "Deployed <commit>" over a Space named for the commit before. It
+    # says what happened, names both commits, and still checks the page.
+    result = _deploy(_bundle(tmp_path), recording_hub, passing_gate, unchanged=True)
+
+    assert result.returncode == 0, result.stderr
+    assert "Deployed" not in result.stdout and "Uploaded." not in result.stderr
+    last = result.stdout.splitlines()[-1]
+    assert last.startswith("Nothing to upload")
+    assert f"named for {PREVIOUS}" in last and f"this tree is {COMMIT}" in last
     checked = (_recorded(recording_hub) / "checked.txt").read_text().splitlines()
     assert checked == [f"https://{PUBLISHED}/"]
 

@@ -219,12 +219,15 @@ fi
 # What the Space runs now, read before the upload replaces it: every deploy is named
 # for its commit, so the last one's title is the release to go back to if this one
 # does not come up. Empty for a Space nothing has been deployed to.
-PREVIOUS=$(SPACE="$SPACE" hf_python '
+space_runs() {
+    SPACE="$SPACE" hf_python '
 import os
 from huggingface_hub import HfApi
 title = HfApi().list_repo_commits(os.environ["SPACE"], repo_type="space")[0].title
 print(title.removeprefix("Deploy ") if title.startswith("Deploy ") else "")
-')
+'
+}
+PREVIOUS=$(space_runs)
 
 # One commit: code and artifact land together, and large files go up as LFS.
 # `delete_patterns` clears what a previous deploy left behind (.gitattributes is
@@ -275,7 +278,18 @@ not_live() {
 # custom domain where there is one, and it is the one to load: the Space's own
 # address sits behind a different proxy, and on 2026-11-15 it drew the app while
 # the custom domain drew a login form (issue #307).
-echo "Uploaded. Waiting for the Space to run it." >&2
+#
+# Handed only files the Space already holds, the Hub makes no commit and the
+# upload above still returns: a commit that changed nothing that ships (a test,
+# a doc) leaves the Space named for the deploy before. Read back here, so the run
+# says which of the two happened and never calls a skipped upload a deploy. The
+# Space is waited for and its page loaded either way.
+NOW=$(space_runs)
+if [ "$NOW" = "$COMMIT" ]; then
+    echo "Uploaded. Waiting for the Space to run it." >&2
+else
+    echo "Nothing to upload: the Hub made no commit. Checking the Space as it stands." >&2
+fi
 if ! ADDRESSES=$(SPACE="$SPACE" hf_python '
 import os, sys, time
 from huggingface_hub import HfApi
@@ -310,4 +324,8 @@ if ! SEEN=$(cd "$ROOT" && uv run python scripts/check_live_page.py $ADDRESSES); 
 fi
 echo "$SEEN"
 
-echo "Deployed $COMMIT to https://huggingface.co/spaces/$SPACE"
+if [ "$NOW" = "$COMMIT" ]; then
+    echo "Deployed $COMMIT to https://huggingface.co/spaces/$SPACE"
+else
+    echo "Nothing to upload: the Space already holds every file this tree ships, so it is still named for ${NOW:-no deploy}; this tree is $COMMIT."
+fi
