@@ -1767,6 +1767,7 @@ def _placeholders(page) -> dict[str, str]:
 
 # Every search in the app: its tab, the chip that brings it on screen where it is
 # not there on open, its label, and what it searches.
+_FINDER = "Find players (up to six)"
 SEARCHES = [
     ("Archetypes", None, "Archetype", "archetypes with 2+ events"),
     ("Archetypes", None, "Second archetype (optional)", "archetypes with 2+ events"),
@@ -1799,6 +1800,122 @@ def test_every_search_says_what_it_searches_and_how_many(page):
     assert found == {
         label: f"Search {offered[label]:,} {things}" for _, _, label, things in SEARCHES
     }
+
+
+# What a search field looks like: the frame round it, the magnifier that leads it,
+# the arrow it no longer has, and the edge it takes when it is typed into. Read
+# off every search the open tab shows, by its label.
+_SEARCH_FRAMES = """() => {
+  const ink = (name) => {
+    const probe = document.body.appendChild(document.createElement('i'));
+    probe.style.color = `var(${name})`;
+    const read = getComputedStyle(probe).color;
+    probe.remove();
+    return read;
+  };
+  const read = (box) => {
+    const frame = box.closest('.container').querySelector(':scope > .wrap');
+    const inner = frame.querySelector('.wrap-inner');
+    const glass = getComputedStyle(inner, '::before');
+    const arrow = frame.querySelector('.icon-wrap');
+    const looks = getComputedStyle(frame);
+    box.focus();
+    const ringed = getComputedStyle(frame);
+    const ring = [ringed.outlineStyle, ringed.boxShadow];
+    box.blur();
+    return {
+      radius: looks.borderRadius, edge: looks.boxShadow, fill: looks.backgroundColor,
+      glass: [glass.width, glass.height, glass.backgroundColor],
+      masked: (glass.maskImage || glass.webkitMaskImage).includes('svg'),
+      arrow: !!arrow && getComputedStyle(arrow).display !== 'none',
+      ring, height: frame.getBoundingClientRect().height,
+    };
+  };
+  const shown = [...document.querySelectorAll('input[role=combobox]')]
+    .filter(box => box.getBoundingClientRect().height > 0);
+  return {
+    accent: ink('--accent'), bright: ink('--accent-bright'), surface: ink('--surface'),
+    fields: Object.fromEntries(shown.map(box => [box.getAttribute('aria-label'), read(box)])),
+  };
+}"""
+
+
+def _assert_framed(read: dict, label: str) -> None:
+    """The search ``label`` of a ``_SEARCH_FRAMES`` read is the app's one field."""
+    field = read["fields"][label]
+    assert field["radius"] == "10px", label
+    assert field["fill"] == read["surface"], label
+    assert read["accent"] in field["edge"] and "1.5px inset" in field["edge"], label
+    assert field["glass"] == ["18px", "18px", read["accent"]] and field["masked"], label
+    assert not field["arrow"], label
+    # Typed into, the edge itself is heavier and brighter: no ring outside the field.
+    glow, edge = field["ring"]
+    assert glow == "none" and read["bright"] in edge and "2px inset" in edge, label
+    assert edge.count("rgb") == 1, label
+
+
+@pytest.mark.parametrize("width", ["phone", "desktop"])
+def test_every_search_is_one_framed_field_led_by_a_magnifier(chromium, explorer, width):
+    # The Community search (#463) was a frame and the others were a line of text on
+    # a panel, which did not read as somewhere to type. Every search is the one
+    # field now: the surface, the accent's edge, the 10px corner, a magnifier, no
+    # arrow, and the same heavier edge when typed into. Only the size is the page's own:
+    # the Community search is the largest, since it is that page's first control.
+    heights = {}
+    page = _loaded(chromium, explorer, width, on=None)
+    try:
+        page.locator("#find-a-pilot input").wait_for()
+        for tab, view, label, _ in [("Community", None, "Find a player", ""), *SEARCHES]:
+            shots.tab(page, tab)
+            if view:
+                shots.chip(page, "View", view)
+            read = page.evaluate(_SEARCH_FRAMES)
+            _assert_framed(read, label)
+            heights[label] = read["fields"][label]["height"]
+    finally:
+        page.close()
+
+    hero = heights.pop("Find a player")
+    assert len(heights) == len(SEARCHES)
+    assert all(hero > height >= 38 for height in heights.values())
+
+
+@pytest.mark.parametrize("width", ["phone", "desktop"])
+def test_the_leaderboards_finder_is_the_same_field_standing_alone(chromium, record, width):
+    # The finder was a line of text in a panel under a label. It is the app's one
+    # search field, alone above the standings: no panel round it, and no label
+    # drawn, so the field itself says what it searches and how many it holds. On
+    # the real record, since the suite's snapshot draws no leaderboard.
+    page = _loaded(chromium, record, width, on="Player leaderboard")
+    try:
+        page.locator("#find-players input").wait_for()
+        read = page.evaluate(_SEARCH_FRAMES)
+        drawn = page.evaluate("""() => {
+          const field = document.querySelector('#find-players');
+          const label = field.querySelector('[data-testid=block-info]').getBoundingClientRect();
+          const panel = getComputedStyle(field.closest('.control-panel'));
+          const box = field.querySelector('.container > .wrap').getBoundingClientRect();
+          const card = document.querySelector('.standings-card').getBoundingClientRect();
+          return {
+            label: [label.width, label.height], panel: [panel.backgroundColor, panel.borderTopWidth],
+            says: field.querySelector('input').placeholder,
+            width: box.width, left: box.left, bottom: box.bottom,
+            card: [card.left, card.top, card.width],
+            sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          };
+        }""")
+    finally:
+        page.close()
+
+    _assert_framed(read, _FINDER)
+    assert read["fields"][_FINDER]["height"] >= 44
+    assert drawn["label"] == [1, 1]
+    assert drawn["panel"] == ["rgba(0, 0, 0, 0)", "0px"]
+    assert re.fullmatch(r"Search [\d,]+ players, up to six to compare", drawn["says"])
+    left, top, across = drawn["card"]
+    assert abs(drawn["left"] - left) <= 1 and drawn["bottom"] < top
+    assert drawn["width"] <= 640 if width == "desktop" else abs(drawn["width"] - across) <= 1
+    assert drawn["sideways"] <= 0
 
 
 # A page's name line as it reads without the deck example beside an archetype's
@@ -3550,7 +3667,8 @@ def test_a_player_found_is_a_row_over_the_board_and_lit_where_listed_on_the_real
         opened = page.evaluate(_BOARD)
         standing = opened["rows"]
         assert opened["found"] is None and opened["lit"] == []
-        assert _placeholders(page)[finder] == f"Search {len(labels):,} players"
+        assert _placeholders(page)[finder] == (
+            f"Search {len(labels):,} players, up to six to compare")
 
         def find(name: str, rows: int) -> dict:
             shots.pick(page, finder, name)
